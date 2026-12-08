@@ -2,6 +2,27 @@
 
 ## Non rilasciato
 
+- **Correzioni dalla revisione del rapporto conte.it (08/12/2026).**
+  - **Dati di prova e consegna**: i valori digitati dall'operatore e non dichiarati non compaiono più nel rapporto,
+    nemmeno mascherati in parte (segnaposto «[targa digitato]»), e la riga «Dati di prova» non li elenca. Nuovo comando
+    `consegna`: copia della rilevazione con HAR, raccolta e dati ripuliti (in chiaro, negli indirizzi, in base64, come
+    hash), rapporto e manifest rigenerati; la rilevazione originale resta intatta. Gli screenshot delle navigazioni
+    manuali sono elencati in `LEGGIMI-CONSEGNA.txt` da controllare a vista.
+  - **Elenco dichiarato**: le voci OneTrust ripetute (Cookies e FirstPartyCookies) contano una volta; «Prima parte» /
+    «Terze parti» della cookie policy non sono categorie; la Mappa riporta la categoria dichiarata anche per i fornitori
+    senza cookie osservati (es. Hotjar); nessuna «doppia dichiarazione» quando la cookie policy incorpora lo stesso elenco.
+    Raccolta della descrizione dei gruppi OneTrust, citata nella scheda della categoria sempre attiva.
+  - **Sessioni e scenari**: la parte di una sessione attribuita a un altro sito ne prende il nome (anche nelle copie delle
+    prove); gli scenari in cui la scelta non c'è stata contano come arrivo senza scelta e non compaiono tra gli scenari
+    delle prove; sito senza banner: scenari «non applicabili» e didascalie «pagina all'arrivo: nessun banner».
+  - **Testi**: tipi di strumento nel fatto «sempre attivi» secondo le schede; revoca circoscritta alla pagina del clic e
+    detta «tentativo di revoca»; tolto «la revoca impedisce nuovi trattamenti»; titoli dopo la revoca precisi (cookie
+    riscritto, Session Replay); FPID2/FPLC/FPGSID a Google Analytics e `pagead2…/ccm/` a Google Ads; Stonly
+    (identificativo anonimo, `/stat`) come statistica; host da ambiente di sviluppo solo nella sua scheda; «Limiti in
+    breve» con percorso registrato interrotto, ripetizione unica e browser automatico.
+  - **Controlli di coerenza** nuovi: voci dichiarate ripetute o non osservate oltre il totale, prove da sessioni di un
+    altro sito, scenari mai eseguiti tra quelli osservati.
+
 - **Rapporto, coerenza dei dati (blocco A del rifacimento).**
   - Una scheda che riunisce più siti descrive ciascun sito con i suoi numeri (prima valeva la descrizione del primo sito
     con i dettagli di tutti: es. "1 elemento non dichiarato" sopra un elenco di 4). Gli elementi non dichiarati sono
