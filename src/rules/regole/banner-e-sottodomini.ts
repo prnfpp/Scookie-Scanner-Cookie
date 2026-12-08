@@ -72,6 +72,11 @@ export const sottodominiDisomogenei: Rule = {
       if (!bySource.size) continue;
       for (const [source, sites] of bySource) {
         const items = [...new Map(sites[0].items.filter(about).map((i) => [`${i.name}|${i.domain}`, i])).values()];
+        // le stesse voci, con la stessa categoria, anche nell'elenco del sito: è la stessa dichiarazione pubblicata
+        // in due posti (es. l'elenco OneTrust incorporato nella cookie policy), non due dichiarazioni diverse
+        const same = (a: { name: string; domain?: string; category: string }, b: typeof a) =>
+          a.name.toLowerCase() === b.name.toLowerCase() && (a.domain ?? '').replace(/^\./, '') === (b.domain ?? '').replace(/^\./, '') && a.category === b.category;
+        if (items.every((i) => target.items.some((t) => same(i, t)))) continue;
         out.push({
           site: target.site,
           scenario: null,

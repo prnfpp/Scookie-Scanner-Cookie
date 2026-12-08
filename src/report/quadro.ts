@@ -193,6 +193,8 @@ export interface QuadroInput {
   comparison: ComparisonRow[];
   repetitions: number;
   scenarios: string[];
+  /** Categorie dichiarate per fornitore (chiave companyKey), anche senza cookie osservati. */
+  declaredByVendor?: Map<string, Set<string>>;
 }
 
 export function buildQuadro(i: QuadroInput): Quadro {
@@ -240,8 +242,8 @@ export function buildQuadro(i: QuadroInput): Quadro {
   const rows: MatrixRow[] = [...vendors].map(([vendor, tools]) => {
     const names = cookieNamesOf(vendor);
     const rel = i.comparison.filter((r) => r.kind === 'cookie' && names.has(r.name));
-    const declaredCats = [...new Set(rel.flatMap((r) => r.declaredCategories))];
-    const declared = !names.size ? '—' : declaredCats.length ? declaredCats.join('; ') : rel.length ? "non nell'elenco dichiarato" : '—';
+    const declaredCats = [...new Set([...rel.filter((r) => r.status !== 'non-dichiarato').flatMap((r) => r.declaredCategories), ...(i.declaredByVendor?.get(vendor) ?? [])])].filter((c) => c && c !== 'categoria non indicata');
+    const declared = declaredCats.length ? declaredCats.join('; ') : rel.length ? "non nell'elenco dichiarato" : '—';
     const cells = Object.fromEntries(MOMENTS.map((m) => [m.id, sites.map((site) => cellFor(sessions, site, m, vendor, i.repetitions))])) as Record<MomentId, MatrixCell[]>;
     return { vendor, tools: [...tools].sort(), declared, cells };
   });

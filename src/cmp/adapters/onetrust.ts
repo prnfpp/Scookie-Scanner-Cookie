@@ -153,7 +153,9 @@ export const onetrust = selectorAdapter({
       })
       .catch(() => null);
     if (!raw) return null;
-    return (raw as OtRawItem[]).map(
+    // gli stessi cookie compaiono sia in Cookies sia in FirstPartyCookies: una voce sola
+    const unique = [...new Map((raw as OtRawItem[]).map((r) => [`${r.kind}|${r.name}|${r.host}|${r.group}`, r])).values()];
+    return unique.map(
       (r): DeclaredItem => ({
         kind: r.kind,
         name: r.name,

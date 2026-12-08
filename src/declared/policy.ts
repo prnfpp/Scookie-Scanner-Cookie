@@ -17,6 +17,9 @@ interface RawRow {
 /** Un "nome" che è in realtà una durata: segno di colonne slittate (celle unite) o di una riga descrittiva. */
 const DURATION = /^(sessione|session|persistent[ei]?|\d+\s*(anni|anno|mesi|mese|settimane|settimana|giorni|giorno|ore|ora|minuti|minuto|secondi|years?|months?|days?|hours?|minutes?))$/i;
 
+/** Valore che indica la parte (prima o terza) e non la categoria: colonna "Tipo" degli elenchi OneTrust. */
+export const PARTY = /^(prima parte|terz[ae] part[ei]|first[- ]party|third[- ]party)$/i;
+
 export async function readPolicyDeclared(
   browser: Browser,
   url: string,
@@ -30,8 +33,9 @@ export async function readPolicyDeclared(
     // Le dichiarazioni dei CMP (Cookiebot, OneTrust…) sono generate da script dopo il caricamento.
     await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
     await page.waitForTimeout(2000);
-    const { out: rows, skipped } = await page.evaluate((durationSrc) => {
+    const { out: rows, skipped } = await page.evaluate(([durationSrc, partySrc]) => {
       const DURATION_SRC = new RegExp(durationSrc, 'i');
+      const PARTY_SRC = new RegExp(partySrc, 'i');
       const out: { name: string; category: string; domain: string }[] = [];
       const skipped: string[] = [];
       const norm = (t: string | null | undefined) => (t ?? '').replace(/\s+/g, ' ').trim();
@@ -77,13 +81,15 @@ export async function readPolicyDeclared(
             skipped.push(name.slice(0, 40));
             continue;
           }
-          const cat = iCat >= 0 ? (cells[iCat] ?? '') : '';
+          const rawCat = iCat >= 0 ? (cells[iCat] ?? '') : '';
+          // colonna "Tipo" degli elenchi OneTrust: dice se il cookie è di prima o di terza parte, non la categoria
+          const cat = PARTY_SRC.test(rawCat) ? '' : rawCat;
           // una "categoria" lunga è una descrizione della finalità: vale il titolo della sezione
           out.push({ name, category: (cat && cat.length <= 60 ? cat : '') || section || cat, domain: iDom >= 0 ? (cells[iDom] ?? '') : '' });
         }
       }
       return { out, skipped };
-    }, DURATION.source);
+    }, [DURATION.source, PARTY.source] as const);
     // Testo della pagina e sezione sui cookie (titolo con "cookie" e ciò che segue fino al titolo successivo dello
     // stesso livello): serve alla dichiarazione testuale quando non ci sono tabelle leggibili
     const text = await page

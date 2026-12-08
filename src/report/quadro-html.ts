@@ -92,7 +92,7 @@ ${q.scenari
 <p class="muted">Righe: aziende e strumenti osservati. Colonne: momenti rispetto alla scelta. In ogni cella, per sito, lo stato e le ripetizioni in cui si è osservato (es. 3/3).</p>
 ${
   q.matrice.rows.length
-    ? `<table class="matrix" id="matrice"><tr><th>Azienda e strumenti</th><th>Dichiarata nel banner</th>${q.matrice.moments.map((m) => `<th>${esc(m.label)}</th>`).join('')}</tr>
+    ? `<table class="matrix" id="matrice"><tr><th>Azienda e strumenti</th><th>Categoria dichiarata (centro preferenze / cookie policy)</th>${q.matrice.moments.map((m) => `<th>${esc(m.label)}</th>`).join('')}</tr>
 ${q.matrice.rows
   .map((r) => {
     const card = c.vendorCard.get(r.vendor);

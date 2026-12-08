@@ -1,7 +1,7 @@
 import { normalizeDeclaredCategory } from '../../classify/classifier.js';
 import type { ComparisonRow } from '../../types.js';
 import { NON_TECHNICAL } from '../../types.js';
-import { CATEGORY_LABEL, groupBy } from '../helpers.js';
+import { CATEGORY_LABEL, executedScenario, groupBy } from '../helpers.js';
 import type { RawFinding, Rule } from '../types.js';
 import { nWords, plural } from '../../util/text.js';
 
@@ -72,16 +72,18 @@ export const dichiaratiNonOsservati: Rule = {
   title: 'Elementi dichiarati ma non osservati',
   defaultSeverity: 'bassa',
   defaultNorms: ['gdpr13'],
-  evaluate({ comparison, declared }) {
+  evaluate({ comparison, declared, sessions }) {
     const out: RawFinding[] = [];
     for (const [site, rows] of groupBy(comparison.filter((r) => r.status === 'dichiarato-non-osservato'), (r) => r.site)) {
       const src = declared.find((d) => d.site === site)?.source ?? 'elenco dichiarato';
+      const accepted = sessions.some((s) => s.site === site && s.scenario === 'accetta' && executedScenario(s));
+      const where = accepted ? 'in nessuna sessione, compresa quella con "Accetta"' : 'in nessuna sessione (su questo sito non è stata eseguita un\'accettazione)';
       out.push({
         site,
         scenario: null,
         pageUrl: null,
         groupKey: 'tutti',
-        description: `${rows.length === 1 ? "1 elemento dell'elenco dichiarato" : `${rows.length} elementi dell'elenco dichiarato`} (${src}) non ${rows.length === 1 ? 'è stato osservato' : 'sono stati osservati'} in nessuna sessione, compresa quella con "Accetta". Possono essere voci obsolete o legate a pagine non campionate.`,
+        description: `${rows.length === 1 ? "1 elemento dell'elenco dichiarato" : `${rows.length} elementi dell'elenco dichiarato`} (${src}) non ${rows.length === 1 ? 'è stato osservato' : 'sono stati osservati'} ${where}. Possono essere voci obsolete o legate a pagine non campionate.`,
         // L'elenco completo è nell'allegato confronto-dichiarati.csv: qui solo i primi, per leggibilità.
         details: [
           ...rows.slice(0, 15).map((r) => `${label(r)} — categoria dichiarata: ${r.declaredCategories.join(', ')}`),
