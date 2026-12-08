@@ -105,9 +105,11 @@ export const categoriaIncoerente: Rule = {
   title: 'Categoria dichiarata diversa da quella osservata',
   defaultSeverity: 'media',
   defaultNorms: ['gdpr13', 'garante2021', 'art122'],
-  evaluate({ comparison, sessions }) {
+  evaluate({ comparison, sessions, declared }) {
     const out: RawFinding[] = [];
     const rows = comparison.filter((r) => r.categoryIssue);
+    // motivazione che il sito dà della categoria (descrizione nel centro preferenze), se letta
+    const reasonOf = (site: string, cat: string) => declared.find((d) => d.site === site)?.items.find((it) => it.declaredCategory === cat && it.categoryText)?.categoryText;
     const platforms = (list: ComparisonRow[]) => [...new Set(list.map((r) => sessions.flatMap((s) => s.cookies).find((c) => c.name === r.name && c.classification.platform)?.classification.platform).filter((p): p is string => !!p))];
     for (const [key, list] of groupBy(rows, (r) => `${r.site}|${r.categoryIssue}|${r.categoryIssue === 'incoerente' ? r.declaredCategories.join(' + ') : ''}`)) {
       const r = list[0];
@@ -121,8 +123,19 @@ export const categoriaIncoerente: Rule = {
           pageUrl: null,
           subjects: platforms(list),
           groupKey: key.split('|').slice(1).join('|'),
-          headline: `Elementi di ${observed} dichiarati nella categoria tecnica${r.declaredAlwaysActive ? ' "sempre attiva"' : ''} "${cat}"`,
-          description: `${list.length === 1 ? '1 elemento riconosciuto' : `${list.length} elementi riconosciuti`} come ${observed} ${list.length === 1 ? 'è dichiarato' : 'sono dichiarati'} nella categoria "${cat}", trattata come tecnica${r.declaredAlwaysActive ? ' e "sempre attiva" (non rifiutabile)' : ''}.`,
+          // non c'è una categoria "sbagliata": la categoria dichiarata è tecnica (spesso unica per tecnici e statistica)
+          // e sempre attiva, e contiene strumenti riconosciuti come statistica o altro
+          ...(r.declaredAlwaysActive ? { title: `Strumenti di ${observed} in una categoria dichiarata sempre attiva` } : {}),
+          headline: r.declaredAlwaysActive
+            ? `Strumenti di ${observed} nella categoria "${cat}", sempre attiva`
+            : `Elementi di ${observed} dichiarati nella categoria tecnica "${cat}"`,
+          description:
+            `${list.length === 1 ? '1 elemento riconosciuto' : `${list.length} elementi riconosciuti`} come ${observed} ${list.length === 1 ? 'è dichiarato' : 'sono dichiarati'} nella categoria "${cat}", trattata come tecnica${r.declaredAlwaysActive ? ' e "sempre attiva" (non rifiutabile)' : ''}.` +
+            (reasonOf(r.site, r.declaredCategories[0] ?? '')
+              ? ` Il sito descrive così la categoria nel centro preferenze: «${reasonOf(r.site, r.declaredCategories[0] ?? '')}». La descrizione va confrontata con quanto osservato (identificativi persistenti, destinatari dei dati).`
+              : r.declaredAlwaysActive
+                ? ' La descrizione con cui il sito motiva la categoria non è stata letta in questa rilevazione: va consultata nel centro preferenze («Gestisci Cookie» o equivalente).'
+                : ''),
           details: names,
           evidence: [],
         });

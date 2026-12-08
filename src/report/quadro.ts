@@ -193,6 +193,8 @@ export interface QuadroInput {
   comparison: ComparisonRow[];
   repetitions: number;
   scenarios: string[];
+  /** User agent delle sessioni automatiche (per il limite "browser automatico"). */
+  userAgent?: string;
   /** Categorie dichiarate per fornitore (chiave companyKey), anche senza cookie osservati. */
   declaredByVendor?: Map<string, Set<string>>;
 }
@@ -310,7 +312,19 @@ export function buildQuadro(i: QuadroInput): Quadro {
     return [...byNote].map(([note, xs]) => `${sc.label}: ${listIt(xs.map((x) => x.site))} (${note})`);
   });
   if (skipped.length) limiti.push(`Momenti non verificati: ${skipped.join('; ')}. Per questi momenti il rapporto non descrive il comportamento del sito.`);
+  // percorsi registrati interrotti: le pagine dopo il punto di arresto (es. il preventivo) non sono state viste
+  const replays = sessions.filter((s) => s.replay);
+  const cut = replays.filter((s) => s.replay!.stepsDone < s.replay!.stepsTotal);
+  if (cut.length)
+    limiti.push(
+      `Percorso registrato interrotto in ${cut.length} ${cut.length === 1 ? 'sessione' : 'sessioni'} su ${replays.length} (${[...new Set(cut.map((s) => `passo ${s.replay!.stepsDone + 1} di ${s.replay!.stepsTotal}`))].join(', ')}): le pagine successive del percorso (moduli, preventivi) non sono state raggiunte e l'eventuale passaggio a terzi dei dati inseriti nei moduli non è valutato.`,
+    );
   if (sessions.some((s) => s.revocation?.via === 'api')) limiti.push('La revoca è stata simulata con un comando dato al gestore del consenso (via API), senza cliccare sull\'interfaccia, su almeno un sito: i fatti osservati dopo la revoca hanno prova più debole.');
+  if (i.repetitions <= 1) limiti.push('Ogni scenario è stato eseguito una sola volta: per nessun fatto è determinato se si ripete (ripetibilità non determinata).');
+  if (i.userAgent && /Headless|ScookieAudit/i.test(i.userAgent))
+    limiti.push(
+      `Browser automatico senza finestra, che si dichiara nello user agent (${/ScookieAudit\/[\d.]+/.exec(i.userAgent)?.[0] ?? 'HeadlessChrome'}): con un browser comune alcuni fornitori possono comportarsi diversamente; gli strumenti che si attivano solo con un browser comune non sono osservati (possibile sottostima).`,
+    );
   limiti.push('Campione: sono state visitate solo le pagine e i percorsi indicati nell\'appendice "Metodo e perimetro"; comportamenti presenti altrove non sono coperti.');
   limiti.push(
     i.findings.some((f) => f.ruleId === 'endpoint-server-side')
@@ -318,5 +332,5 @@ export function buildQuadro(i: QuadroInput): Quadro {
       : 'Aree riservate e tracciamento lato server: le pagine dietro accesso non sono visitate e i destinatari di eventuali invii lato server non sono visibili dal browser.',
   );
 
-  return { scenari, matrice: { moments: MOMENTS.map((m) => ({ id: m.id, label: m.label })), rows: rows.slice(0, MAX_ROWS), omitted: Math.max(0, rows.length - MAX_ROWS) }, fatti, limiti: limiti.slice(0, 4), discrepanze, discrepanzeAltre: Math.max(0, discAll.length - 6) };
+  return { scenari, matrice: { moments: MOMENTS.map((m) => ({ id: m.id, label: m.label })), rows: rows.slice(0, MAX_ROWS), omitted: Math.max(0, rows.length - MAX_ROWS) }, fatti, limiti: limiti.slice(0, 8), discrepanze, discrepanzeAltre: Math.max(0, discAll.length - 6) };
 }

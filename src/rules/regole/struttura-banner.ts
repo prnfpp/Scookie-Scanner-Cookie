@@ -1,6 +1,6 @@
 import type { BannerAnalysis, CommandLook, SessionResult } from '../../types.js';
 import { firstLayerOf } from '../../report/banner-layer.js';
-import { sessionEvidence } from '../helpers.js';
+import { refTo, sessionEvidence } from '../helpers.js';
 import type { RawFinding, Rule } from '../types.js';
 import { nWords, plural } from '../../util/text.js';
 
@@ -110,7 +110,13 @@ export const strutturaBanner: Rule = {
       // Coerenza con lo scenario "chiudi": se lì la X è stata trovata e cliccata, il banner ha una X
       const xSession = sessions.find((x) => x.site === s.site && x.scenario === 'chiudi' && x.interaction.outcome === 'eseguito' && x.interaction.layer === 'chiusura-x');
       const rev = revokeFound(sessions, s.site, a.revokeLink);
-      const revText = rev ? `trovato, "${rev.text}" (${rev.how}${rev.afterChoiceOnly ? '; visibile solo dopo la scelta' : ''})` : 'non trovato';
+      // comando usato davvero nello scenario "revoca" che non ha aperto nulla: lo si dice, il comando trovato
+      // nell'analisi della pagina non basta a dire che la revoca dalla pagina funziona su tutto il sito
+      const probe = sessions.find((x) => x.site === s.site && x.scenario === 'revoca' && x.revocation?.via === 'api' && x.revocation.probe)?.revocation!.probe;
+      const probeFailed = !!probe && !probe.uiOpened.length && !probe.cmpVisible && probe.urlAfter === probe.urlBefore;
+      const revText =
+        (rev ? `trovato, "${rev.text}" (${rev.how}${rev.afterChoiceOnly ? '; visibile solo dopo la scelta' : ''})` : 'non trovato') +
+        (probeFailed ? `; nello scenario "revoca" il comando ${probe!.command} sulla pagina ${probe!.urlBefore} non ha aperto alcuna interfaccia (${refTo('revoca-non-eseguibile', 'revoca')})` : '');
       const close = f.close.length ? list(f.close) : xSession ? `presente (${xSession.interaction.clicked?.[0] ?? 'X di chiusura'}, usata nello scenario "chiudi")` : 'assente';
       const noStats = sessions.some((x) => x.site === s.site && x.scenario === 'personalizza' && x.interaction.outcome !== 'eseguito' && NO_STATS_CATEGORY.test(x.interaction.detail));
       return {

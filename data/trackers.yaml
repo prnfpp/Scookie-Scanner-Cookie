@@ -24,6 +24,7 @@ tracker:
   - { dominio: doubleclick.net, azienda: Google, categoria: marketing }
   - { dominio: googleadservices.com, azienda: Google, categoria: marketing }
   - { dominio: googlesyndication.com, azienda: Google, categoria: marketing }
+  - { dominio: pagead2.googlesyndication.com, percorsi: ["^/ccm/"], azienda: Google Ads, categoria: marketing, nota: "Misurazione delle conversioni di Google Ads (ccm/collect)" }
   - { dominio: adservice.google.com, azienda: Google, categoria: marketing }
   - { dominio: adservice.google.it, azienda: Google, categoria: marketing }
   - { dominio: google.com, azienda: Google, categoria: marketing, percorsi: ["^/pagead/", "^/ccm/", "^/rmkt/", "^/ads/", "^/measurement/"], nota: Google Ads / conversioni }
@@ -170,6 +171,7 @@ tracker:
   - { dominio: zenaps.com, azienda: Awin, categoria: marketing }
   - { dominio: dwin1.com, azienda: Awin, categoria: marketing }
   - { dominio: stonly.com, azienda: Stonly, categoria: funzionalita, nota: "Guide interattive / assistenza" }
+  - { dominio: api.stonly.com, percorsi: ["^/api/v\\d+/(stat|targeting/identify)"], azienda: Stonly, categoria: statistica, nota: "Statistiche d'uso e identificazione del visitatore del widget Stonly" }
   - { dominio: trustpilot.com, azienda: Trustpilot, categoria: funzionalita, nota: "Widget recensioni" }
   - { dominio: stape.io, azienda: Stape, categoria: marketing, nota: "Tagging lato server" }
 

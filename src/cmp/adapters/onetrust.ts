@@ -26,6 +26,7 @@ interface OtRawItem {
   kind: 'cookie' | 'servizio';
   group: string;
   status: string;
+  descr?: string;
 }
 
 export const onetrust = selectorAdapter({
@@ -127,6 +128,7 @@ export const onetrust = selectorAdapter({
         type Ck = { Name?: string; Host?: string };
         type Gr = {
           GroupName?: string;
+          GroupDescription?: string;
           Status?: string;
           Cookies?: Ck[];
           FirstPartyCookies?: Ck[];
@@ -138,13 +140,15 @@ export const onetrust = selectorAdapter({
         const walk = (g: Gr) => {
           const group = g.GroupName ?? '';
           const status = (g.Status ?? '').toLowerCase();
+          // testo della categoria nel centro preferenze (senza marcatori HTML): è la motivazione che il sito dà agli utenti
+          const descr = (g.GroupDescription ?? '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200);
           for (const c of [...(g.Cookies ?? []), ...(g.FirstPartyCookies ?? [])]) {
-            if (c.Name) out.push({ name: c.Name, host: c.Host ?? '', kind: 'cookie', group, status });
+            if (c.Name) out.push({ name: c.Name, host: c.Host ?? '', kind: 'cookie', group, status, descr });
           }
           for (const h of g.Hosts ?? []) {
             const cookies = h.Cookies ?? [];
-            if (!cookies.length && h.HostName) out.push({ name: h.DisplayName || h.HostName, host: h.HostName, kind: 'servizio', group, status });
-            for (const c of cookies) if (c.Name) out.push({ name: c.Name, host: c.Host || h.HostName || '', kind: 'cookie', group, status });
+            if (!cookies.length && h.HostName) out.push({ name: h.DisplayName || h.HostName, host: h.HostName, kind: 'servizio', group, status, descr });
+            for (const c of cookies) if (c.Name) out.push({ name: c.Name, host: c.Host || h.HostName || '', kind: 'cookie', group, status, descr });
           }
           for (const sg of g.SubGroups ?? []) walk(sg);
         };
@@ -164,6 +168,7 @@ export const onetrust = selectorAdapter({
         category: normalizeDeclaredCategory(r.group),
         alwaysActive: r.status.includes('always'),
         source: 'cmp:onetrust (GetDomainData)',
+        ...(r.descr ? { categoryText: r.descr } : {}),
       }),
     );
   },

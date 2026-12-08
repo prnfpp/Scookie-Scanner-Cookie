@@ -65,6 +65,7 @@ export function evaluateRules(ctx: RuleContext, norms: NormsTable, opts: { merge
         ...(raw.noBanner ? { noBanner: true } : {}),
         ...(raw.unverifiable?.length ? { unverifiable: raw.unverifiable } : {}),
         ...(raw.subjectNote ? { subjectNote: raw.subjectNote } : {}),
+        ...(raw.sessionIds?.length ? { sessionIds: raw.sessionIds } : {}),
       } as Omit<Finding, 'id'> & { groupKey?: string });
     }
   }
@@ -186,8 +187,13 @@ function mergeAcrossSites(list: (Omit<Finding, 'id'> & { groupKey?: string })[])
     const perHost = hosts.map((h) => ({ host: h, f: g.find((x) => shortHost(x.site) === h)! }));
     const numbersDiffer = (text: (f: Omit<Finding, 'id'>) => string | undefined) =>
       multi && new Set(perHost.map(({ f }) => (text(f)?.match(/\d+/g) ?? []).join(','))).size > 1;
-    const describePerHost = numbersDiffer((f) => f.description);
-    const headlinePerHost = numbersDiffer((f) => f.headline);
+    // descrizioni diverse (non solo nei numeri: es. un comando che su un sito funziona e sull'altro no) si scrivono per sito;
+    // i nomi degli host non contano come differenza
+    const withoutHosts = (t: string) => hosts.reduce((acc, h) => acc.split(h).join('·'), t);
+    const describePerHost = numbersDiffer((f) => f.description) || (multi && new Set(perHost.map(({ f }) => withoutHosts(f.description))).size > 1);
+    // il titolo breve si confronta solo tra i siti che ne hanno uno (un sito senza titolo non "cambia i numeri")
+    const withHeadline = perHost.filter(({ f }) => f.headline);
+    const headlinePerHost = withHeadline.length > 1 && new Set(withHeadline.map(({ f }) => (f.headline?.match(/\d+/g) ?? []).join(','))).size > 1;
     out.push({
       ...first,
       site: multi ? `${registrableDomain(hosts[0])} (${hosts.join(', ')})` : first.site,
@@ -206,11 +212,13 @@ function mergeAcrossSites(list: (Omit<Finding, 'id'> & { groupKey?: string })[])
       }),
       evidence: g.slice(0, 3).flatMap((f) => f.evidence),
       subjects: [...new Set(g.flatMap((f) => f.subjects ?? []))],
+      // sessioni indicate solo se ogni sito le indica (altrimenti valgono tutte quelle dei siti)
+      sessionIds: g.every((f) => f.sessionIds?.length) ? [...new Set(g.flatMap((f) => f.sessionIds ?? []))] : undefined,
       headline:
         first.headline && multi
           ? headlinePerHost
             ? perHost.filter(({ f }) => f.headline).map(({ host, f }) => `${f.headline} (${host})`).join('; ')
-            : `${first.headline} (${hosts.join(', ')})`
+            : `${withHeadline[0]?.f.headline ?? first.headline} (${withHeadline.map(({ host }) => host).join(', ')})`
           : first.headline,
     });
   }

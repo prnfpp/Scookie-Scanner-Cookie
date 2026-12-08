@@ -56,6 +56,8 @@ export function momentsOf(fs: Finding[]): string[] {
     // il segnale di Consent Mode negato si legge sia prima della scelta sia dopo il rifiuto: lo dice il titolo della scheda
     const phase = f.ruleId === 'consent-mode-senza-consenso' && /dopo il rifiuto/.test(f.headline ?? '') ? 'dopo il rifiuto' : PHASE[f.ruleId];
     if (phase) return [{ order: PHASE_ORDER.indexOf(phase), text: phase }];
+    // il comando di revoca che non apre nulla è il tentativo di revoca, non un fatto osservato dopo la revoca
+    if (f.ruleId === 'revoca-non-eseguibile' || f.ruleId === 'revoca-non-trovata') return [{ order: 10 + SCENARIO_ORDER.indexOf('revoca'), text: 'nel tentativo di revoca' }];
     if (!f.scenario) return [{ order: 99, text: AGGREGATE_MOMENT }];
     return [{ order: 10 + SCENARIO_ORDER.indexOf(f.scenario), text: SCENARIO_MOMENT[f.scenario] ?? f.scenario }];
   };
@@ -245,9 +247,12 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
     if (always.length) {
       const names = [...new Set(always.flatMap((f) => (f.subjects ?? []).map(vendorKey)).filter((v) => declaredTech.has(v) && (withoutConsentVendors.has(v) || !afterOnlyVendors.has(v))))];
       const phases = phasesOf(always.filter((f) => f.ruleId !== 'categoria-incoerente' && f.ruleId !== 'tecnico-solo-dopo-consenso'));
-      const alwaysItem = item(`Strumenti dichiarati tecnici e "sempre attivi" ma di statistica, pubblicità o registrazione (${listIt(names)})${phases.length ? `: attivi ${listIt(phases)}` : ''}`, always);
+      // gli elementi che compaiono solo dopo il consenso dicono il contrario di "attivi senza consenso": restano nelle
+      // loro schede ma non sono citati da questo punto
+      const shownAlways = always.filter((f) => f.ruleId !== 'tecnico-solo-dopo-consenso');
+      const alwaysItem = item(`Strumenti dichiarati tecnici e "sempre attivi" ma ${kindsText(shownAlways)} (${listIt(names)})${phases.length ? `: attivi ${listIt(phases)}` : ''}`, shownAlways);
       // il momento "solo dopo il consenso" è di un altro comportamento: non entra nella riga di contesto di questo punto
-      items.push({ ...alwaysItem, moments: momentsOf(always.filter((f) => f.ruleId !== 'tecnico-solo-dopo-consenso')) });
+      items.push({ ...alwaysItem, moments: momentsOf(shownAlways) });
       take(always);
     }
     // b) compaiono solo dopo il consenso: elementi dichiarati tecnici e tracciamenti degli stessi fornitori
@@ -326,4 +331,19 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
     .filter((i) => i.severity === 'alta' || i.severity === 'media')
     .sort((a, b) => b.score - a.score)
     .map((i) => ({ ...i, findings: toCards(i.findings) }));
+}
+
+/**
+ * Tipi di strumento davvero osservati nelle schede di un punto (statistica, pubblicità, registrazione delle sessioni),
+ * letti dalla categoria che le descrizioni riportano: il titolo non nomina tipi che non ci sono.
+ */
+export function kindsText(fs: Finding[]): string {
+  const text = fs.flatMap((f) => [f, ...(f.parts ?? [])]).map((f) => `${f.description} ${f.details.join(' ')}`).join(' ');
+  const kinds = [
+    /statistic/i.test(text) ? 'statistica' : '',
+    /marketing|pubblicit/i.test(text) ? 'pubblicità' : '',
+    /registrazione (delle )?sessioni|session replay|heatmap/i.test(text) ? 'registrazione delle sessioni' : '',
+  ].filter(Boolean);
+  if (!kinds.length) return 'non tecnici';
+  return `di ${kinds.length === 1 ? kinds[0] : `${kinds.slice(0, -1).join(', ')} o ${kinds[kinds.length - 1]}`}`;
 }

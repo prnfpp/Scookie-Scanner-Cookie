@@ -327,7 +327,7 @@ ${d.notes.length ? `<ul class="muted">${d.notes.map((n) => `<li>${esc(n)}</li>`)
     if (replays.length) {
       const rp = replays[0].replay!;
       const ok = replays.filter((x) => !x.replay!.stoppedAt).length;
-      appMethod.push(`<p><strong>Percorso registrato</strong> — registrato il ${esc(new Date(rp.recordedAt).toLocaleDateString('it-IT'))} (sessione ${esc(rp.fromSession)}, ${rp.stepsTotal} azioni dell'operatore) e rigiocato in automatico dopo la scelta in ${nWords(replays.length, 'sessione', 'sessioni')}: completo in ${ok} su ${replays.length}.${ok < replays.length ? ` Interruzioni: ${esc([...new Set(replays.filter((x) => x.replay!.stoppedAt).map((x) => x.replay!.stoppedAt!))].join('; '))}.` : ''}</p>
+      appMethod.push(`<p><strong>Percorso registrato</strong> — registrato ${sessions.some((x) => x.id === rp.fromSession) ? 'in questa rilevazione' : 'in una rilevazione precedente'}, il ${esc(new Date(rp.recordedAt).toLocaleDateString('it-IT'))} (sessione ${esc(rp.fromSession)}${sessions.some((x) => x.id === rp.fromSession) ? '' : ' di quella rilevazione'}, ${rp.stepsTotal} azioni dell'operatore) e rigiocato in automatico dopo la scelta in ${nWords(replays.length, 'sessione', 'sessioni')}: completo in ${ok} su ${replays.length}.${ok < replays.length ? ` Interruzioni: ${esc([...new Set(replays.filter((x) => x.replay!.stoppedAt).map((x) => x.replay!.stoppedAt!))].join('; '))}.` : ''}</p>
 <ol class="muted">${rp.pages.map((u) => `<li>${esc(u)}</li>`).join('')}</ol>`);
     }
   }
@@ -508,7 +508,7 @@ ${isVendor ? `<p>${esc(f.description)}</p><table><tr>${multiTool ? '<th>Strument
       .map((w) => `<tr>${multiTool ? `<td>${esc(w.tool)}</td>` : ''}<td>${esc(w.moment)}${w.scenarios.length ? `<br><span class="muted">scenario ${esc(w.scenarios.join(', '))}</span>` : ''}</td><td>${esc(w.sites.join(', '))}</td><td>${w.pages.length ? w.pages.map((u) => esc(trunc(u, 90))).join('<br>') : '—'}</td><td>${esc(idList(w.sessions))}</td></tr>`)
       .join('')}</table><p class="muted">Sessioni indicate con il codice breve (S001…): il nome completo dei file è in <code>sessioni.csv</code> e negli allegati.</p>`;
     // 5 Forza e ripetibilità
-    const forza = `<ul>${ps.map((p) => `<li>${ps.length > 1 ? `<strong>${esc(tag(p))}</strong>: ` : ''}${esc(ps.length > 1 ? textOf(p) : textOf(p).charAt(0).toUpperCase() + textOf(p).slice(1))} <strong>Ripetibilità.</strong> ${p.repeats ? esc(repeatsText(p.repeats)) : 'non determinata.'}</li>`).join('')}</ul>`;
+    const forza = `<ul>${ps.map((p) => `<li>${ps.length > 1 ? `<strong>${esc(tag(p))}</strong>: ` : ''}${esc(ps.length > 1 ? textOf(p) : textOf(p).charAt(0).toUpperCase() + textOf(p).slice(1))} <strong>Ripetibilità:</strong> ${p.repeats ? esc(repeatsText(p.repeats)) : reps <= 1 ? 'non determinata (ogni scenario è stato eseguito una sola volta).' : 'non determinata.'}</li>`).join('')}</ul>`;
     // 6 Prove
     const prove = ps
       .map((p) => `<div class="part">${ps.length > 1 ? `<h5>${esc(tag(p))}</h5>` : ''}${ps.length > 1 || isVendor ? `<p class="muted">${esc(p.ruleTitle)}</p>${p.details.length ? '' : `<p>${esc(p.description)}</p>`}` : ''}${detailsOf(p)}${shotsOf(p)}${excerptOf(p)}${filesOf(p.evidence)}</div>`)

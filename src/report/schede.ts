@@ -41,7 +41,8 @@ export function trunc(text: string, max = 180): string {
 /** Sessioni a cui si riferisce un rilievo: stesso sito e, se indicato, stesso scenario. */
 export function sessionsOf(f: Finding, sessions: SessionResult[]): SessionResult[] {
   const sites = new Set(f.sites?.length ? f.sites : [f.site]);
-  return sessions.filter((s) => valid(s) && sites.has(s.site) && (!f.scenario || s.scenario === f.scenario));
+  const only = f.sessionIds?.length ? new Set(f.sessionIds) : null;
+  return sessions.filter((s) => valid(s) && sites.has(s.site) && (!f.scenario || s.scenario === f.scenario) && (!only || only.has(s.id)));
 }
 
 /** Oggetto osservato (strumento) di un rilievo: il fornitore indicato come soggetto. */

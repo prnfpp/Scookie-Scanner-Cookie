@@ -1016,7 +1016,7 @@ async function finishRun(
   // fornitore delle voci dichiarate (per nome o per dominio): la Mappa riporta la categoria dichiarata anche per i
   // fornitori di cui non si è osservato alcun cookie (es. Hotjar caricato ma senza cookie scritti)
   const declaredByVendor = finalClassifier ? declaredVendorCategories(declared, finalClassifier) : new Map<string, Set<string>>();
-  const quadro = buildQuadro({ sessions, findings, comparison, repetitions: config.scenari.ripetizioni, scenarios: config.scenari.attivi, declaredByVendor });
+  const quadro = buildQuadro({ sessions, findings, comparison, repetitions: config.scenari.ripetizioni, scenarios: config.scenari.attivi, declaredByVendor, userAgent });
   const idRilevazione = surveyId(startedAt, config.cliente);
   const filtri = buildFilters(findings, validSessions);
   writeFileSync(join(runDir, 'dati.json'), JSON.stringify({ idRilevazione, filtri, statoCookie, discovery, sessions, sessioniScartate: discarded, declared, comparison, findings, noteAttribuzione: attributionNotes, datiDigitati: typedTestData(), quadro }, null, 2));

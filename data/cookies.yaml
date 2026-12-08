@@ -22,9 +22,9 @@ cookie:
   - { nome: "^rc::[a-f]", dominio: google.com, fornitore: Google, categoria: tecnico, nota: "reCAPTCHA (protezione anti-spam)" }
 
   # --- Google Analytics tramite server di tagging proprio (server-side GTM) ---
-  - { nome: "^FPID\\d*$", fornitore: Google, categoria: statistica, nota: "Identificativo first-party di Google Analytics impostato da un server di tagging" }
-  - { nome: "^FPGSID$", fornitore: Google, categoria: statistica, nota: "Sessione di Google Analytics impostata da un server di tagging" }
-  - { nome: "^FPLC$", fornitore: Google, categoria: statistica, nota: "Collegamento tra domini di Google Analytics impostato da un server di tagging" }
+  - { nome: "^FPID\\d*$", fornitore: Google Analytics, categoria: statistica, nota: "Identificativo first-party di Google Analytics impostato da un server di tagging" }
+  - { nome: "^FPGSID$", fornitore: Google Analytics, categoria: statistica, nota: "Sessione di Google Analytics impostata da un server di tagging" }
+  - { nome: "^FPLC$", fornitore: Google Analytics, categoria: statistica, nota: "Collegamento tra domini di Google Analytics impostato da un server di tagging" }
   - { nome: "^FPAU$", fornitore: Google Ads, categoria: marketing, nota: "Identificativo di Google Ads (conversion linker) impostato da un server di tagging" }
   - { nome: "^FPGCL(AW|DC|GB|GS)$", fornitore: Google Ads, categoria: marketing, nota: "Clic pubblicitari di Google impostati da un server di tagging" }
 
@@ -40,6 +40,8 @@ cookie:
   - { nome: "^(_aw_m_\\d+|_aw_sn_\\d+|_aw_j_\\d+|AWSESS|aw\\d+)$", fornitore: Awin, categoria: marketing, nota: "Tracciamento affiliazione" }
 
   # --- Funzionalità di terze parti ---
+  - { nome: "(^stonly|^stonlyWidget_stonly)AnonymousId", fornitore: Stonly, categoria: statistica, nota: "Identificativo anonimo persistente del widget Stonly: accompagna l'invio di statistiche d'uso e la scelta delle guide da mostrare" }
+  - { nome: "^(deviceId|userId|sessionId)$", dominio: stonly.com, fornitore: Stonly, categoria: statistica, nota: "Identificativi del widget Stonly (dispositivo, utente, sessione) scritti nel suo archivio" }
   - { nome: "^stonly", fornitore: Stonly, categoria: funzionalita, nota: "Guide interattive / assistenza" }
   - { nome: "^(tp_|_tp_)", dominio: trustpilot.com, fornitore: Trustpilot, categoria: funzionalita, nota: "Widget recensioni" }
   # --- Statistica ospitata sul sito ---
