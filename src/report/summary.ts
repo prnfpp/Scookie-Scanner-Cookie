@@ -25,6 +25,42 @@ export interface SummaryItem {
   /** Ripetibilità della scheda più forte del gruppo. */
   repeats?: string;
   hosts: string[];
+  /** Scenari in cui si osserva il fatto, in parole (es. "dopo l'accettazione"); mai vuoto. */
+  moments: string[];
+}
+
+/** Scenario in parole, per dire sempre in quale momento avviene il fatto. */
+const SCENARIO_MOMENT: Record<string, string> = {
+  'nessuna-azione': 'arrivo senza scelta',
+  rifiuta: 'dopo il rifiuto',
+  accetta: "dopo l'accettazione",
+  personalizza: 'con il consenso solo alle statistiche',
+  revoca: 'dopo la revoca',
+  chiudi: 'dopo la chiusura con la X',
+};
+const SCENARIO_ORDER = ['nessuna-azione', 'rifiuta', 'chiudi', 'personalizza', 'accetta', 'revoca'];
+/** Schede che confrontano tutte le sessioni (elenchi dichiarati, elementi non classificati): non hanno un solo scenario. */
+const AGGREGATE_MOMENT = 'confronto tra tutte le sessioni';
+
+/** Momenti delle schede, nell'ordine degli scenari; le schede senza scenario contano come confronto tra tutte le sessioni. */
+export function momentsOf(fs: Finding[]): string[] {
+  // Per le regole che descrivono un momento preciso vale quello (es. un cookie "prima della scelta" visto nella sessione
+  // "chiudi", dove la X non c'era, non è "dopo la chiusura"); per le altre, lo scenario della sessione.
+  const key = (f: Finding): { order: number; text: string }[] => {
+    // gli elementi non classificati sono letti nei soli momenti "prima della scelta" e "dopo il rifiuto" (o senza banner)
+    if (f.ruleId === 'elementi-non-classificati') {
+      return f.noBanner
+        ? [{ order: PHASE_ORDER.indexOf('in assenza di banner'), text: 'in assenza di banner' }]
+        : ['prima della scelta', 'dopo il rifiuto'].map((text) => ({ order: PHASE_ORDER.indexOf(text), text }));
+    }
+    // il segnale di Consent Mode negato si legge sia prima della scelta sia dopo il rifiuto: lo dice il titolo della scheda
+    const phase = f.ruleId === 'consent-mode-senza-consenso' && /dopo il rifiuto/.test(f.headline ?? '') ? 'dopo il rifiuto' : PHASE[f.ruleId];
+    if (phase) return [{ order: PHASE_ORDER.indexOf(phase), text: phase }];
+    if (!f.scenario) return [{ order: 99, text: AGGREGATE_MOMENT }];
+    return [{ order: 10 + SCENARIO_ORDER.indexOf(f.scenario), text: SCENARIO_MOMENT[f.scenario] ?? f.scenario }];
+  };
+  const all = new Map(fs.flatMap(key).map((k) => [k.text, k.order] as [string, number]));
+  return [...all].sort((a, b) => a[1] - b[1]).map(([t]) => t);
 }
 
 const TRACKING = ['cookie-prima-del-consenso', 'richiesta-tracker-prima-del-consenso', 'consent-mode-senza-consenso', 'attivazione-dopo-rifiuto', 'attivazione-dopo-chiusura', 'attivazione-dopo-revoca', 'personalizzazione-non-rispettata', 'tecnico-solo-dopo-consenso'];
@@ -40,7 +76,7 @@ const PHASE: Record<string, string> = {
   'personalizzazione-non-rispettata': 'con il consenso solo alle statistiche',
   'tecnico-solo-dopo-consenso': 'solo dopo il consenso',
 };
-const PHASE_ORDER = ['prima della scelta', 'dopo il rifiuto', 'dopo la chiusura con la X', 'dopo la revoca', 'con il consenso solo alle statistiche', 'solo dopo il consenso'];
+const PHASE_ORDER = ['prima della scelta', 'in assenza di banner', 'dopo il rifiuto', 'dopo la chiusura con la X', 'dopo la revoca', 'con il consenso solo alle statistiche', 'solo dopo il consenso'];
 
 const hostOf = (s: string) => {
   try {
@@ -51,6 +87,14 @@ const hostOf = (s: string) => {
 };
 const listIt = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} e ${xs[xs.length - 1]}`);
 
+/** I momenti di un gruppo di schede, per un titolo ("prima della scelta e dopo il rifiuto"); i momenti sono sempre quelli delle schede. */
+function whenOf(fs: Finding[]): string {
+  const ms = momentsOf(fs)
+    .filter((m) => m !== AGGREGATE_MOMENT)
+    .map((m) => (m === 'arrivo senza scelta' ? 'prima della scelta' : m === 'solo dopo il consenso' ? 'dopo il consenso' : m));
+  return ms.length ? listIt([...new Set(ms)]) : 'prima della scelta o dopo il rifiuto';
+}
+
 function item(title: string, fs: Finding[]): SummaryItem {
   const best = [...fs].sort((a, b) => findingScore(b) - findingScore(a))[0];
   return {
@@ -60,6 +104,7 @@ function item(title: string, fs: Finding[]): SummaryItem {
     score: findingScore(best),
     repeats: best.repeats ? repeatsShort(best.repeats) : undefined,
     hosts: [...new Set(fs.flatMap((f) => (f.sites?.length ? f.sites : [f.site]).map(hostOf)))],
+    moments: momentsOf(fs),
   };
 }
 
@@ -78,6 +123,23 @@ const ALIASES: [RegExp, string][] = [[/\bbing\b|\bmicrosoft\b/i, 'Microsoft'], [
 export function vendorKey(subject: string): string {
   for (const [re, name] of ALIASES) if (re.test(subject)) return name;
   return subject;
+}
+
+/**
+ * Azienda a cui appartiene uno strumento: Google Analytics, Google Ads, DoubleClick e il resto dello stack Google sono la
+ * stessa azienda (una sola scheda, con una sezione per strumento); lo stesso per Meta e Microsoft. Gli altri restano come sono.
+ * `vendorKey` distingue solo i nomi diversi dello stesso strumento.
+ */
+const COMPANIES: [RegExp, string][] = [
+  [/google|doubleclick|youtube|gstatic|firebase/i, 'Google'],
+  [/facebook|\bmeta\b|instagram/i, 'Meta'],
+  [/\bbing\b|microsoft|clarity/i, 'Microsoft'],
+];
+export function companyKey(subject: string): string {
+  // un contenuto incorporato ("Google Calendar (contenuti incorporati)") è un'altra cosa dallo stack di tracciamento
+  if (/contenut[io] incorporat/i.test(subject)) return subject;
+  for (const [re, name] of COMPANIES) if (re.test(subject)) return name;
+  return vendorKey(subject);
 }
 
 /** Prova debole: solo risorse scaricate (script, contenuti), nessuna raccolta osservata. */
@@ -162,14 +224,40 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
     take(granted);
   }
 
+  // Strumenti dichiarati tecnici e "sempre attivi": si separano i comportamenti opposti. Gli strumenti attivi anche senza
+  // consenso (prima della scelta, dopo il rifiuto o la chiusura) sono una causa; quelli che compaiono solo dopo
+  // l'accettazione, e restano dopo la revoca, un'altra.
   const declaredTech = new Set(findings.filter((f) => DECLARED_TECH.includes(f.ruleId)).flatMap((f) => (f.subjects ?? []).map(vendorKey)));
   if (declaredTech.size) {
-    const fs = findings.filter(
-      (f) => free(f) && (DECLARED_TECH.includes(f.ruleId) || (TRACKING.includes(f.ruleId) && !weak(f) && !rare(f) && (f.subjects ?? []).some((s) => declaredTech.has(vendorKey(s))))),
-    );
-    const phases = phasesOf(fs.filter((f) => f.ruleId !== 'categoria-incoerente'));
-    items.push(item(`Strumenti dichiarati tecnici e "sempre attivi" ma di statistica, pubblicità o registrazione (${listIt([...declaredTech])})${phases.length ? `: attivi ${listIt(phases)}` : ''}`, fs));
-    take(fs);
+    const WITHOUT_CONSENT = new Set(['prima della scelta', 'dopo il rifiuto', 'dopo la chiusura con la X']);
+    const isTrackingOf = (f: Finding) => TRACKING.includes(f.ruleId) && f.ruleId !== 'tecnico-solo-dopo-consenso' && !weak(f) && !rare(f) && (f.subjects ?? []).some((x) => declaredTech.has(vendorKey(x)));
+    const vendorOf = (f: Finding) => vendorKey((f.subjects ?? [])[0] ?? '');
+    const tracking = findings.filter((f) => free(f) && isTrackingOf(f));
+    const withoutConsentVendors = new Set(tracking.filter((f) => WITHOUT_CONSENT.has(PHASE[f.ruleId] ?? '')).map(vendorOf));
+    const allAfter = findings.filter((f) => free(f) && f.ruleId === 'tecnico-solo-dopo-consenso');
+    // un fornitore già attivo senza consenso non compare due volte: i suoi elementi "solo dopo il consenso" restano nella
+    // sua scheda e nello stesso punto, senza aggiungere il momento "solo dopo il consenso" alla frase
+    const attached = allAfter.filter((f) => withoutConsentVendors.has(vendorOf(f)));
+    const onlyAfter = allAfter.filter((f) => !withoutConsentVendors.has(vendorOf(f)));
+    const afterOnlyVendors = new Set(onlyAfter.map(vendorOf));
+    // a) attivi senza consenso: incoerenza di categoria e tracciamenti dei fornitori attivi anche senza consenso
+    const always = [...findings.filter((f) => free(f) && f.ruleId === 'categoria-incoerente'), ...tracking.filter((f) => !afterOnlyVendors.has(vendorOf(f))), ...attached];
+    if (always.length) {
+      const names = [...new Set(always.flatMap((f) => (f.subjects ?? []).map(vendorKey)).filter((v) => declaredTech.has(v) && (withoutConsentVendors.has(v) || !afterOnlyVendors.has(v))))];
+      const phases = phasesOf(always.filter((f) => f.ruleId !== 'categoria-incoerente' && f.ruleId !== 'tecnico-solo-dopo-consenso'));
+      const alwaysItem = item(`Strumenti dichiarati tecnici e "sempre attivi" ma di statistica, pubblicità o registrazione (${listIt(names)})${phases.length ? `: attivi ${listIt(phases)}` : ''}`, always);
+      // il momento "solo dopo il consenso" è di un altro comportamento: non entra nella riga di contesto di questo punto
+      items.push({ ...alwaysItem, moments: momentsOf(always.filter((f) => f.ruleId !== 'tecnico-solo-dopo-consenso')) });
+      take(always);
+    }
+    // b) compaiono solo dopo il consenso: elementi dichiarati tecnici e tracciamenti degli stessi fornitori
+    const after = [...onlyAfter, ...tracking.filter((f) => afterOnlyVendors.has(vendorOf(f)) && free(f))];
+    if (after.length) {
+      const names = [...new Set(onlyAfter.map(vendorOf))];
+      const persists = after.some((f) => f.ruleId === 'attivazione-dopo-revoca') || onlyAfter.some((f) => /restano dopo la revoca|anche nella sessione con revoca/i.test(`${f.headline ?? ''} ${f.description}`));
+      items.push(item(`Elementi dichiarati tecnici e "sempre attivi" che compaiono solo dopo l'accettazione del consenso (${listIt(names)})${persists ? ' e restano dopo la revoca' : ''}`, after));
+      take(after);
+    }
   }
 
   const before = findings.filter((f) => free(f) && ['cookie-prima-del-consenso', 'richiesta-tracker-prima-del-consenso'].includes(f.ruleId) && !weak(f) && !rare(f));
@@ -213,12 +301,12 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
   const weakOnes = findings.filter((f) => free(f) && TRACKING.includes(f.ruleId) && weak(f));
   if (weakOnes.length) {
     const who = vendors(weakOnes);
-    items.push(boost(item(`Script e contenuti scaricati ${who ? `da ${who} ` : ''}${weakOnes.every((f) => f.noBanner) ? 'in assenza di banner' : 'prima della scelta o dopo il rifiuto'}, senza raccolta di dati osservata`, weakOnes), -15));
+    items.push(boost(item(`Script e contenuti scaricati ${who ? `da ${who} ` : ''}${weakOnes.every((f) => f.noBanner) ? 'in assenza di banner' : whenOf(weakOnes)}, senza raccolta di dati osservata`, weakOnes), -15));
     take(weakOnes);
   }
   const rareOnes = findings.filter((f) => free(f) && TRACKING.includes(f.ruleId) && rare(f));
   for (const f of rareOnes) {
-    items.push(boost(item(`${f.headline ?? f.ruleTitle} (osservato in ${f.repeats!.seen} su ${f.repeats!.of} esecuzioni)`, [f]), -20));
+    items.push(boost(item(`${stripHosts(f)} (osservato in ${f.repeats!.seen} su ${f.repeats!.of} esecuzioni)`, [f]), -20));
     take([f]);
   }
 

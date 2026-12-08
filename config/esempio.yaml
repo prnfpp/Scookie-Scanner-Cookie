@@ -42,6 +42,17 @@ campionamento:
   #   profondita: 2
   #   maxClic: 40
 
+# Dati di prova per le navigazioni manuali: devono essere FITTIZI o concordati col committente. Se si usano
+# navigazioni manuali e questo elenco manca, lo strumento propone un'identità fittizia predefinita (Ermete Valdambrini).
+# I valori digitati e non dichiarati qui compaiono mascherati nel rapporto (report.mostraDatiDigitati: true per mostrarli).
+# datiDiProva:
+#   - { tipo: nome, valore: Ermete, etichetta: nome }
+#   - { tipo: nome, valore: Valdambrini, etichetta: cognome }
+#   - { tipo: data, valore: 01/01/1980, etichetta: data di nascita }
+#   - { tipo: codice fiscale, valore: TSTMRA80A01H501C }
+#   - { tipo: targa, valore: AA123BB }
+#   - { tipo: email, valore: ermete.valdambrini@example.org }
+
 dominiPropri: []           # es. [esempio-cdn.com] se un dominio diverso è dello stesso titolare
 
 report:

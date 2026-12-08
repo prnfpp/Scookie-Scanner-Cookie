@@ -5,7 +5,7 @@ import { enrichRequests } from '../src/classify/enrich.js';
 import { adStorageGranted, consensoConcessoDopoRifiuto } from '../src/rules/regole/consenso-concesso-dopo-rifiuto.js';
 import { describeGoogleConsent, strongestRequest, uetConsentSummary } from '../src/rules/helpers.js';
 import { tidy } from '../src/rules/engine.js';
-import { cfFromTestData, detectPii, maskedCfMatchesTestSurname, maskPii, registerTypedValue, reviveTestHits, setTestData, typedTestData } from '../src/util/pii.js';
+import { cfFromTestData, detectPii, maskedCfMatchesTestSurname, maskPii, registerTypedValue, reviveTestHits, setRevealTypedData, setTestData, typedTestData } from '../src/util/pii.js';
 import { manualIncomplete, type CookieRecord, type DeclaredSet, type InteractionReport, type RequestRecord, type SessionResult } from '../src/types.js';
 
 const interaction = (extra: Partial<InteractionReport> = {}): InteractionReport => ({
@@ -143,6 +143,14 @@ test('dati digitati dall\'operatore: riconosciuti come dati di prova, in chiaro;
   assert.equal(registerTypedValue('Roma', 'input[name="citta"]'), null);
   assert.equal(registerTypedValue('AA123BB', 'targa'), null);
   assert.deepEqual(typedTestData().map((t) => t.tipo).sort(), ['data', 'nome', 'targa']);
+  // di norma i valori digitati e non dichiarati restano mascherati nel rapporto (con report.mostraDatiDigitati sono in chiaro)
+  assert.equal(maskPii('https://x.test/?dataNascita=01%2F01%2F2000&targa=AB123CD'), 'https://x.test/?dataNascita=01••••••00&targa=AB•••CD');
+  assert.equal(typedTestData(true).find((t) => t.tipo === 'targa')?.valore, 'AB•••CD');
+  assert.equal(typedTestData().find((t) => t.tipo === 'targa')?.valore, 'AB123CD');
+  assert.ok(detectPii('cf=RSSMRA00A01H501X').every((h) => h.masked !== 'RSSMRA00A01H501X'));
+  // il dato dichiarato nella configurazione resta in chiaro
+  assert.ok(detectPii('targa=AA123BB').some((h) => h.test && h.masked === 'AA123BB'));
+  setRevealTypedData(true);
   assert.equal(maskPii('https://x.test/?dataNascita=01%2F01%2F2000&targa=AB123CD'), 'https://x.test/?dataNascita=01%2F01%2F2000&targa=AB123CD');
   // codice fiscale di Rossa Mario, nato il 1/1/2000 (comune e controllo qualsiasi)
   assert.ok(cfFromTestData('RSSMRA00A01H501X'));
@@ -160,6 +168,7 @@ test('dati digitati dall\'operatore: riconosciuti come dati di prova, in chiaro;
   assert.equal(maskedCfMatchesTestSurname('RS••••••3L'), 'Rossa');
   assert.equal(maskedCfMatchesTestSurname('BN••••••3L'), null);
   setTestData([]);
+  setRevealTypedData(false);
 });
 
 test('consenso pubblicitario concesso dopo il rifiuto: scheda dedicata', () => {
@@ -173,8 +182,9 @@ test('consenso pubblicitario concesso dopo il rifiuto: scheda dedicata', () => {
   assert.equal(out.length, 1);
   assert.match(out[0].description, /1 richiesta .* dichiara il consenso pubblicitario \(ad_storage\) come concesso/);
   assert.match(out[0].details.join(' '), /navigazione manuale|S001/);
-  // gcd con lettere maiuscole o in formato non documentato: non resta senza spiegazione
-  assert.match(describeGoogleConsent({ gcd: '13v3vPv2v5l1' }) ?? '', /formato non documentato/);
+  // gcd con un codice maiuscolo dopo la lettera (13q3vPq2q5l1): si legge per posizione, dichiarandolo; il resto resta "non documentato"
+  assert.match(describeGoogleConsent({ gcd: '13q3vPq2q5l1' }) ?? '', /ad_storage negato.*analytics_storage concesso.*lettura per posizione/);
+  assert.match(describeGoogleConsent({ gcd: 'xyz' }) ?? '', /formato non documentato/);
 });
 
 test('richiesta di esempio: non quella che registra la scelta, ma una raccolta successiva', () => {

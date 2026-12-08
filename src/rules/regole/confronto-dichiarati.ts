@@ -1,5 +1,6 @@
 import { normalizeDeclaredCategory } from '../../classify/classifier.js';
 import type { ComparisonRow } from '../../types.js';
+import { NON_TECHNICAL } from '../../types.js';
 import { CATEGORY_LABEL, groupBy } from '../helpers.js';
 import type { RawFinding, Rule } from '../types.js';
 import { nWords, plural } from '../../util/text.js';
@@ -37,7 +38,7 @@ export const nonDichiarati: Rule = {
           (doubtful
             ? `Attenzione: l'elenco dichiarato è stato ricavato in automatico dalle tabelle della cookie policy (${nWords(set!.items.length, 'voce', 'voci')}) e può essere incompleto; verificare a vista la cookie policy prima di considerare questi elementi non dichiarati. `
             : '') +
-          `${rows.length === 1 ? '1 elemento osservato non compare' : `${rows.length} elementi osservati non compaiono`} nell'elenco dichiarato (${src}), di cui ${nonTech.length} di categoria non tecnica.`,
+          `${rows.length === 1 ? '1 elemento osservato non compare' : `${rows.length} elementi osservati non compaiono`} nell'elenco dichiarato (${src})${breakdown(rows)}.`,
         // prima gli elementi di tracciamento, poi i non classificati, in fondo i tecnici
         details: [...rows].sort((x, y) => rank(x) - rank(y)).map((r) => `${label(r)} — categoria osservata: ${CATEGORY_LABEL[r.observedCategory ?? 'sconosciuta']}; scenari: ${r.scenarios.join(', ')}`),
         evidence: [],
@@ -46,6 +47,24 @@ export const nonDichiarati: Rule = {
     return out;
   },
 };
+
+/**
+ * Ripartizione degli elementi per categoria osservata, con le tre classi che sommano al totale:
+ * tracciamento (statistica, marketing, registrazione delle sessioni, social), tecnici o di funzionalità, non classificati.
+ */
+function breakdown(rows: ComparisonRow[]): string {
+  const isTracking = (r: ComparisonRow) => !!r.observedCategory && NON_TECHNICAL.has(r.observedCategory);
+  const isTechnical = (r: ComparisonRow) => r.observedCategory === 'tecnico' || r.observedCategory === 'funzionalita';
+  const tracking = rows.filter(isTracking).length;
+  const technical = rows.filter(isTechnical).length;
+  const other = rows.length - tracking - technical;
+  const parts = [
+    tracking ? `${tracking} di tracciamento` : '',
+    technical ? `${technical} ${technical === 1 ? 'tecnico o di funzionalità' : 'tecnici o di funzionalità'}` : '',
+    other ? `${other} ${other === 1 ? 'non classificato' : 'non classificati'}` : '',
+  ].filter(Boolean);
+  return parts.length ? `: ${parts.join(', ')}` : '';
+}
 
 /** Elementi dichiarati ma mai osservati nelle sessioni. */
 export const dichiaratiNonOsservati: Rule = {

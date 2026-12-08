@@ -161,6 +161,17 @@ const datum = (tipo: TestType, value: string, kind: string, typed?: boolean): Te
 
 let testData: TestDatum[] = [];
 
+/**
+ * I dati digitati dall'operatore e non dichiarati nella configurazione non si sa se siano fittizi: nel rapporto restano
+ * mascherati, salvo l'opzione report.mostraDatiDigitati. I dati dichiarati in configurazione (fittizi o concordati) sono in chiaro.
+ */
+let revealTyped = false;
+export function setRevealTypedData(v: boolean) {
+  revealTyped = v;
+}
+const visible = (t: TestDatum) => !t.typed || revealTyped;
+const shown = (t: TestDatum) => (visible(t) ? t.value : rawMask(t.value));
+
 /** Dati di prova dell'esecuzione in corso (dalla configurazione). */
 export function setTestData(entries: TestEntry[] | undefined) {
   testData = (entries ?? [])
@@ -184,7 +195,8 @@ function guessType(raw: string, rawHint: string): { tipo: TestType; label?: stri
   const hint = rawHint.replace(/\[[\w-]+=/g, '[');
   if (/^[A-Z0-9._%+-]+@[A-Z0-9-]+(\.[A-Z0-9-]+)*\.[A-Z]{2,}$/i.test(v)) return { tipo: 'email' };
   if (/^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}$|^\d{4}-\d{2}-\d{2}$/.test(v)) return !plausibleDate(v) ? null : { tipo: 'data', label: /nasc|birth|dob/i.test(hint) ? 'data di nascita' : undefined };
-  if (/^[A-Z]{2}\s?\d{3}\s?[A-Z]{2}$/i.test(v)) return { tipo: 'targa' };
+  // targa attuale (AB123CD) o nel formato con due lettere e 4-5 cifre (moto, ciclomotori, targhe storiche)
+  if (/^[A-Z]{2}\s?\d{3}\s?[A-Z]{2}$/i.test(v) || /^[A-Z]{2}\s?\d{4,5}$/i.test(v)) return { tipo: 'targa' };
   if (/^[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]$/i.test(v)) return { tipo: 'codice fiscale' };
   if (/^\+?[\d\s.-]{8,}$/.test(v) && v.replace(/\D/g, '').length >= 8) return { tipo: 'telefono' };
   if (/nome|name|cognome|surname/i.test(hint) && /^[\p{L}' -]{2,60}$/u.test(v)) return { tipo: 'nome', label: /cognome|surname|last/i.test(hint) ? 'cognome' : 'nome' };
@@ -228,12 +240,29 @@ export function typedValuesFromUrl(url: string, siteDomain: (host: string) => bo
     const v = raw.trim();
     if (PARAMS.some((p) => p.re.test(name) && p.value.test(v))) out.push({ value: v, hint: `[name="${name}"] ${name}`, field: `url|${name}` });
   }
+  // dati nel percorso (es. /preventivo/moto/GA1997/1997-11-09): una targa, o una data di nascita (anno fino al 2008: le date
+  // più recenti nei percorsi sono di norma date di articoli o di pagine)
+  for (const seg of u.pathname.split('/')) {
+    let v = seg;
+    try {
+      v = decodeURIComponent(seg).trim();
+    } catch {
+      /* segmento non decodificabile: si legge com'è */
+    }
+    if (/^[A-Z]{2}\d{3}[A-Z]{2}$/i.test(v) || /^[A-Z]{2}\d{4,5}$/i.test(v)) out.push({ value: v, hint: '[name="targa"] targa nel percorso', field: 'url|percorso|targa' });
+    else if (/^\d{4}-\d{2}-\d{2}$|^\d{2}[-/]\d{2}[-/]\d{4}$/.test(v)) {
+      const year = Number(/\d{4}/.exec(v)![0]);
+      if (year >= 1900 && year <= 2008) out.push({ value: v, hint: '[name="nascita"] data di nascita nel percorso', field: 'url|percorso|data' });
+    }
+  }
   return out;
 }
 
 /** Dati digitati dall'operatore e riconosciuti come dati di prova (non dichiarati nella configurazione). */
-export function typedTestData(): TestEntry[] {
-  return testData.filter((t) => t.typed).map((t) => ({ tipo: t.tipo, valore: t.value, ...(t.kind !== t.tipo ? { etichetta: t.kind } : {}) }));
+export function typedTestData(forReport = false): TestEntry[] {
+  return testData
+    .filter((t) => t.typed)
+    .map((t) => ({ tipo: t.tipo, valore: forReport ? shown(t) : t.value, ...(t.kind !== t.tipo ? { etichetta: t.kind } : {}) }));
 }
 
 /** Codice del cognome o del nome nel codice fiscale. */
@@ -252,9 +281,10 @@ function cfPart(word: string, isName: boolean): string {
  * Codici fiscali compatibili con i dati di prova (nome, cognome, data di nascita): le prime 11 posizioni (cognome,
  * nome, anno, mese, giorno; anche per il sesso femminile). Il sito calcola spesso il codice fiscale dai dati inseriti.
  */
-function cfPrefixesFromTestData(): string[] {
-  const words = testData.filter((t) => t.tipo === 'nome').flatMap((t) => t.value.split(/\s+/)).filter((w) => w.length >= 2);
-  const dates = testData.filter((t) => isDate(t.tipo)).map((t) => canon(t.tipo, t.value)).filter((c) => /^\d{8}$/.test(c));
+function cfPrefixesFromTestData(visibleOnly = false): string[] {
+  const data = visibleOnly ? testData.filter(visible) : testData;
+  const words = data.filter((t) => t.tipo === 'nome').flatMap((t) => t.value.split(/\s+/)).filter((w) => w.length >= 2);
+  const dates = data.filter((t) => isDate(t.tipo)).map((t) => canon(t.tipo, t.value)).filter((c) => /^\d{8}$/.test(c));
   const out: string[] = [];
   for (const sur of words)
     for (const nam of words) {
@@ -269,9 +299,9 @@ function cfPrefixesFromTestData(): string[] {
 }
 
 /** Il codice fiscale è quello calcolato dai dati di prova? */
-export function cfFromTestData(cf: string): boolean {
+export function cfFromTestData(cf: string, visibleOnly = false): boolean {
   const c = cf.toUpperCase();
-  return cfPrefixesFromTestData().some((p) => c.startsWith(p));
+  return cfPrefixesFromTestData(visibleOnly).some((p) => c.startsWith(p));
 }
 
 /** Cognomi di prova compatibili con le prime lettere di un codice fiscale mascherato (es. RS••••••3L). */
@@ -279,7 +309,7 @@ export function maskedCfMatchesTestSurname(masked: string): string | null {
   const head = masked.slice(0, 2).toUpperCase();
   if (!/^[A-Z]{2}$/.test(head)) return null;
   for (const t of testData.filter((x) => x.tipo === 'nome'))
-    for (const w of t.value.split(/\s+/)) if (w.length >= 2 && cfPart(w, false).startsWith(head)) return w;
+    for (const w of t.value.split(/\s+/)) if (w.length >= 2 && cfPart(w, false).startsWith(head)) return visible(t) ? w : rawMask(w);
   return null;
 }
 
@@ -294,15 +324,45 @@ function rawMask(v: string): string {
 }
 
 /**
+ * Passaggio finale sui testi del rapporto e dei file CSV: i valori digitati dall'operatore e non dichiarati (targa, data,
+ * nome…) che compaiono in qualsiasi forma (anche dentro un indirizzo, codificati) si sostituiscono con la versione mascherata.
+ * Non si fa nulla con `report.mostraDatiDigitati` né sui dati di prova dichiarati. Gli indirizzi raccolti restano in chiaro
+ * nei dati grezzi: la mascheratura riguarda ciò che si legge nel rapporto.
+ */
+export function maskTypedText(text: string): string {
+  if (revealTyped || !text) return text;
+  let out = text;
+  for (const t of testData) {
+    if (!t.typed) continue;
+    for (const f of new Set(t.forms)) {
+      const mask = rawMask(f);
+      for (const form of new Set([f, encodeURIComponent(f), encodeURIComponent(encodeURIComponent(f))])) {
+        if (isText(t.tipo)) {
+          const re = new RegExp(`(?<![\\p{L}\\p{N}])${form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu');
+          out = out.replace(re, mask);
+        } else out = out.replace(new RegExp(form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), mask);
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * Valori mascherati in una rilevazione precedente che corrispondono a un dato di prova (dichiarato o digitato
  * dall'operatore): tornano in chiaro e certi. Serve a rigenerare un rapporto quando i dati di prova in configurazione
  * non coincidevano con quelli digitati.
  */
 export function reviveTestHits(hits: PiiHit[]): PiiHit[] {
   return hits.map((h) => {
-    if (h.test) return h;
+    if (h.test) {
+      // rilevazioni fatte quando i valori digitati erano riportati in chiaro: ora si mascherano, se non sono dichiarati
+      const hidden = testData.find((x) => !visible(x) && x.value === h.masked);
+      if (hidden) return { ...h, masked: rawMask(h.masked) };
+      if (/^[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]$/i.test(h.masked) && cfFromTestData(h.masked) && !cfFromTestData(h.masked, true)) return { ...h, masked: rawMask(h.masked) };
+      return h;
+    }
     const t = testData.find((x) => (isDate(x.tipo) ? isDate(h.kind) || h.kind === 'data di nascita' : x.tipo === h.kind || x.kind === h.kind) && x.forms.some((f) => rawMask(f) === h.masked));
-    return t ? { ...h, kind: t.kind, masked: t.value, test: true } : h;
+    return t ? { ...h, kind: t.kind, masked: shown(t), test: true } : h;
   });
 }
 
@@ -363,8 +423,9 @@ function shapeHits(text: string): (PiiHit & { raw: string })[] {
 
 export function maskValue(v: string): string {
   // i dati di prova dichiarati sono fittizi o concordati: restano in chiaro
-  if (testMatch(v)) return v;
-  if (/^[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]$/i.test(v) && cfFromTestData(v)) return v;
+  const tm = testMatch(v);
+  if (tm) return shown(tm);
+  if (/^[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]$/i.test(v) && cfFromTestData(v)) return cfFromTestData(v, true) ? v : rawMask(v);
   if (v.includes('@')) {
     const [user, dom] = v.split('@');
     return `${user.slice(0, 1)}•••@${dom}`;
@@ -411,14 +472,14 @@ export function detectPii(...texts: (string | null | undefined)[]): PiiHit[] {
       const p = PARAMS.find((x) => x.re.test(name));
       const v = value.trim();
       const t = testMatch(v);
-      if (t) add({ kind: t.kind, param: name, masked: t.value, test: true });
-      else if (p?.kind === 'codice fiscale' && p.value.test(v) && cfFromTestData(v)) add({ kind: 'codice fiscale calcolato dai dati di prova', param: name, masked: v.toUpperCase(), test: true });
+      if (t) add({ kind: t.kind, param: name, masked: shown(t), test: true });
+      else if (p?.kind === 'codice fiscale' && p.value.test(v) && cfFromTestData(v)) add({ kind: 'codice fiscale calcolato dai dati di prova', param: name, masked: cfFromTestData(v, true) ? v.toUpperCase() : rawMask(v), test: true });
       else if (p && p.value.test(v) && (p.kind !== 'email' || isEmail(v)) && (p.kind !== 'codice fiscale' || cfValid(v))) add({ kind: p.kind, param: name, masked: maskValue(v) });
     }
     for (const { raw, ...h } of shapeHits(text)) {
       const t = testMatch(raw);
-      if (t) add({ kind: t.kind, param: null, masked: t.value, test: true });
-      else if (h.kind === 'codice fiscale' && cfFromTestData(raw)) add({ kind: 'codice fiscale calcolato dai dati di prova', param: null, masked: raw.toUpperCase(), test: true });
+      if (t) add({ kind: t.kind, param: null, masked: shown(t), test: true });
+      else if (h.kind === 'codice fiscale' && cfFromTestData(raw)) add({ kind: 'codice fiscale calcolato dai dati di prova', param: null, masked: cfFromTestData(raw, true) ? raw.toUpperCase() : rawMask(raw), test: true });
       else add(h);
     }
     // i dati di prova si cercano anche come valori nudi (es. dentro un JSON o un percorso); i testi liberi
@@ -428,10 +489,10 @@ export function detectPii(...texts: (string | null | undefined)[]): PiiHit[] {
       const hay = isText(t.tipo) ? lower : whole;
       // testi liberi (nomi, indirizzi): solo come parola intera, altrimenti "Test" scatta su "ab-testing" e "Rosa" su "prosa"
       const found = isText(t.tipo) ? t.forms.some((f) => wholeWord(hay, f.toLowerCase())) : t.forms.some((f) => hay.includes(f));
-      if (found) add({ kind: t.kind, param: null, masked: t.value, test: true });
+      if (found) add({ kind: t.kind, param: null, masked: shown(t), test: true });
       // lo stesso dato come hash o in base64 (es. l'email in SHA-256 inviata ai fornitori pubblicitari)
       const enc = t.encoded.find((e) => (e.ci ? lower.includes(e.needle) : whole.includes(e.needle)));
-      if (enc) add({ kind: `${t.kind} (${enc.how === 'base64' ? 'in base64' : `hash ${enc.how}`})`, param: null, masked: t.value, test: true });
+      if (enc) add({ kind: `${t.kind} (${enc.how === 'base64' ? 'in base64' : `hash ${enc.how}`})`, param: null, masked: shown(t), test: true });
     }
   }
   // la stessa email trovata per nome di parametro e per forma conta una volta
@@ -440,7 +501,8 @@ export function detectPii(...texts: (string | null | undefined)[]): PiiHit[] {
   // un dato di prova conta una volta per tipo, nella forma dichiarata, col nome del parametro se c'è
   const tests = [...new Set(hits.filter((h) => h.test).map((h) => h.kind))].map((kind) => {
     const hs = hits.filter((h) => h.test && h.kind === kind);
-    const value = testData.find((t) => t.kind === kind)?.value ?? hs.find((h) => h.masked)?.masked ?? '';
+    const td = testData.find((t) => t.kind === kind);
+    const value = td ? shown(td) : hs.find((h) => h.masked)?.masked ?? '';
     return { kind, param: hs.find((h) => h.param)?.param ?? null, masked: value, test: true };
   });
   return [...tests, ...other];
@@ -464,4 +526,20 @@ export function maskPii(text: string): string {
     for (const form of new Set([v, encodeURIComponent(v), encodeURIComponent(encodeURIComponent(v))])) out = out.split(form).join(maskValue(v));
   }
   return out;
+}
+
+/**
+ * Termini che nel nome di un cookie o di una chiave di storage richiamano un dato personale. Solo termini specifici:
+ * "id", "user" o "name" da soli sono troppo comuni per dire qualcosa.
+ */
+const NAME_TERMS = new Set(['plate', 'targa', 'email', 'mail', 'phone', 'telefono', 'cellulare', 'cognome', 'surname', 'lastname', 'firstname', 'birthdate', 'birth', 'nascita', 'iban', 'address', 'indirizzo']);
+const COMPOUND = ['platenumber', 'licenseplate', 'fiscalcode', 'codicefiscale', 'taxcode', 'dateofbirth', 'datanascita', 'datadinascita'];
+
+/** Il termine del nome che richiama un dato personale, oppure null. */
+export function personalNameTerm(name: string): string | null {
+  const tokens = name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const direct = tokens.find((t) => NAME_TERMS.has(t));
+  if (direct) return direct;
+  const joined = tokens.join('');
+  return COMPOUND.find((c) => joined.includes(c)) ?? null;
 }

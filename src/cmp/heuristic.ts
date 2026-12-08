@@ -8,7 +8,7 @@ import type { Choice, ChoiceResult } from './types.js';
 // Testi dei pulsanti (italiano e inglese). Il confronto avviene sul testo intero, normalizzato.
 export const TEXTS = {
   reject:
-    /^(rifiut[ao]( tutt[ioe])?( i cookie)?|rifiuto|nega( tutt[ioe])?|non accetto|non acconsento|solo (i )?(cookie )?(necessari|tecnici|essenziali)|accetta solo (i )?(cookie )?(necessari|tecnici|essenziali)|usa solo (i )?(cookie )?(necessari|tecnici)|continua senza accettare|prosegui senza accettare|reject( all)?( cookies)?|decline( all)?( cookies)?|deny( all)?|refuse( all)?|only (necessary|essential)( cookies)?|(use )?necessary( cookies)? only|continue without accepting)$/i,
+    /^(rifiut[ao]( tutt[ioe])?( i)?( cookies?)?|rifiuto|nega( tutt[ioe])?|non accetto|non acconsento|solo (i )?(cookie )?(necessari|tecnici|essenziali)|accetta solo (i )?(cookie )?(necessari|tecnici|essenziali)|usa solo (i )?(cookie )?(necessari|tecnici)|continua senza accettare|prosegui senza accettare|reject( all)?( cookies)?|decline( all)?( cookies)?|deny( all)?|refuse( all)?|only (necessary|essential)( cookies)?|(use )?necessary( cookies)? only|continue without accepting)$/i,
   accept:
     /^(accett[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui)?|acconsento|consenti( tutt[ioe])?|ok|va bene|ho capito|accept( all)?( cookies)?|allow( all)?( cookies)?|agree( and close)?|i agree|got it)$/i,
   preferences:
@@ -18,7 +18,7 @@ export const TEXTS = {
    * link all'informativa: valgono come preferenze solo se l'elemento non porta a un'altra pagina (vedi isPreferences).
    */
   preferencesIfButton: /^(maggiori informazioni|più informazioni|ulteriori informazioni|more info(rmation)?|learn more)$/i,
-  preferencesReject: /^(rifiut[ao]( tutt[ioe])?|nega( tutt[ioe])?|reject( all)?|deny( all)?|decline( all)?)$/i,
+  preferencesReject: /^(rifiut[ao]( tutt[ioe])?( i)?( cookies?)?|nega( tutt[ioe])?|reject( all)?|deny( all)?|decline( all)?)$/i,
   preferencesSave:
     /^(salva( e chiudi| e esci)?( le)?( mie)?( preferenze| scelte| impostazioni| selezion[ei])?|conferma( le)?( mie)?( scelte| selezion[ei]| preferenze)?|save( and close| and exit)?( my)?( preferences| settings| choices)?|confirm( my)?( choices| selection)?)$/i,
   /**

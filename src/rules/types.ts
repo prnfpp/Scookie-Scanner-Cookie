@@ -29,6 +29,8 @@ export interface RawFinding {
   evidenceLevel?: 'risorsa' | 'raccolta' | 'identificativo';
   /** Altra prova osservata insieme a quella principale (es. identificativo memorizzato e anche dati inviati). */
   evidenceExtra?: string;
+  /** Condizione che indebolisce la prova (es. revoca simulata via API). */
+  evidenceCaveat?: string;
   /** Frase breve in linguaggio semplice per la sintesi iniziale. */
   headline?: string;
   /** Fornitori o piattaforme di cui parla la scheda (per raggruppare la sintesi per causa). */

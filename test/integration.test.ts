@@ -1,3 +1,5 @@
+import { evidenceFingerprint } from '../src/report/impronta.js';
+import { pdfDestinations } from '../src/report/pdf.js';
 import { expandFindings } from '../src/report/parts.js';
 import assert from 'node:assert/strict';
 import { gunzipSync } from 'node:zlib';
@@ -330,7 +332,7 @@ test('paese di uscita verificato e registrato nel manifest', () => {
 });
 
 test('output: report, dati, evidenze con hash verificabili', () => {
-  for (const f of ['report.html', 'report.pdf', 'manifest.json', 'manifest.json.sha256', 'dati.json', 'cookie.csv', 'richieste.csv', 'rilievi.csv', 'confronto-dichiarati.csv']) {
+  for (const f of ['report.html', 'report-interattivo.html', 'report.pdf', 'manifest.json', 'manifest.json.sha256', 'dati.json', 'cookie.csv', 'richieste.csv', 'rilievi.csv', 'confronto-dichiarati.csv']) {
     assert.ok(existsSync(join(result.runDir, f)), f);
   }
   const manifest = JSON.parse(readFileSync(join(result.runDir, 'manifest.json'), 'utf8')) as { file: { path: string; sha256: string }[] };
@@ -345,11 +347,29 @@ test('output: report, dati, evidenze con hash verificabili', () => {
     const h = createHash('sha256').update(readFileSync(join(result.runDir, f.path))).digest('hex');
     assert.equal(h, f.sha256, f.path);
   }
+  // D: i tre formati sono nel manifest; l'impronta delle prove si ricalcola dall'elenco dei file; il PDF ha l'indice coerente
+  const m2 = JSON.parse(readFileSync(join(result.runDir, 'manifest.json'), 'utf8')) as { file: { path: string; sha256: string }[]; idRilevazione: string; improntaProve: { sha256: string; file: number }; rapporti: Record<string, string | null>; pdf?: { pagine: number; pagineParteA: number | null; indiceCoerente: boolean } };
+  for (const f of ['report.html', 'report-interattivo.html', 'report.pdf']) assert.ok(m2.file.some((x) => x.path === f), `${f} nel manifest`);
+  assert.deepEqual(m2.rapporti, { html: 'report.html', interattivo: 'report-interattivo.html', pdf: 'report.pdf' });
+  assert.equal(m2.improntaProve.sha256, evidenceFingerprint(m2.file).sha256);
+  assert.equal(m2.improntaProve.file, evidenceFingerprint(m2.file).files);
+  assert.match(m2.idRilevazione, /^\d{4}-\d{2}-\d{2}_\d{6}_/);
+  assert.equal(m2.pdf?.indiceCoerente, true);
+  assert.equal(m2.pdf?.pagine, pdfDestinations(readFileSync(join(result.runDir, 'report.pdf'))).pages);
+  const inter = readFileSync(join(result.runDir, 'report-interattivo.html'), 'utf8');
+  assert.doesNotMatch(inter, /\ssrc="(?!data:)/, 'nessuna immagine esterna');
+  assert.match(inter, /<script>/);
   // le evidenze delle criticità richiamano il numero della criticità
   const withShot = expandFindings(result.findings).find((f) => f.evidence.some((e) => e.file.endsWith('.png')))!;
   assert.ok(withShot.evidence.some((e) => e.file.includes(`${withShot.id}_`)));
   const html = readFileSync(join(result.runDir, 'report.html'), 'utf8');
-  assert.match(html, /2\. Perimetro e metodo/);
-  for (const h of ['1. Sintesi', '3. Rilievi', '4. Inventario', '5. Limiti', '6. Allegati']) assert.ok(html.includes(`<h2>${h}`), h);
+  assert.match(html, /Appendice 2 — Metodo e perimetro/);
+  for (const h of ['Parte A — Il quadro', 'Parte B — Schede tecniche', 'Appendice 1 — Inventario', 'Appendice 2 — Metodo', 'Appendice 3 — Limiti', 'Appendice 4 — Integrità']) assert.ok(html.includes(`<h2>${h}`), h);
   assert.match(html, new RegExp(withShot.id));
+  // E: i controlli di coerenza girano sulla rilevazione vera e non trovano errori; ogni prova citata ha la sua impronta
+  const m3 = JSON.parse(readFileSync(join(result.runDir, 'manifest.json'), 'utf8')) as { file: { path: string }[]; controlli: { verifiche: number; errori: string[]; avvisi: number } };
+  assert.ok(m3.controlli.verifiche > 20, 'verifiche eseguite');
+  assert.deepEqual(m3.controlli.errori, []);
+  const have = new Set(m3.file.map((f) => f.path));
+  for (const m of html.matchAll(/evidenze\/[^\s"'<>()&]*\.[a-z0-9]{2,4}/g)) assert.ok(have.has(m[0]) || have.has(`${m[0]}.gz`), `prova citata senza impronta: ${m[0]}`);
 });

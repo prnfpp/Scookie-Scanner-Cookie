@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import type { BannerConfig } from '../config/schema.js';
-import type { InteractionReport } from '../types.js';
+import type { InteractionReport, RevocationProbe } from '../types.js';
 import { describeElement, frames, waitFor } from './dom.js';
 import { PERSONALIZERS, genericPersonalizer } from './personalize.js';
 import { findRevokeControl, findRevokeInPage, rejectOnPreferencesPage } from './revoke.js';
@@ -276,7 +276,49 @@ export async function performRevocation(
   bannerWaitMs: number,
   /** Pagina di gestione dei cookie trovata nella sitemap, da usare se nella pagina non c'è un comando. */
   revokePage?: string,
-): Promise<{ outcome: 'eseguita' | 'non-trovata'; how: string; via: 'link' | 'pagina' | 'api' | null }> {
+  /** Chiamata subito dopo il clic sul comando della pagina (per fotografare cosa si è aperto). */
+  onAfterClick?: () => Promise<void>,
+): Promise<RevocationOutcome> {
+  const probe: { value?: RevocationProbe } = {};
+  const res = await performRevocationSteps(page, banner, waitAfterMs, bannerWaitMs, revokePage, probe, onAfterClick);
+  return probe.value ? { ...res, probe: probe.value } : res;
+}
+
+type RevocationOutcome = { outcome: 'eseguita' | 'non-trovata'; how: string; via: 'link' | 'pagina' | 'api' | null; probe?: RevocationProbe };
+
+/** Elementi dell'interfaccia del consenso (finestre, pannelli, contenitori dei gestori) visibili adesso, per nome. */
+const CONSENT_UI = '[role="dialog"],[aria-modal="true"],#onetrust-pc-sdk,#onetrust-banner-sdk,#CybotCookiebotDialog,#usercentrics-root,#iubenda-cs-banner,#didomi-host,.cky-consent-container,.cmplz-cookiebanner,[id*="cookie" i],[id*="consent" i],[class*="cookie" i],[class*="consent" i],[class*="privacy-" i]';
+async function consentUiSnapshot(page: Page): Promise<string[]> {
+  const out = new Set<string>();
+  for (const f of frames(page)) {
+    const names = await f
+      .evaluate((sel) => {
+        const found: string[] = [];
+        for (const e of Array.from(document.querySelectorAll(sel)).slice(0, 400)) {
+          const r = e.getBoundingClientRect();
+          const cs = getComputedStyle(e);
+          if (r.width * r.height < 8000 || cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') continue;
+          if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
+          const cls = String(e.getAttribute('class') ?? '').trim().split(/\s+/)[0];
+          found.push(e.id ? `#${e.id}` : `${e.tagName.toLowerCase()}${cls ? `.${cls}` : ''}`);
+        }
+        return found;
+      }, CONSENT_UI)
+      .catch(() => [] as string[]);
+    for (const n of names) out.add(n);
+  }
+  return [...out];
+}
+
+async function performRevocationSteps(
+  page: Page,
+  banner: BannerConfig | undefined,
+  waitAfterMs: number,
+  bannerWaitMs: number,
+  revokePage: string | undefined,
+  probe: { value?: RevocationProbe },
+  onAfterClick?: () => Promise<void>,
+): Promise<RevocationOutcome> {
   // Prima il comando nella pagina, come farebbe un utente; se manca o non funziona, la pagina dedicata; infine l'API.
   const notes: string[] = [];
   {
@@ -285,8 +327,24 @@ export async function performRevocation(
     if (found && link) {
       const label = await describeElement(link);
       await link.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
+      const uiBefore = new Set(await consentUiSnapshot(page));
+      const urlBefore = page.url();
       await link.click({ timeout: 5000 }).catch(() => link.click({ timeout: 5000, force: true }).catch(() => {}));
       await page.waitForTimeout(1000);
+      // l'interfaccia può comparire con qualche ritardo (il pannello viene spesso caricato al clic)
+      let uiAfter = await consentUiSnapshot(page);
+      if (!uiAfter.some((n) => !uiBefore.has(n))) {
+        await page.waitForTimeout(2500);
+        uiAfter = await consentUiSnapshot(page);
+      }
+      probe.value = {
+        command: label,
+        urlBefore,
+        urlAfter: page.url(),
+        uiOpened: uiAfter.filter((n) => !uiBefore.has(n)).slice(0, 8),
+        cmpVisible: await bannerVisible(page, await detectCmps(page), banner).catch(() => false),
+      };
+      await onAfterClick?.().catch(() => {});
       const r = await performChoice(page, 'rifiuta', banner, waitAfterMs, bannerWaitMs, undefined, false);
       if (r.outcome === 'eseguito') return { outcome: 'eseguita', via: 'link', how: `click su ${label}, poi rifiuto ${r.clicked?.length ? `con ${r.clicked.join(', poi ')}` : `(${r.detail})`}` };
       notes.push(`click su ${label}, ma rifiuto non eseguito (${r.detail})`);

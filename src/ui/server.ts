@@ -142,6 +142,7 @@ function listRuns(runsDir: string) {
         const { file: sum, ...summary } = summaryOf(dir);
         const files = {
           pdf: existsSync(join(dir, 'report.pdf')),
+          interattivo: existsSync(join(dir, 'report-interattivo.html')),
           csv: existsSync(join(dir, 'rilievi.csv')) ? 'rilievi.csv' : 'criticita.csv',
           revisione: existsSync(join(dir, REVIEW_FILE)),
           rivisto: existsSync(join(dir, 'report-rivisto.html')),

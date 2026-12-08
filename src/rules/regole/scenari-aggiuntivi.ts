@@ -1,7 +1,18 @@
 import { NON_TECHNICAL, type Category } from '../../types.js';
-import { activeAfterReject, collectedCount, embedLine, cookieActivity, requestBreakdown, cookieVendor, pagesOf, requestVendor, CATEGORY_LABEL, googleConsentSummary, refTo, groupBy, hostsSummary, isConsentModeDeniedPing, nReq, requestEvidenceLevel, requestExcerpt, sessionEvidence, strongestRequest } from '../helpers.js';
+import { activeAfterReject, collectedCount, originLines, cookieActivity, requestBreakdown, cookieVendor, pagesOf, requestVendor, CATEGORY_LABEL, googleConsentSummary, refTo, groupBy, hostsSummary, isConsentModeDeniedPing, nReq, requestEvidenceLevel, requestExcerpt, sessionEvidence, strongestRequest } from '../helpers.js';
 import type { RawFinding, Rule } from '../types.js';
 import { nWords, plural } from '../../util/text.js';
+
+
+type Revocation = NonNullable<import('../../types.js').SessionResult['revocation']>;
+
+/**
+ * Come è stato revocato il consenso, per le descrizioni degli altri rilievi. La revoca simulata via API non si ripete in
+ * ogni scheda con il racconto dei tentativi: sta una volta sola nel rilievo "revoca non eseguita da interfaccia".
+ */
+function revocationHow(r: Revocation): string {
+  return r.via === 'api' ? `revoca simulata via API, non eseguita da interfaccia: ${refTo('revoca-non-eseguibile', 'revoca')}` : r.how;
+}
 
 /** Dopo la revoca del consenso: nuovi cookie non tecnici o richieste a tracker. */
 export const attivazioneDopoRevoca: Rule = {
@@ -54,6 +65,7 @@ export const attivazioneDopoRevoca: Rule = {
           // Solo invio residuo: compatibile con dati già raccolti inviati alla chiusura della pagina, prova debole.
           severity: sameAsReject || onlyResidual ? 'bassa' : level === 'risorsa' || viaApi ? 'media' : undefined,
           evidenceLevel: level,
+          ...(viaApi ? { evidenceCaveat: `osservato dopo una revoca simulata con l'API del gestore del consenso, non eseguita da interfaccia (${refTo('revoca-non-eseguibile', 'revoca')})` } : {}),
           // identificativo e anche dati inviati dopo la revoca: la forza della prova li dichiara entrambi
           ...(cs.length && collectedCount(all) ? { evidenceExtra: `dati di navigazione inviati al fornitore (${nReq(collectedCount(all))} di raccolta)` } : {}),
           // revoca dal link della pagina o solo via API: casi diversi, schede diverse
@@ -65,7 +77,7 @@ export const attivazioneDopoRevoca: Rule = {
             ? `Dopo la revoca, ${key} si comporta come dopo il rifiuto`
             : `Dopo la revoca del consenso${viaApi ? ' (simulata via API)' : ''}, ${key} continua a ${cs.length ? 'scrivere identificativi' : level === 'raccolta' ? 'ricevere dati' : 'essere caricato'}${!cs.length && consentShort ? `, ${consentShort}` : ''}`,
           description:
-            `Dopo aver accettato e poi revocato il consenso (${s.revocation!.how}), per ${key} ${parts.join(' e ')}.` +
+            `Dopo aver accettato e poi revocato il consenso (${revocationHow(s.revocation!)}), per ${key} ${parts.join(' e ')}.` +
             (onlyResidual
               ? ' Sulle pagine visitate dopo la revoca non parte nulla: è compatibile con l\'invio di dati già raccolti sulla pagina corrente (molti strumenti li inviano alla chiusura o al cambio di pagina), non con una nuova raccolta.'
               : '') +
@@ -74,13 +86,62 @@ export const attivazioneDopoRevoca: Rule = {
             // in ordine alfabetico: le ripetizioni elencano gli stessi cookie in ordine diverso e la riga si unisce in una
             ...(s.revocation!.remaining.length ? [`Cookie non tecnici ancora presenti subito dopo la revoca: ${[...s.revocation!.remaining].sort((x, y) => x.localeCompare(y)).join(', ')}`] : []),
             ...(pagesOf(all).exitLine ? [pagesOf(all).exitLine!] : []),
-            ...(embedLine(all) ? [embedLine(all)!] : []),
+            ...originLines(all),
             ...(sample ? [`Richiesta di esempio: ${sample.msFromRevoke != null ? `${sample.msFromRevoke} ms dopo la revoca — ` : ''}${sample.url.slice(0, 200)}`] : []),
           ],
           evidence: sessionEvidence(s, ['4-dopo-revoca', '5-fine-revoca']),
           requestExcerpt: sample ? requestExcerpt(sample, s) : undefined,
         });
       }
+    }
+    return out;
+  },
+};
+
+/**
+ * Revoca non eseguita da interfaccia: lo strumento ha dovuto simulare la revoca con l'API del gestore del consenso, cosa che
+ * un utente non può fare. Il fatto può dipendere dal sito (il comando non apre nulla) o dallo strumento (l'interfaccia si
+ * apre ma non è stata usata): la sonda sul clic distingue i due casi. Con la sonda negativa il rilievo è "media", negli altri
+ * casi "informativa": un'unica osservazione automatica non basta per dire che l'utente non può revocare.
+ */
+export const revocaNonEseguibile: Rule = {
+  id: 'revoca-non-eseguibile',
+  title: 'Revoca non eseguita da interfaccia',
+  defaultSeverity: 'informativa',
+  defaultNorms: ['gdpr7', 'garante2021'],
+  evaluate({ sessions }) {
+    const out: RawFinding[] = [];
+    for (const s of sessions.filter((x) => x.scenario === 'revoca' && x.revocation?.outcome === 'eseguita' && x.revocation.via === 'api')) {
+      const r = s.revocation!;
+      const pr = r.probe;
+      const opened = !!pr && (pr.uiOpened.length > 0 || pr.cmpVisible || pr.urlAfter !== pr.urlBefore);
+      const state = !pr ? 'senza-sonda' : opened ? 'interfaccia-aperta' : 'nessuna-interfaccia';
+      const cmd = pr?.command ?? '';
+      const headline =
+        state === 'nessuna-interfaccia'
+          ? `Il comando ${cmd} non ha aperto alcuna interfaccia per revocare il consenso`
+          : state === 'interfaccia-aperta'
+            ? 'La revoca da interfaccia non è stata eseguita dallo strumento (si è aperta un\'interfaccia, non usata)'
+            : 'La revoca da interfaccia non è stata verificata (simulata via API)';
+      const description =
+        state === 'nessuna-interfaccia'
+          ? `Nello scenario "revoca" è stato cliccato il comando ${cmd}: dopo il clic non è comparsa alcuna finestra, pannello o pagina del gestore del consenso (stesso indirizzo, nessun elemento nuovo riconosciuto, nessun banner visibile). Lo strumento non ha potuto rifiutare da interfaccia e ha simulato la revoca con l'API del gestore, cosa che un utente non può fare. Il risultato riguarda questa esecuzione automatica: va confermato a vista, aprendo il comando in un browser normale. I comportamenti osservati dopo la revoca valgono per una revoca simulata e hanno una prova più debole.`
+          : state === 'interfaccia-aperta'
+            ? `Nello scenario "revoca" è stato cliccato il comando ${cmd} e dopo il clic si è aperta un'interfaccia (${pr!.uiOpened.join(', ') || (pr!.urlAfter !== pr!.urlBefore ? 'nuova pagina' : 'banner del gestore')}), ma lo strumento non è riuscito a usarla per rifiutare e ha simulato la revoca con l'API del gestore. È un limite dello strumento, non un fatto sul sito: il rilievo non dice che l'utente non possa revocare. I comportamenti osservati dopo la revoca valgono per una revoca simulata e hanno una prova più debole.`
+            : `Nella sessione registrata la revoca da interfaccia non è stata eseguita e lo strumento ha simulato la revoca con l'API del gestore, cosa che un utente non può fare. La sessione non contiene la verifica di cosa si apre dopo il clic sul comando: non si può dire se sia un limite dello strumento o del sito (rigenerare la rilevazione con la versione corrente per distinguerlo). I comportamenti osservati dopo la revoca valgono per una revoca simulata e hanno una prova più debole.`;
+      out.push({
+        site: s.site,
+        scenario: s.scenario,
+        pageUrl: s.pages[0],
+        // un singolo esito automatico negativo non basta per "alta": media, da confermare a vista
+        severity: state === 'nessuna-interfaccia' ? 'media' : 'informativa',
+        subjects: ['revoca'],
+        groupKey: state,
+        headline,
+        description,
+        details: [`Percorso della revoca: ${r.how}`, ...(pr ? [`Indirizzo prima/dopo il clic: ${pr.urlBefore} / ${pr.urlAfter}`] : [])],
+        evidence: sessionEvidence(s, ['4a-dopo-clic', '4-dopo-revoca']).filter((e) => !e.file.endsWith('.har')),
+      });
     }
     return out;
   },
@@ -120,7 +181,7 @@ export const esitoRevoca: Rule = {
             const pre = r.remaining.filter((x) => before.has(x)).length;
             const n = r.remaining.length;
             const origin = pre === n ? (n === 1 ? ', già scritto prima di qualsiasi scelta sul banner' : ', tutti già scritti prima di qualsiasi scelta sul banner') : pre ? `, di cui ${pre} già ${plural(pre, 'scritto', 'scritti')} prima di qualsiasi scelta sul banner` : `, ${plural(n, 'scritto', 'scritti')} durante il consenso`;
-            return `Dopo la revoca (${r.how}) restano nel browser ${nWords(n, 'cookie non tecnico presente', 'cookie non tecnici presenti')} prima della revoca${origin}. La revoca impedisce nuovi trattamenti; la rimozione dei cookie già scritti dipende dal gestore del consenso.`;
+            return `Dopo la revoca (${revocationHow(r)}) restano nel browser ${nWords(n, 'cookie non tecnico presente', 'cookie non tecnici presenti')} prima della revoca${origin}. La revoca impedisce nuovi trattamenti; la rimozione dei cookie già scritti dipende dal gestore del consenso.`;
           })(),
           details: r.remaining,
           evidence: sessionEvidence(s, ['4-dopo-revoca']).filter((e) => !e.file.endsWith('.har')),

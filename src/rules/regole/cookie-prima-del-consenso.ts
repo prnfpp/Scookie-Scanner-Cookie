@@ -1,5 +1,5 @@
 import { NON_TECHNICAL } from '../../types.js';
-import { CATEGORY_LABEL, embedLine, fmtDate, groupBy, hostsSummary, nReq, perSession, requestEvidenceLevel, requestExcerpt, sessionEvidence, stageLabel, stageWhen, strongestRequest, requestVendor, noBannerSites, beforeChoice, scenariosLine } from '../helpers.js';
+import { CATEGORY_LABEL, originLines, fmtDate, groupBy, hostsSummary, nReq, perSession, requestEvidenceLevel, requestExcerpt, sessionEvidence, stageLabel, stageWhen, strongestRequest, requestVendor, noBannerSites, beforeChoice, scenariosLine } from '../helpers.js';
 import { stageBreakdown } from './richiesta-tracker-prima-del-consenso.js';
 import type { RawFinding, Rule } from '../types.js';
 
@@ -94,7 +94,7 @@ export const cookiePrimaDelConsenso: Rule = {
           ...(sentSample ? [`Dati inviati ${nb ? 'in assenza di banner' : 'prima della scelta'}: ${nReq(sent.length)} di raccolta${perSession(sent, siteSessions)}; richiesta di esempio: ${sentSample.method} ${sentSample.url.slice(0, 200)}`] : []),
           ...(sent.length ? [stageBreakdown(sent)] : []),
           ...[...new Set(sent.map((x) => x.purpose).filter(Boolean))].map((x) => `Natura delle richieste: ${x}`),
-          ...(embedLine(sent) ? [embedLine(sent)!] : []),
+          ...originLines(sent),
           `${scenariosLine([...new Set(group.map((g) => g.s))], nb)}${nb ? '' : ' (fase precedente alla scelta)'}`,
         ],
         evidenceLevel: 'identificativo',

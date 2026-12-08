@@ -1,5 +1,5 @@
 import { NON_TECHNICAL } from '../../types.js';
-import { describeGoogleConsent, embedLine, pagesOf, perSession, requestVendor, googleConsentSummary, strongestRequest, requestEvidenceLevel, nReq, CATEGORY_LABEL, groupBy, hostsSummary, isConsentModeDeniedPing, requestExcerpt, sessionEvidence, uetConsentSummary, stageWhen, noBannerSites, beforeChoice, scenariosLine } from '../helpers.js';
+import { describeGoogleConsent, originLines, pagesOf, perSession, requestVendor, googleConsentSummary, strongestRequest, requestEvidenceLevel, nReq, CATEGORY_LABEL, groupBy, hostsSummary, isConsentModeDeniedPing, requestExcerpt, sessionEvidence, uetConsentSummary, stageWhen, noBannerSites, beforeChoice, scenariosLine } from '../helpers.js';
 import type { RawFinding, Rule } from '../types.js';
 import type { RequestRecord } from '../../types.js';
 import { COOKIE_STATE_LABEL, isMatomo, matomoCookieMode, UNVERIFIABLE } from '../../classify/firstparty.js';
@@ -116,7 +116,7 @@ export const richiestaTrackerPrimaDelConsenso: Rule = {
           stageBreakdown(reqs),
           ...(mode ? [`Stato dei cookie di Matomo: ${COOKIE_STATE_LABEL[mode.state]} — ${mode.facts.join('; ')}`] : []),
           ...(mode ? [mode.userData.length ? `Parametri degli hit che indicano dati dell'utente inviati: ${mode.userData.join(', ')}` : "Negli hit non ci sono parametri con dati dell'utente (uid, _cvar, dimensioni personalizzate con valore)"] : []),
-          ...(embedLine(reqs) ? [embedLine(reqs)!] : []),
+          ...originLines(reqs),
           `Pagine: ${pages.slice(0, 10).join(', ')}`,
           ...(pagesOf(reqs).exitLine ? [pagesOf(reqs).exitLine!] : []),
           scenariosLine([...new Set(group.map((g) => g.s))], nb),

@@ -405,7 +405,7 @@ export async function runSession(browser: Browser, plan: SessionPlan, env: Sessi
         // Scenario "revoca": dopo aver navigato con il consenso, lo si revoca e si torna sulla prima pagina.
         if (plan.scenario === 'revoca' && interaction.outcome === 'eseguito' && !blocked) {
           collector.markRevoke();
-          const rev = await performRevocation(page, banner, p.attesaDopoScelta, bannerWait, plan.revokePage);
+          const rev = await performRevocation(page, banner, p.attesaDopoScelta, bannerWait, plan.revokePage, () => shot('4a-dopo-clic-comando-revoca'));
           await shot('4-dopo-revoca');
           const remaining = (await context.cookies())
             .filter((c) => NON_TECHNICAL.has(env.classifier.classifyName(c.name, c.domain).category))

@@ -1,0 +1,224 @@
+Rapporto tecnico di verifica – Prova "S.r.l." Rapporto tecnico di verifica sull'uso di cookie e altri strumenti di tracciamento Titolare dei siti verificati:
+Prova "S.r.l." · rilevazione del 07/12/2026, 11:00:00 CET · siti: www.x.test · strumento Scookie test In breve 3 rilievi 1 priorità alta 1 priorità media 0 priorità bassa 1 di contesto 1 sito analizzato 9 sessioni valide La priorità indica l'ordine in cui conviene esaminare i rilievi, non una valutazione di conformità.
+Contenuto
+
+Parte A — Il quadro
+
+Parte B — Schede tecniche
+
+Appendice 1 — Inventario e confronto con l'elenco dichiarato
+
+Appendice 2 — Metodo e perimetro
+
+Appendice 3 — Limiti e anomalie
+
+Appendice 4 — Integrità e allegati Natura del documento Il rapporto documenta, con metodo tecnico ripetibile, il comportamento dei siti indicati rispetto alle scelte dell'utente sul banner di consenso: quali cookie, archivi locali e comunicazioni verso terze parti vengono attivati prima di qualsiasi scelta, dopo il rifiuto, dopo l'accettazione, dopo una scelta per categoria, dopo la revoca del consenso e dopo la chiusura del banner con la X.
+Confronta quanto osservato con quanto dichiarato nel banner e nella cookie policy, e segnala gli elementi che meritano verifica, ciascuno con le relative prove (screenshot, registrazioni del traffico, dati grezzi) e i riferimenti normativi pertinenti.
+Il controllo è condotto su un campione di pagine e percorsi, eseguito una volta con profili di navigazione puliti.
+Le prove sono conservate con impronta crittografica (SHA-256) che ne consente la verifica di integrità.
+Il rapporto ha natura esclusivamente tecnica e descrittiva: non contiene valutazioni di conformità né indicazioni correttive.
+La qualificazione giuridica dei fatti rilevati spetta al consulente legale.
+Parte A — Il quadro Per chi decide e per chi legge senza entrare nei dettagli: ogni affermazione rimanda a una scheda della Parte B (come riprodurla, prove, norme). 1.
+Cosa abbiamo verificato e come Abbiamo visitato www.x.test una volta con un profilo di browser pulito, simulando i comportamenti che un visitatore può avere davanti al banner.
+Per ciascuno abbiamo registrato i cookie scritti, gli archivi locali e le comunicazioni verso altri domini, confrontandoli con quanto il sito dichiara.
+Sessioni valide: 9.
+Il rapporto descrive fatti e li collega alle norme: non valuta la conformità e non indica correzioni.
+Comportamento simulato Cosa si fa www.x.test Arrivo senza scelta si apre il sito e non si tocca il banner ✔ eseguito (3 sessioni)
+Rifiuto si rifiuta tutto dal banner ✔ eseguito (3 sessioni)
+Accetto si accetta tutto dal banner ✔ eseguito (3 sessioni)
+Scelta per categoria si accettano solo alcune categorie (statistica) ✖ non eseguito scenario non previsto per questo sito Revoca dopo aver accettato si riapre il banner e si rifiuta ✖ non eseguito scenario non previsto per questo sito Chiusura con la X si chiude il banner con la X, senza scegliere ✖ non eseguito scenario non previsto per questo sito 2.
+Mappa: chi fa cosa e quando Righe: aziende e strumenti osservati.
+Colonne: momenti rispetto alla scelta.
+In ogni cella, per sito, lo stato e le ripetizioni in cui si è osservato (es. 3/3).
+Azienda e strumenti Dichiarata nel banner Prima della scelta Dopo il rifiuto Dopo l'accettazione Dopo la revoca Hotjar — ● www.x.test 3/3 ○ www.x.test 0/3 ○ www.x.test 0/3 – www.x.test ● attivo: scrive identificativi o invia dati · ◐ solo caricamento di risorse (script, immagini), nessun dato inviato · ○ non osservato · – non verificabile: scenario non eseguito o non applicabile 3.
+Cosa dichiara il sito e cosa fa www.x.test — comandi al primo livello: accetta (Accetta tutti); rifiuta (Rifiuta tutti); preferenze (Personalizza)
+Nessuno screenshot del banner disponibile per questo sito.
+Non risultano elementi osservati in una categoria diversa da quella dichiarata, né elementi di tracciamento assenti dall'elenco dichiarato. 4.
+I fatti principali Raggruppati per causa e ordinati per priorità di verifica, solidità della prova e ripetibilità.
+La priorità indica l'ordine in cui conviene esaminarli, non una valutazione di conformità.
+Le norme collegate a ogni fatto sono indicate per nome, senza qualificarlo: la valutazione giuridica spetta al consulente legale. 1.
+Statistica prima di qualsiasi scelta sul banner:
+Hotjar alta Cosa succede Si osserva prima della scelta, su www.x.test.
+Perché è rilevante Nessun riferimento normativo collegato a questo fatto.
+Solidità della prova Osservato in tutte e 3 le ripetizioni; prova: identificativi scritti nel browser.
+Chi deve guardarlo DPO Marketing · schede tecniche:
+R-001 2.
+Il banner presenta un fatto media Cosa succede Si osserva prima della scelta e dopo il rifiuto, su www.x.test.
+Perché è rilevante Nessun riferimento normativo collegato a questo fatto.
+Solidità della prova Ripetibilità non determinata.
+Chi deve guardarlo DPO Marketing · schede tecniche:
+R-002 3.
+Hotjar presenta un fatto (osservato in 1 su 3 esecuzioni) alta Cosa succede Si osserva dopo il rifiuto, su www.x.test.
+Perché è rilevante Nessun riferimento normativo collegato a questo fatto.
+Solidità della prova Osservato in 1 delle 3 ripetizioni; prova: identificativi scritti nel browser.
+Chi deve guardarlo DPO Marketing · schede tecniche:
+R-001 5.
+Percorsi di lettura Se sei il DPO o il consulente legale leggi i fatti principali (con le norme collegate e la solidità della prova), poi le schede indicate: ognuna ha i riferimenti normativi e le prove con impronta; i limiti sono in fondo a questa parte e nelle appendici.
+Schede:
+R-001 , R-002 .
+Se sei del marketing parti dalla mappa fornitori × momenti: dice quali strumenti agiscono prima della scelta, dopo il rifiuto o dopo la revoca; poi apri la scheda dell'azienda interessata.
+Schede:
+R-001 , R-002 .
+Se sei dello sviluppo vai alle schede tecniche: ognuna ha "Come riprodurlo" passo per passo con gli strumenti del browser, "Da dove nasce" e gli estratti delle richieste; l'inventario completo è nell'appendice. 6.
+Limiti in breve Momenti non verificati:
+Scelta per categoria: www.x.test (scenario non previsto per questo sito);
+Revoca: www.x.test (scenario non previsto per questo sito);
+Chiusura con la X: www.x.test (scenario non previsto per questo sito).
+Per questi momenti il rapporto non descrive il comportamento del sito.
+Campione: sono state visitate solo le pagine e i percorsi indicati nell'appendice "Metodo e perimetro"; comportamenti presenti altrove non sono coperti.
+Aree riservate e tracciamento lato server: le pagine dietro accesso non sono visitate e i destinatari di eventuali invii lato server non sono visibili dal browser.
+L'elenco completo dei limiti e di ciò che non è stato osservato è nell'appendice "Limiti e anomalie". 7.
+Glossario Cookie di prima e di terza parte Un cookie di prima parte è scritto dal sito che si sta visitando; uno di terza parte da un altro dominio incorporato nella pagina (un fornitore di statistica o pubblicità).
+I cookie di terza parte permettono al fornitore di riconoscere la stessa persona su siti diversi.
+Identificativo Un codice scritto nel browser (cookie o archivio locale) che distingue un visitatore da un altro.
+Quando compare prima o contro la scelta dell'utente è il segno più diretto di un tracciamento.
+Consenso, rifiuto, revoca Il consenso è la scelta di accettare dal banner; il rifiuto è la scelta contraria; la revoca è il ripensamento successivo.
+L'art. 7(3)
+GDPR prevede che revocare sia facile quanto accordare il consenso.
+Consent Mode Meccanismo con cui un sito comunica a Google, tramite parametri nelle richieste (gcs, gcd), se l'uso di archiviazione, misurazione e pubblicità è concesso o negato.
+Il rapporto riporta lo stato letto nelle richieste.
+Registrazione delle sessioni (session replay)
+Strumenti che registrano ciò che il visitatore fa nella pagina (clic, movimenti, testo digitato nei moduli) per riprodurlo in seguito.
+Possono catturare dati personali inseriti nei campi.
+Tagging lato server Invece di inviare i dati direttamente al fornitore, il browser li invia a un indirizzo del sito stesso, che li inoltra.
+Dal browser non si vede chi li riceve alla fine.
+DPO Responsabile della protezione dei dati: la figura che in azienda vigila sul trattamento dei dati personali.
+Primo e secondo livello del banner Il primo livello è il banner come appare all'arrivo sul sito; il secondo è il pannello delle preferenze per categoria che si apre da lì.
+CMP (gestore del consenso)
+Il software che mostra il banner, registra la scelta e, di norma, blocca o attiva gli strumenti di conseguenza (es.
+OneTrust, Cookiebot, iubenda).
+Parte B — Schede tecniche Una scheda per fatto o per causa, numerata (R-001…, numeri stabili: i file di prova ne riportano il numero).
+Ogni scheda ha sempre le stesse sette parti: 1 Fatto, 2 Come riprodurlo, 3 Da dove nasce, 4 Dove, 5 Forza della prova e ripetibilità, 6 Prove, 7 Riferimenti normativi.
+Le schede delle aziende con più strumenti (per esempio Google) sono riunite in una sola, con una sottosezione per strumento.
+Schede per sito e priorità di verifica Sito / dominio alta media bassa informativa Totale https://www.x.test 1 1 0 1 3 Schede per tipo Tipo Numero Schede Tracciamenti dello stesso fornitore in più momenti 1 R-001 Elementi non classificati, da valutare 1 R-002 Struttura del banner 1 R-003 ↑ Parte A R-001 · Tracciamenti di Hotjar 1.
+Fatto Hotjar attivo prima della scelta e dopo il rifiuto Priorità di verifica: alta (la più alta tra i momenti)
+Hotjar è osservato in 2 momenti: prima della scelta e dopo il rifiuto.
+Ogni momento è descritto qui sotto con le sue prove e la sua priorità; la priorità della scheda è la più alta.
+Momento Sito Priorità Fatto osservato Prima della scelta www.x.test alta Hotjar presenta un fatto Dopo il rifiuto www.x.test alta Hotjar presenta un fatto 2.
+Come riprodurlo Apri un profilo di browser nuovo e vuoto (finestra anonima o profilo temporaneo, senza estensioni; la rilevazione è stata fatta con Chromium 1, va bene un Chrome o Chromium recente), con uscita di rete nel paese IT.
+Apri gli strumenti per sviluppatori (F12):
+Network con «Preserve log» e cache disattivata; tieni aperta anche Application → Cookies.
+Prima della scelta · www.x.test Vai a https://www.x.test/.
+Non toccare il banner: né accettare, né rifiutare, né chiudere.
+Attendi la fine del caricamento e 4000 ms; scorri fino in fondo alla pagina e attendi altri 2000 ms.
+Cosa si osserva:
+Application → Cookies → host del sito: cerca _hjSessionUser (.x.test).
+Network → campo Filter:
+«static.hotjar.com»; guarda le richieste partite prima di qualsiasi clic (colonne Time e Initiator).
+Dopo il rifiuto · www.x.test Vai a https://www.x.test/.
+Sulla prima pagina, prima di scorrere, clicca «Rifiuta tutti» (rifiuto di tutto).
+Dopo la scelta attendi 4000 ms, ricarica la pagina di partenza e visita le stesse pagine, fino a 3.
+Cosa si osserva:
+Confronta con la descrizione del fatto e con gli screenshot indicati in «Prove»: in Network e Application → Cookies si vede lo stesso stato. 3.
+Da dove nasce Le richieste partono da questa pagina: https://www.x.test/ Non ricavabile dai dati raccolti:
+Scookie registra la pagina che ospita la richiesta ma non lo script che l'ha avviata.
+Per ricavarlo: strumenti per sviluppatori → Network → colonna «Initiator» della richiesta indicata. 4.
+Dove Momento / scenario Siti Pagine Sessioni Prima della scelta scenario nessuna-azione www.x.test https://www.x.test/ S010, S020, S030 Dopo il rifiuto scenario rifiuta www.x.test https://www.x.test/ S011, S021, S031 Sessioni indicate con il codice breve (S001…): il nome completo dei file è in sessioni.csv e negli allegati. 5.
+Forza della prova e ripetibilità Prima della scelta · www.x.test : identificativo memorizzato nel browser (cookie o storage).
+Ripetibilità.
+Osservato in 3 su 3 esecuzioni di ciascuno scenario.
+Dopo il rifiuto · www.x.test : identificativo memorizzato nel browser (cookie o storage).
+Ripetibilità.
+Osservato in 1 su 3 esecuzioni di ciascuno scenario. 6.
+Prove Prima della scelta · www.x.test Cookie o storage non tecnici prima della scelta Hotjar presenta un fatto.
+Seconda frase. il banner al caricamento della pagina — evidenze/rilievi/R-001_S010_www.x.test_nessuna-azione-r1_1-banner.png · SHA-256 abababababababab… Il fatto non si vede nell'immagine: si legge nel traffico di rete e nei cookie (estratto e file HAR).
+Dopo il rifiuto · www.x.test Cookie o storage non tecnici prima della scelta Hotjar presenta un fatto.
+Seconda frase. 7.
+Riferimenti normativi Nessun riferimento normativo collegato a questa scheda. ↑ Parte A R-002 · Elementi non classificati, da valutare 1.
+Fatto Il banner presenta un fatto Priorità di verifica: media 2 elementi osservati prima della scelta o dopo il rifiuto non sono riconosciuti dalle fonti di classificazione (1 cookie, 1 dominio di terze parti).
+Non sono stati valutati dalle altre regole. 2.
+Come riprodurlo Apri un profilo di browser nuovo e vuoto (finestra anonima o profilo temporaneo, senza estensioni; la rilevazione è stata fatta con Chromium 1, va bene un Chrome o Chromium recente), con uscita di rete nel paese IT.
+Apri gli strumenti per sviluppatori (F12):
+Network con «Preserve log» e cache disattivata; tieni aperta anche Application → Cookies. www.x.test Vai a https://www.x.test/.
+Ripeti la sequenza dello scenario indicato nella sezione «Dove».
+Cosa si osserva:
+Confronta con la descrizione del fatto e con gli screenshot indicati in «Prove»: in Network e Application → Cookies si vede lo stesso stato. 3.
+Da dove nasce Non ricavabile dai dati raccolti:
+Scookie registra la pagina che ospita la richiesta ma non lo script che l'ha avviata.
+Per ricavarlo: strumenti per sviluppatori → Network → colonna «Initiator» della richiesta indicata. 4.
+Dove Momento / scenario Siti Pagine Sessioni scenario nessuna-azione, rifiuta, accetta www.x.test https://www.x.test/ S010, S011, S012, S020, S021, S022 e altre 3 Sessioni indicate con il codice breve (S001…): il nome completo dei file è in sessioni.csv e negli allegati. 5.
+Forza della prova e ripetibilità Forza della prova non determinata.
+Ripetibilità. non determinata. 6.
+Prove cookie "_zz" — scenari: nessuna-azione terza parte unknown.test — scenari: nessuna-azione 7.
+Riferimenti normativi Nessun riferimento normativo collegato a questa scheda. ↑ Parte A R-003 · Struttura del banner 1.
+Fatto Il banner presenta un fatto Priorità di verifica: informativa 2.
+Come riprodurlo Apri un profilo di browser nuovo e vuoto (finestra anonima o profilo temporaneo, senza estensioni; la rilevazione è stata fatta con Chromium 1, va bene un Chrome o Chromium recente), con uscita di rete nel paese IT.
+Apri gli strumenti per sviluppatori (F12):
+Network con «Preserve log» e cache disattivata; tieni aperta anche Application → Cookies. www.x.test Vai a https://www.x.test/.
+Non toccare il banner: né accettare, né rifiutare, né chiudere.
+Attendi la fine del caricamento e 4000 ms; scorri fino in fondo alla pagina e attendi altri 2000 ms.
+Cosa si osserva:
+Confronta con la descrizione del fatto e con gli screenshot indicati in «Prove»: in Network e Application → Cookies si vede lo stesso stato. 3.
+Da dove nasce Non ricavabile dai dati raccolti:
+Scookie registra la pagina che ospita la richiesta ma non lo script che l'ha avviata.
+Per ricavarlo: strumenti per sviluppatori → Network → colonna «Initiator» della richiesta indicata. 4.
+Dove Momento / scenario Siti Pagine Sessioni scenario nessuna-azione www.x.test https://www.x.test/ S010, S020, S030 Sessioni indicate con il codice breve (S001…): il nome completo dei file è in sessioni.csv e negli allegati. 5.
+Forza della prova e ripetibilità Forza della prova non determinata.
+Ripetibilità. non determinata. 6.
+Prove 7.
+Riferimenti normativi Nessun riferimento normativo collegato a questa scheda.
+Appendice 1 — Inventario e confronto con l'elenco dichiarato Tutti i cookie e le terze parti osservati nelle sessioni valide, con il confronto con l'elenco dichiarato dal sito (appendice 2).
+L'elenco completo, anche degli archivi locali, è in cookie.csv , storage.csv , richieste.csv e confronto-dichiarati.csv .
+Sito Osservati e dichiarati Osservati, non dichiarati Dichiarati, non osservati https://www.x.test elenco dichiarato non disponibile: confronto non eseguito https://www.x.test — cookie (1)
+Nome Dominio Parte Scadenza Categoria (fonte)
+Dichiarato Prima della scelta Dopo rifiuto Scenari _hjSessionUser .x.test prima sessione statistica (Hotjar) test — al caricamento no nessuna-azione Colonna "Dopo rifiuto": un numero (o "sì", "rinnovato", "ancora presente") se l'elemento è stato osservato dopo il rifiuto; 0 (o "no") se il rifiuto è stato eseguito e l'elemento non è comparso; n/a se il rifiuto non è stato eseguito. https://www.x.test — terze parti contattate (1)
+Host Fornitore Categoria Richieste Prima della scelta (caricamento / dopo scroll)
+Dopo rifiuto static.hotjar.com Hotjar statistica 3 3 / 0 0 Colonna "Dopo rifiuto": un numero (o "sì", "rinnovato", "ancora presente") se l'elemento è stato osservato dopo il rifiuto; 0 (o "no") se il rifiuto è stato eseguito e l'elemento non è comparso; n/a se il rifiuto non è stato eseguito.
+Appendice 2 — Metodo e perimetro Come leggere il rapporto Rilievo : un fatto osservato che una regola tecnica segnala come meritevole di verifica, con le prove e i riferimenti normativi pertinenti.
+I rilievi sono numerati (R-001…) e i file di prova ne riportano il numero.
+Priorità di verifica (alta, media, bassa, informativa): l'ordine in cui conviene esaminare i rilievi, definito nella tabella delle regole e modificabile; non è una qualificazione giuridica. alta : tracciamenti di marketing, statistica o registrazione delle sessioni prima della scelta o dopo il rifiuto; dati inseriti nei moduli inviati a terze parti; media : aspetti del banner o dell'informativa che riguardano le modalità della scelta; bassa : differenze documentali o elementi da classificare; informativa : contesto utile alla lettura.
+Forza della prova : cosa è stato osservato (risorsa scaricata, dati inviati, identificativo scritto nel browser).
+Ripetibilità : in quante delle esecuzioni il fatto si è ripetuto.
+Perimetro e protocollo Titolare dei siti verificati Prova "S.r.l." Siti https://www.x.test Inizio / fine 07/12/2026, 11:00:00 CET — 07/12/2026, 11:10:00 CET Orari Nei testi del rapporto gli orari sono in ora locale italiana (Europe/Rome) con il fuso indicato (CET ora solare, CEST ora legale).
+Negli estratti JSON, nei file CSV, nei file HAR e nel manifest.json gli orari sono in UTC (formato ISO 8601, suffisso Z ): l'ora italiana è UTC+1 in inverno e UTC+2 in estate.
+Strumento Scookie test; browser Chromium 1 (Chromium incluso nello strumento, senza finestra (headless))
+User agent x Lingua / fuso orario it-IT / Europe/Rome Paese di uscita dichiarato IT; rilevato IT (fonte x; l'indirizzo IP è in manifest.json )
+Scenari di consenso nessuna-azione, rifiuta, accetta, personalizza, revoca, chiudi — modalità "percorso", 3 pagine visitate dopo la scelta Ripetizioni ogni scenario eseguito una volta, con un profilo browser nuovo Protocollo di osservazione Per ogni pagina: caricamento completo, attesa della rete inattiva (max 5 s), attesa fissa di 4000 ms, movimento del mouse e scroll con la rotella fino a fondo pagina (al massimo 12 passi) e attesa di 2000 ms.
+Sulla prima pagina il banner viene fotografato e l'eventuale scelta avviene prima dello scroll; dopo la scelta si attendono 4000 ms.
+In tutti gli scenari con scelta il percorso dopo la scelta è lo stesso: si ricarica la pagina di partenza e si visitano le stesse pagine nello stesso ordine; nello scenario di revoca lo stesso percorso si ripete dopo la revoca.
+Pausa tra sessioni: 3000 ms.
+Registrazioni del traffico Un file HAR per sessione, con URL, intestazioni, cookie, tempi e corpi delle richieste.
+Corpi delle risposte: solo testuali fino a 512 KB (immagini, font e video omessi), e solo per le sessioni citate nei rilievi.
+File compressi (.har.gz): su Mac un doppio clic restituisce il .har, che si apre negli strumenti per sviluppatori del browser.
+Tabella delle regole e delle norme norme.yaml Pagine e percorsi campionati https://www.x.test — Sito non incluso nella configurazione: pagine visitate durante i percorsi di .
+I fatti osservati su queste pagine sono attribuiti a questo sito.
+Come si contano le sessioni Una sessione è una visita fatta con un profilo di browser nuovo e vuoto (nessun cookie, nessun archivio locale), in un solo scenario, da cui si ricavano cookie, richieste di rete e screenshot.
+Le sessioni sono 9 valide: 9 automatiche.
+Scenario "nessuna-azione" (3 sessioni): una sessione per ogni pagina del campione e per ogni ripetizione, quindi per sito www.x.test: 3 sessioni (1 pagina).
+Il banner non viene toccato: è lo stato di chi arriva e non sceglie.
+Scenari con scelta (6 sessioni: rifiuta 3, accetta 3): in modalità "percorso" una sessione automatica per sito, scenario e ripetizione; le sessioni manuali (navigazione guidata dall'operatore) sono in più.
+Comprende la pagina di partenza, la scelta sul banner e le pagine visitate dopo la scelta (fino a 3).
+Ripetizioni : ogni scenario è eseguito una volta.
+Le sessioni manuali non si ripetono, salvo percorsi registrati che si rigiocano in automatico.
+Una sessione ripetuta per un errore (banner non comparso, connessione caduta) conta una volta: l'originale resta nei dati ( sessioniScartate ).
+Interazione con il banner Per ogni sito e scenario: gestori del consenso riconosciuti, metodo che ha eseguito la scelta (selettori indicati, adattatore del gestore, riconoscimento dei testi, API del gestore) e verifica dello stato del consenso registrato dopo la scelta.
+Una riga per sito e scenario; tra parentesi il numero di sessioni con quel valore.
+Il dettaglio di ogni sessione (pagine, clic, verifica) è in sessioni.csv .
+Sito · scenario Sessioni Gestore / banner Metodo Esito (esempio)
+Verifica www.x.test nessuna-azione 3 1 pag. onetrust (3) banner visibile (3) undefined (3) eseguito (3) undefined (3) www.x.test rifiuta 3 1 pag. onetrust (3) banner visibile (3) undefined (3) eseguito (3) undefined (3) www.x.test accetta 3 1 pag. onetrust (3) banner visibile (3) undefined (3) eseguito (3) undefined (3)
+Elenco dichiarato Fonte dell'elenco dei cookie dichiarati dal sito, usato per il confronto nell'appendice 1.
+Sito Fonte Voci Note
+
+Appendice 3 — Limiti e anomalie Limiti del metodo Campione: sono state visitate solo le pagine e i percorsi elencati nell'appendice «Metodo e perimetro».
+Comportamenti presenti in altre pagine non sono coperti.
+Aree riservate: le pagine che richiedono un accesso (area clienti, account) non sono state visitate, salvo dove indicato.
+Variabilità: ogni sessione parte da un profilo browser pulito.
+Il risultato può variare con test A/B, aste pubblicitarie, geolocalizzazione, configurazioni del gestore del consenso diverse per paese e modifiche del sito nel tempo; la ripetibilità indicata in ogni rilievo misura questa variabilità nelle esecuzioni fatte.
+Assenza di rilievi: un rilievo trovato ha le sue prove, ma l'assenza di rilievi non esclude tracciamenti attivati più tardi del tempo di osservazione indicato nel protocollo (timer, script caricati con ritardo), solo da interazioni non simulate (clic su contenuti, digitazione, video) o diversi per i browser automatizzati, che alcuni siti riconoscono e trattano diversamente da un visitatore.
+Per quest'ultimo caso serve un'esecuzione di controllo con l'opzione uaNormale (appendice «Metodo e perimetro», riga "User agent").
+Tracciamento lato server: se il sito invia dati a un proprio endpoint (es. /g/collect su un sottodominio proprio), i destinatari finali non sono visibili dal browser.
+Classificazione: cookie e domini sono classificati con Open Cookie Database e un elenco di domini curato; gli elementi "non classificati" sono elencati e vanno valutati caso per caso.
+Paese di uscita: rilevato una volta all'avvio tramite un servizio esterno; la geolocalizzazione per IP può essere imprecisa.
+Natura del documento: lo strumento documenta fatti tecnici e li collega a riferimenti normativi; la valutazione di conformità spetta al consulente legale.
+Cosa non è stato osservato in questa rilevazione Tutti gli scenari previsti sono stati eseguiti su tutti i siti.
+Appendice 4 — Integrità e allegati Le prove sono nella cartella evidenze/ ; quelle citate nei rilievi sono copiate in evidenze/rilievi/ con il numero del rilievo nel nome.
+L'impronta SHA-256 di ogni file della cartella della rilevazione (compresi i rapporti HTML e PDF, i CSV e la configurazione usata) è in manifest.json ; l'impronta di manifest.json è nel file manifest.json.sha256 .
+Per verificare l'integrità si ricalcola l'impronta del manifest e la si confronta, poi quella dei singoli file.
+Impronta delle prove (rilevazione AAAA-MM-GG_HHMMSS_Prova-S.r.l. ): cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd , calcolata su 1 file.
+È l'impronta stampata sulla copertina del PDF.
+Il PDF non può riportare l'impronta del manifest, perché il manifest contiene l'impronta del PDF stesso; riporta invece questa, che copre i dati e le prove ma non i rapporti.
+Si trova anche in manifest.json (campo improntaProve , con la regola di calcolo:
+SHA-256 dell'elenco, ordinato per percorso, delle righe «percorso␣␣sha256» di tutti i file della cartella tranne i rapporti (report*.html, report*.pdf), manifest.json, manifest.json.sha256, revisione.csv e revisione-applicata.json).
+Tipo di evidenza File Dimensione screenshot 1 0 MB Dati grezzi: cookie.csv , storage.csv , richieste.csv , sessioni.csv , rilievi.csv , confronto-dichiarati.csv , dati.json .
+Ripetibilità e confronto nel tempo Per ripetere la rilevazione si usano la stessa configurazione (contenuto in manifest.json ) e la stessa versione dello strumento (Scookie test).
+Per il confronto con una rilevazione precedente lo strumento produce un documento separato che abbina i rilievi per regola, oggetto (cookie, fornitore, categoria) e dominio, e indica quelli non più osservati, nuovi e ancora presenti, con le eventuali differenze di versione e configurazione tra le due rilevazioni.

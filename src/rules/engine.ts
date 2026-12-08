@@ -53,6 +53,7 @@ export function evaluateRules(ctx: RuleContext, norms: NormsTable, opts: { merge
         requestExcerpt: raw.requestExcerpt,
         evidenceLevel: raw.evidenceLevel,
         ...(raw.evidenceExtra ? { evidenceExtra: raw.evidenceExtra } : {}),
+        ...(raw.evidenceCaveat ? { evidenceCaveat: raw.evidenceCaveat } : {}),
         headline: raw.headline?.replace(/\s+/g, ' ').trim(),
         ...(raw.subjects?.length ? { subjects: raw.subjects } : {}),
         sites: [raw.site],
@@ -106,6 +107,7 @@ export function resolveRefs(list: Finding[]): Finding[] {
     description: fix(f, self, f.description),
     details: f.details.map((d) => fix(f, self, d)),
     ...(f.headline ? { headline: fix(f, self, f.headline) } : {}),
+    ...(f.evidenceCaveat ? { evidenceCaveat: fix(f, self, f.evidenceCaveat) } : {}),
   });
   return list.map((f) => ({ ...fixAll(f, f.id), ...(f.parts ? { parts: f.parts.map((p) => fixAll(p, f.id)) } : {}) }));
 }
@@ -179,12 +181,23 @@ function mergeAcrossSites(list: (Omit<Finding, 'id'> & { groupKey?: string })[])
     const byHost = new Map<string, string[][]>();
     for (const f of g) byHost.set(shortHost(f.site), [...(byHost.get(shortHost(f.site)) ?? []), f.details]);
     const multi = hosts.length > 1;
+    // Il testo della scheda deve descrivere tutti i siti: se i numeri citati cambiano da un sito all'altro (conteggi
+    // di elementi, di richieste…), la descrizione del primo sito non vale per gli altri e si scrive una per sito.
+    const perHost = hosts.map((h) => ({ host: h, f: g.find((x) => shortHost(x.site) === h)! }));
+    const numbersDiffer = (text: (f: Omit<Finding, 'id'>) => string | undefined) =>
+      multi && new Set(perHost.map(({ f }) => (text(f)?.match(/\d+/g) ?? []).join(','))).size > 1;
+    const describePerHost = numbersDiffer((f) => f.description);
+    const headlinePerHost = numbersDiffer((f) => f.headline);
     out.push({
       ...first,
       site: multi ? `${registrableDomain(hosts[0])} (${hosts.join(', ')})` : first.site,
       sites,
       severity: ORDER[Math.min(...g.map((f) => ORDER.indexOf(f.severity)))],
-      description: multi ? `${first.description} Lo stesso si osserva anche su: ${hosts.slice(1).join(', ')}.` : first.description,
+      description: !multi
+        ? first.description
+        : describePerHost
+          ? perHost.map(({ host, f }) => `${host}: ${f.description}`).join(' ')
+          : `${first.description} Lo stesso si osserva anche su: ${hosts.slice(1).join(', ')}.`,
       // dettagli per sito; i siti senza dettagli non producono intestazioni vuote
       details: hosts.flatMap((h) => {
         const lines = mergeDetails(byHost.get(h) ?? []);
@@ -193,7 +206,12 @@ function mergeAcrossSites(list: (Omit<Finding, 'id'> & { groupKey?: string })[])
       }),
       evidence: g.slice(0, 3).flatMap((f) => f.evidence),
       subjects: [...new Set(g.flatMap((f) => f.subjects ?? []))],
-      headline: first.headline && multi ? `${first.headline} (${hosts.join(', ')})` : first.headline,
+      headline:
+        first.headline && multi
+          ? headlinePerHost
+            ? perHost.filter(({ f }) => f.headline).map(({ host, f }) => `${f.headline} (${host})`).join('; ')
+            : `${first.headline} (${hosts.join(', ')})`
+          : first.headline,
     });
   }
   return out;

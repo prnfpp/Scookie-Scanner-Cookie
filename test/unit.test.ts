@@ -112,7 +112,9 @@ test('campionamento deterministico e vario', () => {
 });
 
 test('testi dei pulsanti', () => {
-  for (const t of ['Rifiuta', 'Rifiuta tutti', 'Solo necessari', 'Continua senza accettare', 'Reject all', 'Accetta solo i necessari']) assert.ok(TEXTS.reject.test(t), t);
+  for (const t of ['Rifiuta', 'Rifiuta tutti', 'Solo necessari', 'Continua senza accettare', 'Reject all', 'Accetta solo i necessari', 'Rifiuta Cookie', 'Rifiuta i cookie', 'Rifiuta tutti i cookie']) assert.ok(TEXTS.reject.test(t), t);
+  for (const t of ['Rifiuta Cookie', 'Rifiuta tutti']) assert.ok(TEXTS.preferencesReject.test(t), t);
+  assert.ok(!TEXTS.accept.test('Rifiuta Cookie'));
   for (const t of ['Accetta', 'Accetta tutti', 'Accept all cookies', 'Ok']) assert.ok(TEXTS.accept.test(t), t);
   assert.ok(!TEXTS.accept.test('Accetta solo i necessari'));
   assert.ok(TEXTS.preferences.test('Personalizza'));

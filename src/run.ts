@@ -15,7 +15,10 @@ import { CLAIM_LABEL, extractTextual } from './declared/textual.js';
 import { discoverSite, type DiscoveryResult } from './discovery/discover.js';
 import { detectExit, type ExitInfo } from './browser/exit.js';
 import { runSession, type SessionPlan } from './browser/session.js';
-import { renderHtml } from './report/html.js';
+import { emitReports, surveyId } from './report/emit.js';
+import { evidenceFingerprint, FINGERPRINT_RULE, NOT_IN_FINGERPRINT } from './report/impronta.js';
+import { buildFilters } from './report/filtri.js';
+import { buildQuadro } from './report/quadro.js';
 import { writeCsvs } from './report/csv.js';
 import { REVIEW_FILE, writeReviewTemplate } from './report/review.js';
 import { DEFAULT_NORMS_FILE, evaluateRules, loadNorms, resolveRefs } from './rules/engine.js';
@@ -23,7 +26,9 @@ import type { ComparisonRow, DeclaredSet, Finding, ScenarioName, SessionResult }
 import { closeSafely, sha256, sha256File, sleep, slug, timestampForPath } from './util/misc.js';
 import { TOOL_COMMIT, TOOL_VERSION } from './version.js';
 import { ProgressTracker, type Progress } from './progress.js';
-import { registerTypedValue, setTestData, typedTestData } from './util/pii.js';
+import { identitaDiProva } from './util/identita-prova.js';
+import { registrableDomain } from './util/domains.js';
+import { maskTypedText, registerTypedValue, setRevealTypedData, setTestData, typedTestData, typedValuesFromUrl } from './util/pii.js';
 import { keepAwake } from './util/awake.js';
 import { hasSecretStep, recordedFills, type RecordedPath } from './browser/replay.js';
 import { findingScore } from './report/summary.js';
@@ -349,13 +354,24 @@ function failedHosts(s: SessionResult): string {
   return hosts.slice(0, 5).join(', ') + (hosts.length > 5 ? ` e altri ${hosts.length - 5}` : '');
 }
 
+/** Navigazioni manuali senza dati di prova dichiarati: vale l'identità fittizia predefinita. */
+const usesDefaultIdentity = (config: AuditConfig) => !config.datiDiProva?.length && config.siti.some((s) => s.navigazioneManuale);
+
 export async function runAudit(loaded: LoadedConfig, opts: RunOptions = {}): Promise<RunResult> {
   const config = opts.onlySites?.length
     ? { ...loaded.config, siti: loaded.config.siti.filter((s) => opts.onlySites!.some((u) => new URL(u).hostname === new URL(s.url).hostname)) }
     : loaded.config;
   if (!config.siti.length) throw new Error('Nessuno dei siti indicati è nella configurazione');
-  // dati inseriti dall'operatore: riconosciuti come prova certa e riportati in chiaro
-  setTestData(config.datiDiProva);
+  // dati inseriti dall'operatore: riconosciuti come prova certa. Con navigazioni manuali e nessun dato di prova dichiarato
+  // si propone l'identità fittizia predefinita, da digitare nei moduli: così nel rapporto non finiscono dati di persone reali
+  const defaultIdentity = usesDefaultIdentity(config);
+  setTestData(defaultIdentity ? identitaDiProva() : config.datiDiProva);
+  setRevealTypedData(config.report.mostraDatiDigitati);
+  if (defaultIdentity) {
+    (opts.log ?? ((m: string) => console.log(m)))(
+      `Navigazioni manuali senza dati di prova dichiarati: dati fittizi predefiniti da digitare nei moduli: ${identitaDiProva().map((t) => `${t.etichetta ?? t.tipo} ${t.valore}`).join('; ')}. Per usarne altri, dichiararli in datiDiProva nella configurazione.`,
+    );
+  }
   const releaseAwake = keepAwake(opts.log ?? ((m: string) => console.log(m)));
   try {
     return await runAuditInner(loaded, opts, config);
@@ -549,7 +565,12 @@ async function runAuditInner(loaded: LoadedConfig, opts: RunOptions, config: Aud
       try {
         // Le navigazioni successive alla prima riusano gli stessi dati: il riquadro li ricorda all'operatore
         for (const { j, p } of manualPlans) {
-          const plan = previousTyped.length && p.manual ? { ...p, manual: { ...p.manual, hint: `Usa gli stessi dati della navigazione precedente: ${previousTyped.join('; ')}.` } } : p;
+          const hint = previousTyped.length
+            ? `Usa gli stessi dati della navigazione precedente: ${previousTyped.join('; ')}.`
+            : usesDefaultIdentity(config)
+              ? `Dati fittizi da usare nei moduli: ${identitaDiProva().map((t) => `${t.etichetta ?? t.tipo} ${t.valore}`).join('; ')}.`
+              : undefined;
+          const plan = hint && p.manual ? { ...p, manual: { ...p.manual, hint } } : p;
           const res = await exec(j, plan);
           j.manual.push(res);
           const typed = typedValues(res.manual?.steps ?? []);
@@ -793,6 +814,8 @@ async function runAuditInner(loaded: LoadedConfig, opts: RunOptions, config: Aud
   const collected: Collected = {
     configurazione: { file: loaded.path, contenuto: loaded.raw },
     startedAt,
+    endedAt: new Date().toISOString(),
+    ...(usesDefaultIdentity(config) ? { identitaPredefinita: true } : {}),
     userAgent,
     ...(manualUserAgent && manualUserAgent !== userAgent ? { userAgentManual: manualUserAgent } : {}),
     browserVersion,
@@ -826,6 +849,10 @@ export const COLLECTED_FILE = 'raccolta.json';
 export interface Collected {
   configurazione: { file: string; contenuto: string };
   startedAt: string;
+  /** Fine della raccolta (le rigenerazioni la riusano, non la sostituiscono con l'ora della rigenerazione). */
+  endedAt?: string;
+  /** Per le navigazioni manuali era in uso l'identità fittizia predefinita (nessun dato di prova dichiarato). */
+  identitaPredefinita?: boolean;
   userAgent: string;
   /** User agent della finestra delle navigazioni manuali, se diverso (browser con finestra). */
   userAgentManual?: string;
@@ -855,8 +882,17 @@ async function finishRun(
     for (const f of recordedFills(s.manual?.steps ?? [])) registerTypedValue(f.value, f.hint);
     // dati inseriti dall'operatore ritrovati negli indirizzi delle pagine del sito (es. data di nascita da un calendario)
     for (const f of s.manual?.urlValues ?? []) registerTypedValue(f.value, f.hint);
+    // rilevazioni precedenti: gli indirizzi delle pagine visitate a mano si rileggono con le regole attuali (anche il percorso)
+    const dom = registrableDomain(new URL(s.site).hostname);
+    for (const u of new Set([...(s.manual?.pages ?? []), ...(s.manual?.steps ?? []).map((st) => st.url)])) {
+      for (const f of typedValuesFromUrl(u, (h) => registrableDomain(h) === dom)) registerTypedValue(f.value, f.hint, `rigenerazione|${f.field}|${f.value}`);
+    }
     // percorsi rigiocati: i valori inseriti sono quelli del percorso registrato
     for (const f of s.replay?.fills ?? []) registerTypedValue(f.value, f.hint);
+  }
+  // Dati digitati e non dichiarati: lo strumento non può sapere se siano fittizi (il rapporto circola tra più reparti)
+  if (typedTestData().length && !config.report.mostraDatiDigitati) {
+    o.log(`Attenzione: l'operatore ha digitato ${typedTestData().length} dati personali nei moduli che non sono dichiarati tra i dati di prova (datiDiProva): non si può stabilire se siano fittizi. Nel rapporto compaiono mascherati; nei file HAR e in dati.json restano in chiaro. Per i prossimi controlli usare dati fittizi dichiarati in datiDiProva (vedi config/esempio.yaml).`);
   }
   // un solo classificatore per tutta la fase finale (elenchi letti e compilati una volta)
   let finalClassifier: Classifier | null = null;
@@ -974,7 +1010,7 @@ async function finishRun(
   linkEvidenceToFindings(runDir, findings);
 
   const evidenceFiles = await hashFiles(runDir, listFiles(join(runDir, 'evidenze')).map((p) => join('evidenze', p)));
-  const endedAt = new Date().toISOString();
+  const endedAt = collected.endedAt ?? new Date().toISOString();
 
   // Stato dei cookie degli strumenti di statistica ospitati sul sito (Matomo/Piwik), per sito
   const statoCookie = [...new Set(validSessions.map((s) => s.site))]
@@ -983,7 +1019,10 @@ async function finishRun(
       const m = matomoCookieMode(validSessions.filter((s) => s.site === site));
       return { sito: site, strumento: 'Matomo', stato: COOKIE_STATE_LABEL[m.state], fatti: m.facts, datiUtente: m.userData };
     });
-  writeFileSync(join(runDir, 'dati.json'), JSON.stringify({ statoCookie, discovery, sessions, sessioniScartate: discarded, declared, comparison, findings, noteAttribuzione: attributionNotes, datiDigitati: typedTestData() }, null, 2));
+  const quadro = buildQuadro({ sessions, findings, comparison, repetitions: config.scenari.ripetizioni, scenarios: config.scenari.attivi });
+  const idRilevazione = surveyId(startedAt, config.cliente);
+  const filtri = buildFilters(findings, validSessions);
+  writeFileSync(join(runDir, 'dati.json'), JSON.stringify({ idRilevazione, filtri, statoCookie, discovery, sessions, sessioniScartate: discarded, declared, comparison, findings, noteAttribuzione: attributionNotes, datiDigitati: typedTestData(), quadro }, null, 2));
   const csvs = writeCsvs(runDir, sessions, comparison, findings, declared);
   // Riepilogo leggero per l'interfaccia (l'elenco delle esecuzioni non deve leggere dati.json, che può essere grande)
   const unreachableSites = [...new Set(sessions.filter((s) => s.unreachable).map((s) => s.site))].filter((site) =>
@@ -1006,7 +1045,7 @@ async function finishRun(
         uscita: { paese: exit.verified ? exit.country : null, dichiarato: exit.declared, coincide: exit.verified && exit.matches },
         gravita: Object.fromEntries((['alta', 'media', 'bassa', 'informativa'] as const).map((g) => [g, findings.filter((f) => f.severity === g).length])),
         criticita: findings.length,
-        durataSec: Math.round((Date.now() - Date.parse(startedAt)) / 1000),
+        durataSec: Math.round((Date.parse(endedAt) - Date.parse(startedAt)) / 1000),
       },
       null,
       2,
@@ -1015,7 +1054,10 @@ async function finishRun(
   // Modulo per la revisione manuale delle schede (con i giudizi già dati nell'esecuzione precedente, se ci sono)
   const rev = writeReviewTemplate(runDir, findings, config.cliente);
   if (rev.prefilled) log(`Revisione: ${rev.prefilled} schede precompilate dalla revisione di ${rev.from}`);
-  const html = renderHtml({
+  // Impronta delle prove: dati, CSV e prove (non i rapporti): è quella che porta la copertina del PDF
+  const nonEvidence = await hashFiles(runDir, listFiles(runDir).filter((p) => !p.startsWith('evidenze/') && !NOT_IN_FINGERPRINT.test(p)));
+  const improntaProve = evidenceFingerprint([...nonEvidence, ...evidenceFiles]);
+  const reportInput = {
     regeneratedAt: o.regeneratedAt,
     configFile: basename(loaded.path),
     configSha256: sha256(loaded.raw),
@@ -1032,27 +1074,18 @@ async function finishRun(
     declared,
     comparison,
     findings,
+    quadro,
     attributionNotes,
-    typedData: typedTestData(),
+    typedData: typedTestData(true),
+    defaultIdentity: !!collected.identitaPredefinita,
     files: evidenceFiles,
     normsPath: basename(normsPath),
     exit,
-  });
-  writeFileSync(join(runDir, 'report.html'), html);
-
-  const wantPdf = opts.pdf ?? config.report.pdf;
-  if (wantPdf) {
-    const pdfBrowser = await chromium.launch(launchOptions(config, true));
-    try {
-      const page = await pdfBrowser.newPage();
-      await page.goto(pathToFileURL(join(runDir, 'report.html')).toString(), { waitUntil: 'load' });
-      await page.pdf({ path: join(runDir, 'report.pdf'), format: 'A4', printBackground: true, margin: { top: '14mm', bottom: '14mm', left: '12mm', right: '12mm' } });
-    } catch (e) {
-      log(`PDF non generato: ${(e as Error).message.split('\n')[0]}`);
-    } finally {
-      await pdfBrowser.close();
-    }
-  }
+    filtri,
+    idRilevazione,
+    improntaProve,
+  };
+  const emitted = await emitReports({ runDir, input: reportInput, prefix: 'report', pdf: !!(opts.pdf ?? config.report.pdf), launch: launchOptions(config, true), log });
 
   const ocdPath = fileURLToPath(new URL('../../data/vendor/open-cookie-database.csv', import.meta.url));
   // revisione.csv è un modulo da compilare dopo l'esecuzione: non entra nelle impronte (lo traccia revisione-applicata.json)
@@ -1074,6 +1107,11 @@ async function finishRun(
     sessioni: sessions.length,
     criticita: findings.length,
     csv: csvs,
+    idRilevazione,
+    rapporti: { html: 'report.html', interattivo: 'report-interattivo.html', pdf: emitted.pdf ? 'report.pdf' : null },
+    ...(emitted.pdf ? { pdf: { pagine: emitted.pdf.pages, pagineParteA: emitted.pdf.partAPages, indiceCoerente: emitted.pdf.indexOk } } : {}),
+    improntaProve: { sha256: improntaProve.sha256, file: improntaProve.files, calcolo: FINGERPRINT_RULE },
+    controlli: { verifiche: emitted.controlli.eseguiti, errori: emitted.controlli.errori.map((e) => e.messaggio), avvisi: emitted.controlli.avvisi.length },
     file: allFiles,
   };
   writeFileSync(join(runDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
@@ -1098,12 +1136,14 @@ export async function regenerateRun(runDir: string, o: { copy?: boolean; pdf?: b
     const d = JSON.parse(readFileSync(join(runDir, 'dati.json'), 'utf8')) as { discovery: DiscoveryResult[]; sessions: SessionResult[]; sessioniScartate?: SessionResult[]; declared: DeclaredSet[] };
     const m = JSON.parse(readFileSync(join(runDir, 'manifest.json'), 'utf8')) as {
       inizio: string;
+      fine?: string;
       configurazione: { file: string; contenuto: string };
       ambiente: { browser: string; userAgent: string; userAgentManuale?: string; uscita: ExitInfo };
     };
     collected = {
       configurazione: { file: m.configurazione.file, contenuto: m.configurazione.contenuto },
       startedAt: m.inizio,
+      ...(m.fine ? { endedAt: m.fine } : {}),
       userAgent: m.ambiente.userAgent,
       ...(m.ambiente.userAgentManuale ? { userAgentManual: m.ambiente.userAgentManuale } : {}),
       browserVersion: m.ambiente.browser,
@@ -1116,17 +1156,27 @@ export async function regenerateRun(runDir: string, o: { copy?: boolean; pdf?: b
   } else {
     throw new Error(`Nella cartella ${runDir} non ci sono dati raccolti (raccolta.json o dati.json): la rilevazione va ripetuta`);
   }
+  // raccolta.json di rilevazioni precedenti non ha la fine: si prende dal manifest originale, se c'è
+  if (!collected.endedAt && existsSync(join(runDir, 'manifest.json'))) {
+    try {
+      const fine = (JSON.parse(readFileSync(join(runDir, 'manifest.json'), 'utf8')) as { fine?: string }).fine;
+      if (fine) collected.endedAt = fine;
+    } catch {
+      // manifest illeggibile: la fine resta quella della rigenerazione
+    }
+  }
   let target = runDir;
   if (existsSync(join(runDir, 'report.html'))) {
     if (!o.copy) throw new Error('La rilevazione ha già un rapporto: per rigenerarlo senza toccare l\'originale usare l\'opzione --copia');
     // copia della cartella con le sole prove e i dati raccolti: rapporto, CSV e manifest si rifanno
     target = `${runDir.replace(/[\\/]+$/, '')}_rigenerato-${timestampForPath()}`;
-    const derived = /^(report|report-rivisto)\.(html|pdf)$|^(dati|riepilogo|manifest|revisione-applicata)\.json$|^manifest\.json\.sha256$|\.csv$|^confronto-.*\.html$/;
+    const derived = /^(report|report-rivisto)(-interattivo)?\.(html|pdf)$|^(dati|riepilogo|manifest|revisione-applicata)\.json$|^manifest\.json\.sha256$|\.csv$|^confronto-.*\.html$/;
     cpSync(runDir, target, { recursive: true, filter: (src) => !derived.test(basename(src)) && !src.includes(`${join('evidenze', 'rilievi')}`) });
   }
   if (!existsSync(join(target, COLLECTED_FILE))) writeFileSync(join(target, COLLECTED_FILE), JSON.stringify(collected));
   const loaded = loadConfigText(collected.configurazione.contenuto, collected.configurazione.file);
-  setTestData(loaded.config.datiDiProva);
+  setTestData(collected.identitaPredefinita ? identitaDiProva() : loaded.config.datiDiProva);
+  setRevealTypedData(loaded.config.report.mostraDatiDigitati);
   log(`Rigenerazione del rapporto in ${target} (dati raccolti il ${collected.startedAt})…`);
   return finishRun(loaded, loaded.config, target, collected, { pdf: o.pdf, log, regeneratedAt: new Date().toISOString() });
 }
