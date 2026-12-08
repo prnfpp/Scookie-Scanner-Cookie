@@ -143,9 +143,10 @@ test('dati digitati dall\'operatore: riconosciuti come dati di prova, in chiaro;
   assert.equal(registerTypedValue('Roma', 'input[name="citta"]'), null);
   assert.equal(registerTypedValue('AA123BB', 'targa'), null);
   assert.deepEqual(typedTestData().map((t) => t.tipo).sort(), ['data', 'nome', 'targa']);
-  // di norma i valori digitati e non dichiarati restano mascherati nel rapporto (con report.mostraDatiDigitati sono in chiaro)
-  assert.equal(maskPii('https://x.test/?dataNascita=01%2F01%2F2000&targa=AB123CD'), 'https://x.test/?dataNascita=01••••••00&targa=AB•••CD');
-  assert.equal(typedTestData(true).find((t) => t.tipo === 'targa')?.valore, 'AB•••CD');
+  // di norma i valori digitati e non dichiarati non compaiono nel rapporto, nemmeno in parte: solo un segnaposto
+  // (con report.mostraDatiDigitati sono in chiaro)
+  assert.equal(maskPii('https://x.test/?dataNascita=01%2F01%2F2000&targa=AB123CD'), 'https://x.test/?dataNascita=[data di nascita digitato]&targa=[targa digitato]');
+  assert.equal(typedTestData(true).find((t) => t.tipo === 'targa')?.valore, '[targa digitato]');
   assert.equal(typedTestData().find((t) => t.tipo === 'targa')?.valore, 'AB123CD');
   assert.ok(detectPii('cf=RSSMRA00A01H501X').every((h) => h.masked !== 'RSSMRA00A01H501X'));
   // il dato dichiarato nella configurazione resta in chiaro

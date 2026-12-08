@@ -1,0 +1,95 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, copyFileSync } from 'node:fs';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { join, relative } from 'node:path';
+import { loadConfigText } from './config/load.js';
+import { identitaDiProva } from './util/identita-prova.js';
+import { registerTypedEntry, scrubTypedValues, setTestData, typedTestData, type TestEntry } from './util/pii.js';
+import { timestampForPath } from './util/misc.js';
+import { COLLECTED_FILE, loadCollected, regenerateRun, registerTypedFromCollected, type RunResult } from './run.js';
+
+/** File prodotti dal rapporto: nella copia si rifanno (come in "rigenera"). */
+const DERIVED = /^(report|report-rivisto)(-interattivo)?\.(html|pdf)$|^(dati|riepilogo|manifest|revisione-applicata)\.json$|^manifest\.json\.sha256$|\.csv$|^confronto-.*\.html$/;
+const TEXT = /\.(json|har|txt|csv|html)$/i;
+
+export const DELIVERY_NOTE = 'LEGGIMI-CONSEGNA.txt';
+
+function walk(dir: string): string[] {
+  const out: string[] = [];
+  for (const e of readdirSync(dir)) {
+    const p = join(dir, e);
+    if (statSync(p).isDirectory()) out.push(...walk(p));
+    else out.push(p);
+  }
+  return out;
+}
+
+/**
+ * Copia della rilevazione da consegnare al committente: i valori digitati dall'operatore nelle navigazioni manuali e
+ * non dichiarati tra i dati di prova sono tolti da raccolta, file di traffico (HAR) e dati, in ogni forma, e il
+ * rapporto è rigenerato con un manifest nuovo. La rilevazione originale resta intatta, con le sue impronte.
+ * Gli screenshot non si possono ripulire: quelli delle navigazioni manuali e dei percorsi registrati sono elencati
+ * nel file LEGGIMI-CONSEGNA.txt, da controllare a vista prima dell'invio.
+ */
+export async function deliverRun(runDir: string, o: { pdf?: boolean; log?: (m: string) => void } = {}): Promise<RunResult & { scrubbed: number; screenshots: string[] }> {
+  const log = o.log ?? ((m: string) => console.log(m));
+  const src = runDir.replace(/[\\/]+$/, '');
+  const collected = loadCollected(src);
+  const loaded = loadConfigText(collected.configurazione.contenuto, collected.configurazione.file);
+  setTestData(collected.identitaPredefinita ? identitaDiProva() : loaded.config.datiDiProva);
+  registerTypedFromCollected(collected);
+  // valori registrati nella rilevazione originale (dati.json), anche quelli ricavati da regole di allora
+  if (existsSync(join(src, 'dati.json'))) {
+    try {
+      const d = JSON.parse(readFileSync(join(src, 'dati.json'), 'utf8')) as { datiDigitati?: TestEntry[] };
+      for (const e of d.datiDigitati ?? []) registerTypedEntry(e);
+    } catch {
+      // dati.json illeggibile: bastano i valori ricavati dalla raccolta
+    }
+  }
+  const typed = typedTestData();
+  const target = `${src}_consegna-${timestampForPath()}`;
+  mkdirSync(target, { recursive: true });
+  let scrubbed = 0;
+  const screenshots: string[] = [];
+  const manualSessions = new Set([...collected.sessions, ...collected.discarded].filter((s) => s.manual || s.replay).map((s) => s.id));
+  for (const file of walk(src)) {
+    const rel = relative(src, file);
+    const name = rel.split(/[\\/]/).pop() ?? rel;
+    if (DERIVED.test(name) || rel.startsWith(join('evidenze', 'rilievi')) || name === COLLECTED_FILE || name === '.DS_Store') continue;
+    const dest = join(target, rel);
+    mkdirSync(join(dest, '..'), { recursive: true });
+    if (/\.har\.gz$/i.test(name)) {
+      const text = gunzipSync(readFileSync(file)).toString('utf8');
+      const clean = scrubTypedValues(text);
+      if (clean !== text) scrubbed++;
+      writeFileSync(dest, gzipSync(clean));
+    } else if (TEXT.test(name)) {
+      const text = readFileSync(file, 'utf8');
+      const clean = scrubTypedValues(text);
+      if (clean !== text) scrubbed++;
+      writeFileSync(dest, clean);
+    } else {
+      copyFileSync(file, dest);
+      if (/\.(png|jpe?g|webp)$/i.test(name) && [...manualSessions].some((id) => name.startsWith(`${id}_`))) screenshots.push(rel);
+    }
+  }
+  const raw = JSON.stringify(collected);
+  const cleanCollected = scrubTypedValues(raw);
+  if (cleanCollected !== raw) scrubbed++;
+  writeFileSync(join(target, COLLECTED_FILE), cleanCollected);
+  writeFileSync(
+    join(target, DELIVERY_NOTE),
+    [
+      `Copia per la consegna della rilevazione ${relative(join(src, '..'), src)}.`,
+      `Valori inseriti dall'operatore e non dichiarati tra i dati di prova tolti dai file: ${typed.length} (sostituiti da segnaposto come «[targa digitato]»). File modificati: ${scrubbed}.`,
+      'Il rapporto e il manifest sono rigenerati su questi file: le impronte sono diverse da quelle della rilevazione originale, che resta nello studio.',
+      screenshots.length
+        ? `Screenshot da controllare a vista prima dell'invio (navigazioni manuali e percorsi registrati: possono mostrare i moduli compilati):\n${screenshots.map((s) => `  - ${s}`).join('\n')}`
+        : 'Nessuno screenshot di navigazioni manuali o percorsi registrati.',
+      '',
+    ].join('\n'),
+  );
+  log(`Copia per la consegna in ${target}: ${typed.length} valori digitati tolti da ${scrubbed} file.`);
+  const r = await regenerateRun(target, { pdf: o.pdf, log });
+  return { ...r, scrubbed, screenshots };
+}
