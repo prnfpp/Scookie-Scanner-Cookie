@@ -41,7 +41,7 @@ export async function emitReports(o: {
   // viene controllata a sua volta, perché è il file che si consegna.
   const excluded = input.review ? input.findings.filter((f) => input.review!.get(findingKey(f))?.esito === 'falso positivo') : [];
   const kept = input.findings.filter((f) => !excluded.includes(f));
-  const check = (html: string) => runChecks({ findings: kept, excluded, quadro: quadroOf(full, kept), sessions: input.sessions, files: input.files, html });
+  const check = (html: string) => runChecks({ findings: kept, excluded, quadro: quadroOf(full, kept), sessions: input.sessions, files: input.files, html, declared: input.declared, comparison: input.comparison });
   const first = check(maskTypedText(renderHtml(full)));
   const html = maskTypedText(renderHtml({ ...full, controlli: first }));
   const controlli = check(html);

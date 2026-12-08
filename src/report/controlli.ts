@@ -1,5 +1,5 @@
 import { executedScenario } from '../rules/helpers.js';
-import type { Finding, SessionResult } from '../types.js';
+import type { ComparisonRow, DeclaredSet, Finding, SessionResult } from '../types.js';
 import { firstLayerOf } from './banner-layer.js';
 import type { Quadro } from './quadro.js';
 
@@ -33,6 +33,9 @@ export interface ControlliInput {
   files: { path: string }[];
   /** HTML del rapporto (report.html o report-rivisto.html). */
   html: string;
+  /** Elenchi dichiarati e confronto con l'osservato (per i conteggi dei dichiarati). */
+  declared?: DeclaredSet[];
+  comparison?: ComparisonRow[];
 }
 
 const host = (s: string) => {
@@ -247,6 +250,46 @@ export function runChecks(i: ControlliInput): ControlliResult {
   for (const p of cited) {
     eseguiti++;
     if (!known(p)) err('prove', `Prova citata ma non tra i file con impronta: ${p}`);
+  }
+
+  // 7. Elenco dichiarato: le voci non osservate non superano le voci dell'elenco (voci doppie, colonne lette male)
+  for (const d of i.declared ?? []) {
+    if (!d.items.length) continue;
+    eseguiti++;
+    const keys = new Set(d.items.map((it) => `${it.kind}|${it.name}|${it.domain ?? ''}|${it.declaredCategory}`));
+    const notSeen = (i.comparison ?? []).filter((r) => r.site === d.site && r.status === 'dichiarato-non-osservato').length;
+    if (keys.size !== d.items.length) err('dichiarati', `${host(d.site)}: l'elenco dichiarato (${d.source}) contiene ${d.items.length - keys.size} voci ripetute identiche.`);
+    if (notSeen > keys.size) err('dichiarati', `${host(d.site)}: ${notSeen} voci dichiarate non osservate su ${keys.size} voci dell'elenco.`);
+    eseguiti++;
+    const party = d.items.filter((it) => /^(prima parte|terz[ae] part[ei]|first[- ]party|third[- ]party)$/i.test(it.declaredCategory.trim()));
+    if (party.length) err('dichiarati', `${host(d.site)}: ${party.length} voci hanno come categoria "${party[0].declaredCategory}", che indica la parte e non la categoria.`);
+  }
+
+  // 8. Le prove di una scheda vengono dalle sessioni dei suoi siti
+  const sessionSite = new Map(i.sessions.map((s) => [s.id, s.site]));
+  for (const f of all) {
+    const sites = new Set(f.sites?.length ? f.sites : [f.site]);
+    for (const e of f.evidence) {
+      const id = [...sessionSite.keys()].find((k) => e.file.includes(`/${k}.`) || e.file.includes(`/${k}_`) || e.file.includes(`_${k}_`));
+      if (!id) continue;
+      eseguiti++;
+      if (!sites.has(sessionSite.get(id)!)) err('prove', `${f.id}: la prova ${e.file} viene dalla sessione ${id}, attribuita a ${host(sessionSite.get(id)!)}, che non è un sito della scheda.`);
+    }
+  }
+
+  // 9. Nessuno scenario non eseguito su un sito è presentato tra gli scenari osservati di quel sito
+  const doneOn = new Map<string, Set<string>>();
+  for (const s of i.sessions.filter(executedScenario)) doneOn.set(host(s.site), new Set([...(doneOn.get(host(s.site)) ?? []), s.scenario]));
+  const doneAnywhere = new Set([...doneOn.values()].flatMap((x) => [...x]));
+  for (const f of all) {
+    for (const line of f.details) {
+      const m = /^\s*(?:Scenari|scenari):\s*([^;(]+)/.exec(line.replace(/^.*? — /, ''));
+      if (!m) continue;
+      eseguiti++;
+      const listed = m[1].split(',').map((x) => x.trim()).filter(Boolean);
+      const wrong = listed.filter((x) => !doneAnywhere.has(x) && x !== 'nessuno');
+      if (wrong.length) err('scenari', `${f.id}: tra gli scenari osservati compare ${wrong.join(', ')}, mai eseguito.`);
+    }
   }
 
   // 6. Tono: nessun giudizio e nessun consiglio nei testi generati (Parte A, metodo, testi delle regole)
