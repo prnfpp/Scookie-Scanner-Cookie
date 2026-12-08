@@ -269,6 +269,8 @@ const SNAP = join(process.cwd(), 'test', 'snapshots', 'report-sintetico.txt');
 /** Il testo visibile del rapporto sintetico: stabile tra una generazione e l'altra, quindi confrontabile riga per riga. */
 function snapshotText(): string {
   return visibleText(renderHtml(input()))
+    // l'ID della rilevazione porta l'ora locale del computer (UTC sul runner di CI): qui conta che ci sia, non l'ora
+    .replace(/\d{4}-\d{2}-\d{2}_\d{6}_/g, 'AAAA-MM-GG_HHMMSS_')
     .replace(/\s+(?=(?:Parte [AB] —|Appendice \d))/g, '\n\n')
     .replace(/(?<=[.:;)])\s+(?=[A-ZÈ«"])/g, '\n')
     .trim()

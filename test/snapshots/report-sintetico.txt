@@ -214,7 +214,7 @@ Cosa non è stato osservato in questa rilevazione Tutti gli scenari previsti son
 Appendice 4 — Integrità e allegati Le prove sono nella cartella evidenze/ ; quelle citate nei rilievi sono copiate in evidenze/rilievi/ con il numero del rilievo nel nome.
 L'impronta SHA-256 di ogni file della cartella della rilevazione (compresi i rapporti HTML e PDF, i CSV e la configurazione usata) è in manifest.json ; l'impronta di manifest.json è nel file manifest.json.sha256 .
 Per verificare l'integrità si ricalcola l'impronta del manifest e la si confronta, poi quella dei singoli file.
-Impronta delle prove (rilevazione 2026-12-07_110000_Prova-S.r.l. ): cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd , calcolata su 1 file.
+Impronta delle prove (rilevazione AAAA-MM-GG_HHMMSS_Prova-S.r.l. ): cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd , calcolata su 1 file.
 È l'impronta stampata sulla copertina del PDF.
 Il PDF non può riportare l'impronta del manifest, perché il manifest contiene l'impronta del PDF stesso; riporta invece questa, che copre i dati e le prove ma non i rapporti.
 Si trova anche in manifest.json (campo improntaProve , con la regola di calcolo:
