@@ -1,7 +1,7 @@
 import type { ExitInfo } from '../browser/exit.js';
 import type { AuditConfig } from '../config/schema.js';
 import type { DiscoveryResult } from '../discovery/discover.js';
-import { CATEGORY_LABEL, EVIDENCE_LABEL, groupBy, noBannerSites, requestEvidenceLevel } from '../rules/helpers.js';
+import { CATEGORY_LABEL, EVIDENCE_LABEL, groupBy, noBannerSites, observedScenario, requestEvidenceLevel } from '../rules/helpers.js';
 import type { ComparisonRow, DeclaredSet, Finding, SessionResult, Severity } from '../types.js';
 import { manualIncomplete, NON_TECHNICAL } from '../types.js';
 import { identitaDiProva } from '../util/identita-prova.js';
@@ -222,14 +222,23 @@ ${briefHtml}
   for (const f of [...findings.filter((x) => x.parts?.length), ...findings]) if (f.subjects?.[0] && !vendorCard.has(companyKey(f.subjects[0]))) vendorCard.set(companyKey(f.subjects[0]), f.id);
   const cellCard = cellCards(findings, known);
   const roleLinks = Object.fromEntries((['DPO', 'Marketing', 'Sviluppo'] as Audience[]).map((a) => [a, [...new Set(quadro.fatti.filter((x) => x.audience.includes(a)).flatMap((x) => x.findings))].slice(0, 8)])) as Record<Audience, string[]>;
+  const bannerless = noBannerSites(sessions.filter((x) => !x.blocked && !x.unreachable));
   const banners: QuadroContext['banners'] = sites.map((site) => {
     const ss = sessions.filter((x) => x.site === site && !x.blocked && !x.unreachable);
+    const policy = r.declared.find((d) => d.site === site && d.policy?.url)?.policy?.url ?? undefined;
     const shot = (label: string) => ss.flatMap((x) => x.screenshots.filter((e) => e.label === label).map((e) => ({ file: e.file, label: e.label, session: x.id })))[0];
     const first = shot('1-banner');
     const second = shot('4-preferenze');
     const ba = ss.find((x) => x.bannerAnalysis)?.bannerAnalysis;
     const fl = ba ? firstLayerOf(ba, ss, site) : undefined;
-    return { site: host(site), session: (first ?? second)?.session ?? '', first, second, commands: fl ? { accept: fl.accept, reject: fl.reject, preferences: fl.preferences } : undefined };
+    return {
+      site: host(site),
+      session: (first ?? second)?.session ?? '',
+      first,
+      second,
+      commands: fl ? { accept: fl.accept, reject: fl.reject, preferences: fl.preferences } : undefined,
+      ...(bannerless.has(site) ? { noBanner: true, ...(policy ? { policy } : {}) } : {}),
+    };
   });
   if (r.interactive) {
     const executed = new Set(quadro.scenari.filter((x) => x.sites.some((y) => y.state === 'eseguito')).map((x) => x.scenario));
@@ -434,8 +443,10 @@ ${findings.some((f) => (f.sites?.length ?? 1) > 1) ? `<p class="muted">Una sched
     }
     const rest = all.filter((e) => !images.includes(e));
     const note = VISUAL.has(p.ruleId) ? '' : ' Il fatto non si vede nell\'immagine: si legge nel traffico di rete e nei cookie (estratto e file HAR).';
-    const cap = (e: Finding['evidence'][number]) => `${esc(SHOT_TEXT[e.label] ?? e.label)} — <code>${esc(e.file)}</code>${hashes.get(e.file) ? ` · SHA-256 ${esc(hashes.get(e.file)!.slice(0, 16))}…` : ''}`;
-    return `${images.length ? `<div class="shots">${images.map((e) => `<figure><img src="${esc(e.file)}" alt="${esc(SHOT_TEXT[e.label] ?? e.label)}"><figcaption>${cap(e)}</figcaption></figure>`).join('')}</div><p class="muted">${esc(note.trim())}</p>` : ''}${rest.length ? `<p class="muted">Altri screenshot equivalenti (altre ripetizioni o già riportati sopra), non ripetuti: ${rest.map((e) => `<code>${esc(e.file)}</code>`).join(', ')}.</p>` : ''}`;
+    // senza banner sul sito la prima immagine mostra solo la pagina all'arrivo
+    const shotText = (e: Finding['evidence'][number]) => (e.label === '1-banner' && (bannerless.has(p.site) || [...bannerless].some((x) => e.file.includes(`_${host(x)}_`))) ? "la pagina all'arrivo: nessun banner" : (SHOT_TEXT[e.label] ?? e.label));
+    const cap = (e: Finding['evidence'][number]) => `${esc(shotText(e))} — <code>${esc(e.file)}</code>${hashes.get(e.file) ? ` · SHA-256 ${esc(hashes.get(e.file)!.slice(0, 16))}…` : ''}`;
+    return `${images.length ? `<div class="shots">${images.map((e) => `<figure><img src="${esc(e.file)}" alt="${esc(shotText(e))}"><figcaption>${cap(e)}</figcaption></figure>`).join('')}</div><p class="muted">${esc(note.trim())}</p>` : ''}${rest.length ? `<p class="muted">Altri screenshot equivalenti (altre ripetizioni o già riportati sopra), non ripetuti: ${rest.map((e) => `<code>${esc(e.file)}</code>`).join(', ')}.</p>` : ''}`;
   };
   /** I file HAR sono citati senza estensione di compressione: il file in cartella è .har.gz. */
   const realPath = (file: string) => (hashes.has(file) ? file : hashes.has(`${file}.gz`) ? `${file}.gz` : file);
@@ -549,7 +560,7 @@ ${cmp.claims.length ? `<ul>${cmp.claims.map((c) => `<li>Affermazione ${esc(c)}</
       for (const c of s.cookies) {
         const k = `${c.name}|${c.domain}`;
         const cur = cookies.get(k) ?? { c, scen: new Set<string>(), pre: '', afterReject: '' as (typeof AFTER)[number] };
-        cur.scen.add(s.scenario);
+        cur.scen.add(observedScenario(s));
         // "al caricamento" prevale su "dopo scroll" se il cookie compare in entrambi i modi
         if (c.phase === 'prima' && cur.pre !== 'al caricamento') cur.pre = c.stage === 'caricamento' ? 'al caricamento' : 'dopo scroll';
         if (s.scenario === 'rifiuta' && s.interaction.outcome === 'eseguito') {

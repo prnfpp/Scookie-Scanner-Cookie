@@ -283,7 +283,14 @@ async function hashFiles(runDir: string, paths: string[]) {
 }
 
 /** Copia le evidenze di ogni rilievo con il numero del rilievo nel nome. */
-function linkEvidenceToFindings(runDir: string, findings: Finding[]) {
+function linkEvidenceToFindings(runDir: string, findings: Finding[], sessions: SessionResult[] = []) {
+  // sessioni attribuite per intero a un altro sito: le copie portano il nome con il sito a cui sono attribuite
+  const renamed = sessions.filter((s) => s.attributedFrom && s.attributedFrom.session !== s.id && !sessions.some((o) => o.id === s.attributedFrom!.session));
+  const copyName = (file: string) => {
+    const b = basename(file);
+    const r = renamed.find((s) => b.startsWith(`${s.attributedFrom!.session}_`) && s.screenshots.some((e) => e.file === file));
+    return r ? `${r.id}${b.slice(r.attributedFrom!.session.length)}` : b;
+  };
   const dir = join(runDir, 'evidenze', 'rilievi');
   // una rigenerazione rinumera i rilievi: le copie precedenti non devono restare
   rmSync(dir, { recursive: true, force: true });
@@ -291,7 +298,7 @@ function linkEvidenceToFindings(runDir: string, findings: Finding[]) {
   const link = (f: Finding, id: string, n: number | null) => {
     f.evidence = f.evidence.map((e) => {
       if (!e.file.endsWith('.png')) return e;
-      const rel = `evidenze/rilievi/${id}_${basename(e.file)}`;
+      const rel = `evidenze/rilievi/${id}_${copyName(e.file)}`;
       try {
         copyFileSync(join(runDir, e.file), join(runDir, rel));
         return { ...e, file: rel };
@@ -994,7 +1001,7 @@ async function finishRun(
   });
   // rimandi tra rilievi ("vedi R-004"): con i numeri definitivi
   findings.splice(0, findings.length, ...resolveRefs(findings));
-  linkEvidenceToFindings(runDir, findings);
+  linkEvidenceToFindings(runDir, findings, sessions);
 
   const evidenceFiles = await hashFiles(runDir, listFiles(join(runDir, 'evidenze')).map((p) => join('evidenze', p)));
   const endedAt = collected.endedAt ?? new Date().toISOString();

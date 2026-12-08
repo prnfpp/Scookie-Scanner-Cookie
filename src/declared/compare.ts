@@ -1,3 +1,4 @@
+import { observedScenario } from '../rules/helpers.js';
 import { NON_TECHNICAL, type Category, type ComparisonRow, type DeclaredItem, type DeclaredSet, type ScenarioName, type SessionResult } from '../types.js';
 
 const PLACEHOLDER = /(\*|[xX]{3,}|<[^>]*>|\{[^}]*\}|\[[^\]]*\]|#{2,}|\.{3}|…)/;
@@ -35,13 +36,13 @@ function collectObserved(sessions: SessionResult[]): Map<string, Observed> {
   };
   for (const s of sessions) {
     for (const c of s.cookies) {
-      add({ name: c.name, domain: c.domain.replace(/^\./, ''), kind: 'cookie', category: c.classification.category, platform: c.classification.platform }, s.scenario);
+      add({ name: c.name, domain: c.domain.replace(/^\./, ''), kind: 'cookie', category: c.classification.category, platform: c.classification.platform }, observedScenario(s));
     }
     // Delle chiavi di storage si confrontano solo quelle riconosciute come non tecniche:
     // gli elenchi dichiarati raramente le riportano tutte.
     for (const st of s.storage) {
       if (!NON_TECHNICAL.has(st.classification.category)) continue;
-      add({ name: st.key, domain: new URL(st.origin).hostname, kind: 'storage', category: st.classification.category, platform: st.classification.platform }, s.scenario);
+      add({ name: st.key, domain: new URL(st.origin).hostname, kind: 'storage', category: st.classification.category, platform: st.classification.platform }, observedScenario(s));
     }
   }
   return map;
@@ -54,7 +55,7 @@ function observedCompanies(sessions: SessionResult[]): Map<string, { category: C
     for (const r of s.requests) {
       if (!r.tracker || !NON_TECHNICAL.has(r.tracker.category)) continue;
       const cur = out.get(r.tracker.company) ?? { category: r.tracker.category, scenarios: new Set<ScenarioName>() };
-      cur.scenarios.add(s.scenario);
+      cur.scenarios.add(observedScenario(s));
       out.set(r.tracker.company, cur);
     }
   }

@@ -26,7 +26,17 @@ export interface QuadroContext {
   repetitions: number;
   validSessions: number;
   /** Screenshot del banner per sito: primo livello e preferenze. */
-  banners: { site: string; session: string; first?: { file: string; label: string }; second?: { file: string; label: string }; commands?: { accept: string[]; reject: string[]; preferences: string[] } }[];
+  banners: {
+    site: string;
+    session: string;
+    first?: { file: string; label: string };
+    second?: { file: string; label: string };
+    commands?: { accept: string[]; reject: string[]; preferences: string[] };
+    /** Il sito non ha banner né gestore del consenso: l'immagine è la pagina all'arrivo. */
+    noBanner?: boolean;
+    /** Informativa usata come elenco dichiarato per il sito senza banner (di norma quella di un altro sito). */
+    policy?: string;
+  }[];
   /** Scheda tecnica di ogni azienda della matrice. */
   vendorCard: Map<string, string>;
   /** Scheda a cui porta una cella della mappa (azienda e momento), se c'è. */
@@ -121,6 +131,12 @@ ${q.matrice.rows
     if (same) {
       // stessi comandi al primo livello di un sito già mostrato: si indica dove sono gli screenshot, senza ripeterli
       out.push(`<div class="banner-fig"><p><strong>${esc(b.site)}</strong> — comandi al primo livello uguali a quelli di ${esc(same.site)}. Screenshot: ${[b.first && `<a href="${esc(b.first.file)}">primo livello</a>`, b.second && `<a href="${esc(b.second.file)}">preferenze</a>`].filter(Boolean).join(', ') || 'non disponibili'}.</p></div>`);
+      continue;
+    }
+    if (b.noBanner) {
+      out.push(
+        `<div class="banner-fig"><p><strong>${esc(b.site)}</strong> — il sito non ha banner né gestore del consenso: non mostra alcuna scelta al visitatore.${b.policy ? ` L'elenco dichiarato usato per il confronto è quello della cookie policy <code>${esc(b.policy)}</code>.` : ''}</p>${b.first ? `<div class="shots"><figure><img src="${esc(b.first.file)}" alt="pagina all'arrivo"><figcaption>pagina all'arrivo: nessun banner — sessione ${esc(b.session)}</figcaption></figure></div>` : ''}</div>`,
+      );
       continue;
     }
     shownBanners.push(b);

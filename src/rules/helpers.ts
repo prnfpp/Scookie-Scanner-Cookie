@@ -1,4 +1,4 @@
-import { NON_TECHNICAL, STAGE_LABEL, type Category, type CookieRecord, type RequestRecord as Req, type InteractionReport, type Evidence, type RequestRecord, type SessionResult, type Stage } from '../types.js';
+import { NON_TECHNICAL, STAGE_LABEL, type Category, type CookieRecord, type RequestRecord as Req, type InteractionReport, type Evidence, type RequestRecord, type ScenarioName, type SessionResult, type Stage } from '../types.js';
 
 export const CATEGORY_LABEL: Record<Category, string> = {
   tecnico: 'tecnico',
@@ -23,7 +23,7 @@ export function groupBy<T>(items: T[], key: (t: T) => string): Map<string, T[]> 
 
 export function sessionEvidence(s: SessionResult, labels: string[]): Evidence[] {
   const out = s.screenshots.filter((e) => labels.some((l) => e.label.includes(l)));
-  if (s.har) out.push({ label: `HAR sessione ${s.id}`, file: s.har });
+  if (s.har) out.push({ label: `HAR sessione ${s.id}${s.attributedFrom && s.attributedFrom.session !== s.id ? ` (file della sessione ${s.attributedFrom.session}, avviata da ${s.attributedFrom.site.replace(/^https?:\/\//, '')} e attribuita a questo sito)` : ''}`, file: s.har });
   return out;
 }
 
@@ -103,13 +103,17 @@ export function stageWhen(stages: Stage[], noBanner = false): { when: string; on
  */
 export function scenariosLine(sessions: SessionResult[], noBanner: boolean): string {
   const done = [...new Set(sessions.filter(executedScenario).map((s) => s.scenario))];
-  const skipped = [...new Set(sessions.filter((s) => !executedScenario(s)).map((s) => s.scenario))].filter((x) => !done.includes(x));
+  // con il banner presente, una sessione in cui la scelta non c'è stata osserva l'arrivo senza scelta: non si elenca
+  // come scenario a parte (sembrerebbe eseguito); si dice solo quando è l'unica cosa osservata o manca il banner
+  const skipped = noBanner || !done.length ? [...new Set(sessions.filter((s) => !executedScenario(s)).map((s) => s.scenario))].filter((x) => !done.includes(x)) : [];
   const why = noBanner ? 'nessun banner' : 'scelta non eseguita';
   return `Scenari: ${done.join(', ') || 'nessuno'}${skipped.length ? `; ${skipped.length === 1 ? `${skipped[0]} non eseguito` : `non eseguiti: ${skipped.join(', ')}`} (${why})` : ''}`;
 }
 
 /** Scenario eseguito: "nessuna azione", oppure uno scenario con scelta in cui la scelta è avvenuta. */
 export const executedScenario = (s: SessionResult) => s.scenario === 'nessuna-azione' || s.interaction.outcome === 'eseguito';
+/** Scenario da riportare per una sessione: se la scelta non è stata eseguita, ha osservato solo l'arrivo senza scelta. */
+export const observedScenario = (s: SessionResult): ScenarioName => (executedScenario(s) ? s.scenario : 'nessuna-azione');
 
 export const stageLabel = (s: Stage, noBanner = false) => (noBanner && s === 'scroll' ? 'dopo lo scroll della pagina e il movimento del mouse, in assenza di banner' : STAGE_LABEL[s]);
 

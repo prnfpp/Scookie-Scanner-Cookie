@@ -1,5 +1,5 @@
 import type { AuditConfig } from '../config/schema.js';
-import { cookieActivity, cookieVendor, originLines, requestVendor } from '../rules/helpers.js';
+import { cookieActivity, cookieVendor, observedScenario, originLines, requestVendor } from '../rules/helpers.js';
 import type { Finding, SessionResult } from '../types.js';
 import { NON_TECHNICAL } from '../types.js';
 import { firstLayerOf } from './banner-layer.js';
@@ -158,6 +158,6 @@ export function placeOf(f: Finding, ctx: SchedaCtx): { sites: string[]; scenario
   const obs = observables(f, ctx.sessions);
   const sessionIds = list.map((s) => s.id.split('_')[0]);
   const pages = [...new Set([f.pageUrl, ...obs.requests.map((r) => r.pageUrl)].filter((x): x is string => !!x))].slice(0, 5);
-  return { sites: [...new Set((f.sites?.length ? f.sites : [f.site]).map(hostOf))], scenarios: f.scenario ? [f.scenario] : [...new Set(list.map((s) => s.scenario))], pages, sessions: sessionIds };
+  return { sites: [...new Set((f.sites?.length ? f.sites : [f.site]).map(hostOf))], scenarios: f.scenario ? [f.scenario] : [...new Set(list.map(observedScenario))], pages, sessions: sessionIds };
 }
 

@@ -105,8 +105,13 @@ export function attributeByHost(sessions: SessionResult[]): Attribution {
     for (const t of off) {
       const keepShot = (label: string) => (FIRST_PAGE_SHOTS.test(label) ? firstSite === t : lastSite === t);
       const pages = visited.filter((_, i) => visitedSite[i] === t);
+      // il nome della sessione porta il sito: per la parte attribuita a un altro sito si usa quel sito, così rapporto e
+      // file di prova non la presentano come sessione del sito di partenza (resta il nome originale in attributedFrom)
+      const tHost = hostname(t) ?? t;
+      const id = s.id.includes(`_${siteHost}_`) ? s.id.replace(`_${siteHost}_`, `_${tHost}_`) : `${s.id}_${tHost}`;
       const part: SessionResult = {
         ...s,
+        id,
         site: t,
         pages,
         cookies: s.cookies.filter((_, i) => cookieSite[i] === t),

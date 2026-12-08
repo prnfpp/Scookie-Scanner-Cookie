@@ -201,6 +201,15 @@ export function buildQuadro(i: QuadroInput): Quadro {
   const sessions = i.sessions.filter(valid);
   const sites = [...new Set(sessions.map((s) => s.site))];
 
+  // categoria sempre attiva in cui il sito ha messo gli strumenti di statistica (dal confronto con l'elenco dichiarato)
+  const statsNotSeparable = (site: string) => {
+    const cats = [
+      ...new Set(i.comparison.filter((r) => r.site === site && r.observedCategory === 'statistica' && r.declaredAlwaysActive && r.status === 'dichiarato').flatMap((r) => r.declaredCategories)),
+    ];
+    return cats.length
+      ? `la statistica non è separabile: è nella categoria ${cats.map((c) => `"${c}"`).join(', ')}, sempre attiva; al secondo livello si scelgono solo le altre categorie (scenario non eseguito)`
+      : 'il banner non ha una categoria statistica separata';
+  };
   // 1. Scenari: eseguiti o non applicabili, per sito
   const scenari: ScenarioRow[] = SCENARIO_ORDER.filter((sc) => i.scenarios.includes(sc) || sessions.some((s) => s.scenario === sc)).map((sc) => ({
     scenario: sc,
@@ -210,7 +219,13 @@ export function buildQuadro(i: QuadroInput): Quadro {
       const list = sessions.filter((s) => s.site === site && s.scenario === sc);
       const done = list.filter((s) => executedScenario(s) && (sc !== 'revoca' || s.revocation?.outcome === 'eseguita'));
       if (done.length) return { site: host(site), state: 'eseguito' as const, sessions: done.length, ...(sc === 'revoca' && done.some((s) => s.revocation?.via === 'api') ? { note: 'revoca simulata via API' } : {}) };
-      if (!list.length) return { site: host(site), state: 'non eseguito' as const, sessions: 0, note: 'scenario non previsto per questo sito' };
+      if (!list.length) {
+        // nessuna sessione con scelta perché il sito non ha banner né gestore: non applicabile, non "non previsto"
+        const siteNoBanner = sessions.filter((s) => s.site === site).every((s) => !s.interaction.bannerVisibleBefore && !s.interaction.detectedCmps.length);
+        return siteNoBanner
+          ? { site: host(site), state: 'non applicabile' as const, sessions: 0, note: 'il sito non ha banner né gestore del consenso' }
+          : { site: host(site), state: 'non eseguito' as const, sessions: 0, note: 'scenario non previsto per questo sito' };
+      }
       const o = list[0].interaction;
       const noBanner = !o.bannerVisibleBefore && !o.detectedCmps.length;
       const ba = sessions.find((s) => s.site === site && s.bannerAnalysis)?.bannerAnalysis;
@@ -221,11 +236,11 @@ export function buildQuadro(i: QuadroInput): Quadro {
       const why = noBanner
         ? 'nessun banner'
         : noStats
-          ? 'il banner non ha una categoria statistica separata'
+          ? statsNotSeparable(site)
           : closeIsReject
             ? 'la chiusura coincide con il comando di rifiuto'
             : noClose
-              ? 'il banner non ha una X di chiusura'
+              ? 'il primo livello del banner non ha una X di chiusura'
               : sc === 'revoca' && list[0].revocation
                 ? 'comando di revoca non utilizzabile'
                 : 'scelta non eseguita';
