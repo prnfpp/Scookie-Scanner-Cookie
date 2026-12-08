@@ -63,7 +63,7 @@ test('fix 1: senza banner nessun rilievo parla di "scelta sul banner"; titolo di
   // gli scenari con scelta non sono "eseguiti": o non compaiono o sono dichiarati non eseguiti
   assert.doesNotMatch(sc.split(';')[0], /rifiuta|accetta/);
   const html = readFileSync(join(result.runDir, 'report.html'), 'utf8');
-  assert.doesNotMatch(html.slice(html.indexOf('<h2>1. Sintesi'), html.indexOf('<h2>2. Perimetro')), /scelta sul banner/);
+  assert.doesNotMatch(html.slice(html.indexOf('<h2>Parte A'), html.indexOf('<h2>Parte B')), /scelta sul banner/);
   assert.match(html, /Richieste di tracciamento di prima parte in assenza di banner/);
 });
 
@@ -162,7 +162,7 @@ test('fix 4: senza banner gli scenari con scelta non si eseguono e i Limiti lo d
   const sp = result.sessions.filter((s) => s.site.includes(SPOTIFY));
   assert.ok(sp.some((s) => s.id.endsWith('_conferma')), sp.map((s) => s.id).join(', '));
   const html = readFileSync(join(result.runDir, 'report.html'), 'utf8');
-  const lim = html.slice(html.indexOf('<h2>5. Limiti'), html.indexOf('<h2>6. Allegati'));
+  const lim = html.slice(html.indexOf('<h2>Appendice 3'), html.indexOf('<h2>Appendice 4'));
   for (const host of [MATOMO, SPOTIFY]) {
     const lines = lim.match(new RegExp(`${host}: scenari con scelta non eseguiti: nessun banner rilevato in \\d+ sessioni`, 'g')) ?? [];
     assert.equal(lines.length, 1, `${host}: ${lim}`);
@@ -265,7 +265,7 @@ test('fix 6: Matomo di prima parte senza cookie (con disableCookies): titolo, te
   const own = section(html, new RegExp(`${MATOMO}:\\d+ — strumenti di tracciamento sul dominio del sito`));
   assert.match(own, /<th>Cookie<\/th>/);
   assert.match(own, /<td>senza cookie<\/td>/);
-  const sint = html.slice(html.indexOf('<h2>1. Sintesi'), html.indexOf('<h2>2. Perimetro'));
+  const sint = html.slice(html.indexOf('<h2>Parte A'), html.indexOf('<h2>Parte B'));
   // priorità bassa: resta un rilievo ma non è tra i fatti principali della sintesi (solo alta e media)
   assert.doesNotMatch(sint, /Matomo di prima parte, senza cookie/);
 });
@@ -363,7 +363,7 @@ test('0.1.3: nessun banner accorpato in sintesi al punto sui tracciamenti dello 
   const ba = of(SPOTIFY).find((f) => f.ruleId === 'banner-assente')!;
   assert.ok(ba);
   const html = readFileSync(join(result.runDir, 'report.html'), 'utf8');
-  const sint = html.slice(html.indexOf('<h2>1. Sintesi'), html.indexOf('<h2>2. Perimetro'));
+  const sint = html.slice(html.indexOf('<h2>Parte A'), html.indexOf('<h2>Parte B'));
   assert.doesNotMatch(sint, /Nessun banner di consenso, pur in presenza di tracciamenti/);
   assert.ok(sint.split('<li>').some((li) => /senza alcun meccanismo di consenso/.test(li) && li.includes(`#${ba.id}"`)), sint);
 });

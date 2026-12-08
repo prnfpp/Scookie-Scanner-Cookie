@@ -69,6 +69,8 @@ export interface CookieRecord {
   firstSeenAt: string;
   valuePreview: string;
   classification: Classification;
+  /** Tipi di dato personale riconosciuti nel valore (es. "email", "targa"); il valore resta sempre mascherato. Assente nelle rilevazioni precedenti. */
+  piiKinds?: string[];
   /**
    * Cookie già presente prima della scelta e ancora presente in una fotografia successiva alla scelta. Assente nelle
    * rilevazioni fatte con versioni precedenti alla 0.1.1 (dato non raccolto).
@@ -89,6 +91,8 @@ export interface StorageRecord {
   firstSeenUrl: string;
   firstSeenAt: string;
   classification: Classification;
+  /** Tipi di dato personale riconosciuti nel valore; il valore resta sempre mascherato. */
+  piiKinds?: string[];
 }
 
 export interface RequestRecord {
@@ -230,6 +234,18 @@ export interface Evidence {
   file: string; // percorso relativo alla cartella dell'esecuzione
 }
 
+/** Esito della sonda sul comando di revoca (vedi `SessionResult.revocation.probe`). */
+export interface RevocationProbe {
+  /** Testo del comando cliccato. */
+  command: string;
+  urlBefore: string;
+  urlAfter: string;
+  /** Elementi dell'interfaccia del consenso visibili dopo il clic e non prima (identificativi o classi). */
+  uiOpened: string[];
+  /** Il gestore del consenso dichiara visibile un banner/pannello dopo il clic. */
+  cmpVisible: boolean;
+}
+
 export interface SessionResult {
   id: string;
   site: string; // origine, es. https://www.esempio.it
@@ -261,7 +277,18 @@ export interface SessionResult {
    */
   statsProbe?: StatsProbe[];
   /** Scenario "revoca": come è stato revocato il consenso e quali cookie non tecnici restavano nel browser. */
-  revocation?: { outcome: 'eseguita' | 'non-trovata'; how: string; via: 'link' | 'pagina' | 'api' | null; remaining: string[] };
+  revocation?: {
+    outcome: 'eseguita' | 'non-trovata';
+    how: string;
+    via: 'link' | 'pagina' | 'api' | null;
+    remaining: string[];
+    /**
+     * Sonda dopo il clic sul comando di revoca trovato nella pagina: cosa si è aperto davvero. Assente nelle rilevazioni
+     * precedenti e quando nella pagina non c'era alcun comando. Serve a distinguere "il comando non ha aperto nulla" da
+     * "ha aperto un'interfaccia che lo strumento non è riuscito a usare" (limite dello strumento, non del sito).
+     */
+    probe?: RevocationProbe;
+  };
   /** Numero della ripetizione dello scenario (con scenari.ripetizioni > 1). */
   repeat?: number;
   /** Prima pagina non raggiungibile (es. connessione assente, computer in stop): la sessione non descrive il sito. */
@@ -381,6 +408,8 @@ export interface Finding {
   evidenceLevel?: 'risorsa' | 'raccolta' | 'identificativo';
   /** Altra prova osservata insieme a quella principale (es. identificativo memorizzato e anche dati inviati). */
   evidenceExtra?: string;
+  /** Condizione che indebolisce la prova (es. fatto osservato dopo una revoca simulata via API e non eseguita da interfaccia). */
+  evidenceCaveat?: string;
   /** Frase breve e in linguaggio semplice per la sintesi iniziale. */
   headline?: string;
   /** Fornitori o piattaforme di cui parla la scheda. */

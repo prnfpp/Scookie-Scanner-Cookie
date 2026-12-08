@@ -1,0 +1,265 @@
+import { executedScenario } from '../rules/helpers.js';
+import type { Finding, SessionResult } from '../types.js';
+import { firstLayerOf } from './banner-layer.js';
+import type { Quadro } from './quadro.js';
+
+/**
+ * Controlli di coerenza del rapporto, eseguiti a ogni generazione (run, rigenera, revisione).
+ * - errore: il rapporto dice cose che si contraddicono o rimanda a ciò che non c'è (numero che non torna con l'elenco,
+ *   rimando a una scheda inesistente, prova citata ma non tra i file con impronta, banner contro scenari). Compare in
+ *   cima al rapporto, nel log e in manifest.json.
+ * - avviso: parole di giudizio o di consiglio nei testi generati. Compare nell'appendice 3.
+ * Non cambiano il contenuto del rapporto e non fermano la generazione: la rilevazione è già fatta e le prove sono raccolte.
+ */
+export interface Check {
+  id: string;
+  livello: 'errore' | 'avviso';
+  messaggio: string;
+}
+export interface ControlliResult {
+  /** Verifiche singole eseguite (un numero, un rimando, un file…). */
+  eseguiti: number;
+  errori: Check[];
+  avvisi: Check[];
+}
+
+export interface ControlliInput {
+  findings: Finding[];
+  /** Rilievi usciti dal corpo del rapporto dopo la revisione (restano nell'elenco dei rilievi esclusi). */
+  excluded?: Finding[];
+  quadro: Quadro;
+  sessions: SessionResult[];
+  /** File con impronta (evidenze) tra cui devono stare tutte le prove citate. */
+  files: { path: string }[];
+  /** HTML del rapporto (report.html o report-rivisto.html). */
+  html: string;
+}
+
+const host = (s: string) => {
+  try {
+    return new URL(s).hostname;
+  } catch {
+    return s;
+  }
+};
+
+export function visibleText(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&(?:#39|apos);/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ');
+}
+
+const flat = (fs: Finding[]) => fs.flatMap((f) => [f, ...(f.parts ?? [])]);
+
+// --- tono ---------------------------------------------------------------------------------------------------------
+
+/** Parole di giudizio (conformità, illiceità, gravità) e di consiglio (cosa fare) che il rapporto non deve usare. */
+const TONE: [RegExp, string][] = [
+  [/\bnon\s+conform\w*/i, 'giudizio di conformità'],
+  [/\b(?:violazion\w*|violan\w*|violat\w*|illecit\w*|illegittim\w*|inadempien\w*|sanzion\w*|colpa\w*|negligen\w*|scorrett\w*|irregolar\w*|inaccettabil\w*)\b/i, 'giudizio'],
+  [/\b(?:grave|gravi|gravissim\w*|rischios\w*)\b/i, 'giudizio di gravità'],
+  [/\b(?:si\s+raccomanda|raccomandiamo|si\s+consiglia|consigliamo|suggeriamo|si\s+suggerisce|è\s+necessario|è\s+opportuno|sarebbe\s+opportuno|occorre|bisogna|si\s+deve|si\s+dovrebbe|andrebbe|dovrebbe\w*|deve\s+potersi|devono)\b/i, 'consiglio o prescrizione'],
+  // "conformità" ammessa solo nelle negazioni dichiarative ("non una valutazione di conformità", "né valutazioni di conformità")
+  [/(?<!(?:non|né)\s(?:\w+\s){0,4})\b(?:conforme|conformità)\b/i, 'giudizio di conformità'],
+];
+
+/** Frasi di tono che spiegano la natura del documento (negano il giudizio): non sono giudizi. */
+const DISCLAIMER = /(?:non\s+(?:contiene|è|valuta|indica|esprime)[^.]*?(?:conformità|correttiv\w+|correzion\w+|giudizi\w*))|(?:né\s+indicazioni\s+correttive)/gi;
+
+export function lintTone(text: string): { frase: string; motivo: string }[] {
+  const clean = text.replace(DISCLAIMER, ' ');
+  const out: { frase: string; motivo: string }[] = [];
+  for (const [re, motivo] of TONE) {
+    const m = re.exec(clean);
+    if (m) out.push({ frase: clean.slice(Math.max(0, m.index - 60), m.index + m[0].length + 60).trim(), motivo });
+  }
+  return out;
+}
+
+// --- conteggi nel testo -------------------------------------------------------------------------------------------
+
+/** Regole il cui testo riporta un numero di elementi e, accanto, l'elenco degli elementi: i due devono coincidere. */
+const COUNT_RULES = new Set(['elementi-non-dichiarati', 'elementi-non-classificati']);
+
+interface Segment {
+  site: string | null;
+  n: number;
+  breakdown: number[] | null;
+}
+
+/** Un segmento per sito nel testo: "www.x.it: 5 elementi … (1 cookie, 3 chiavi, …)" / "… : 3 tecnici, 1 non classificato". */
+function segmentsOf(description: string): Segment[] {
+  const parts = description.split(/(?<=\.)\s+(?=[a-z0-9][a-z0-9.-]*\.[a-z]{2,}: )/);
+  const out: Segment[] = [];
+  for (const p of parts) {
+    const site = /^([a-z0-9][a-z0-9.-]*\.[a-z]{2,}): /.exec(p)?.[1] ?? null;
+    const n = /(\d+)\s+element[oi]/.exec(p);
+    if (!n) continue;
+    let breakdown: number[] | null = null;
+    const paren = /\(([^)]*\d[^)]*)\)/.exec(p.slice(n.index));
+    const tail = /\):\s*([^.]*)\./.exec(p)?.[1];
+    const src = tail && /\d/.test(tail) ? tail : paren?.[1];
+    if (src) {
+      const nums = src
+        .split(/,\s*/)
+        .filter((x) => !/^di cui/i.test(x.trim()))
+        .map((x) => /^\s*(\d+)\s/.exec(x)?.[1])
+        .filter((x): x is string => !!x)
+        .map(Number);
+      if (nums.length) breakdown = nums;
+    }
+    out.push({ site, n: Number(n[1]), breakdown });
+  }
+  return out;
+}
+
+/** Elementi elencati nei dettagli, per sito: le righe rientrate sotto "— sito:". */
+function listedBySite(details: string[]): Map<string | null, number> {
+  const m = new Map<string | null, number>();
+  let cur: string | null = null;
+  for (const d of details) {
+    const head = /^— (.+):$/.exec(d);
+    if (head) {
+      cur = head[1];
+      m.set(cur, m.get(cur) ?? 0);
+    } else if (/^\s+\S/.test(d) || cur === null) m.set(cur, (m.get(cur) ?? 0) + 1);
+  }
+  return m;
+}
+
+// --- controlli ----------------------------------------------------------------------------------------------------
+
+export function runChecks(i: ControlliInput): ControlliResult {
+  const errori: Check[] = [];
+  const avvisi: Check[] = [];
+  let eseguiti = 0;
+  const err = (id: string, messaggio: string) => errori.push({ id, livello: 'errore', messaggio });
+  const text = visibleText(i.html);
+  const all = flat(i.findings);
+
+  // 1. I numeri nel testo coincidono con gli elenchi
+  for (const f of all.filter((x) => COUNT_RULES.has(x.ruleId))) {
+    const segs = segmentsOf(f.description);
+    const listed = listedBySite(f.details);
+    for (const s of segs) {
+      eseguiti++;
+      const key = s.site ?? (segs.length === 1 && listed.size === 1 ? [...listed.keys()][0] : s.site);
+      const l = listed.get(key);
+      if (l !== undefined && l !== s.n) err('conteggi', `${f.id}${s.site ? ` (${s.site})` : ''}: il testo dice ${s.n} elementi, l'elenco ne riporta ${l}.`);
+      if (s.breakdown) {
+        eseguiti++;
+        const sum = s.breakdown.reduce((a, b) => a + b, 0);
+        if (sum !== s.n) err('conteggi', `${f.id}${s.site ? ` (${s.site})` : ''}: il testo dice ${s.n} elementi ma la ripartizione ne somma ${sum}.`);
+      }
+    }
+  }
+  const validCount = i.sessions.filter((s) => !s.blocked && !s.unreachable).length;
+  const sv = /Sessioni valide: (\d+)/.exec(text);
+  if (sv) {
+    eseguiti++;
+    if (Number(sv[1]) !== validCount) err('conteggi', `La Parte A dice ${sv[1]} sessioni valide, i dati ne hanno ${validCount}.`);
+  }
+  const alt = /Altri (\d+) elementi con discrepanza/.exec(text);
+  eseguiti++;
+  if ((alt ? Number(alt[1]) : 0) !== i.quadro.discrepanzeAltre) err('conteggi', `Parte A: "altri ${alt?.[1] ?? 0} elementi con discrepanza" contro ${i.quadro.discrepanzeAltre} nei dati.`);
+  const om = /Altre (\d+) aziende/.exec(text);
+  eseguiti++;
+  if ((om ? Number(om[1]) : 0) !== i.quadro.matrice.omitted) err('conteggi', `Parte A: "altre ${om?.[1] ?? 0} aziende" contro ${i.quadro.matrice.omitted} nei dati.`);
+  // schede nel corpo del rapporto = rilievi (meno gli esclusi dalla revisione)
+  eseguiti++;
+  const cards = (i.html.match(/<div class="card /g) ?? []).length;
+  if (cards !== i.findings.length) err('conteggi', `Il rapporto ha ${cards} schede, i rilievi sono ${i.findings.length}.`);
+  const kpi = /<div class="kpi"><b>(\d+)<\/b><span>rilievi<\/span>/.exec(i.html);
+  if (kpi) {
+    eseguiti++;
+    if (Number(kpi[1]) !== i.findings.length) err('conteggi', `"In breve" dice ${kpi[1]} rilievi, le schede sono ${i.findings.length}.`);
+  }
+
+  // 2. Banner e scenari: nessuna contraddizione
+  const valid = i.sessions.filter((s) => !s.blocked && !s.unreachable);
+  for (const row of i.quadro.scenari) {
+    for (const c of row.sites) {
+      eseguiti++;
+      const done = valid.filter((s) => host(s.site) === c.site && s.scenario === row.scenario && executedScenario(s) && (row.scenario !== 'revoca' || s.revocation?.outcome === 'eseguita')).length;
+      if (c.state === 'eseguito' && !done) err('scenari', `Scenario "${row.label}" su ${c.site} dichiarato eseguito ma nessuna sessione lo ha eseguito.`);
+      if (c.state !== 'eseguito' && done) err('scenari', `Scenario "${row.label}" su ${c.site} dichiarato "${c.state}" ma ${done} sessioni lo hanno eseguito.`);
+      if (c.state === 'eseguito' && c.sessions !== done) err('scenari', `Scenario "${row.label}" su ${c.site}: la tabella dice ${c.sessions} sessioni, i dati ${done}.`);
+    }
+  }
+  const structure = all.filter((f) => f.ruleId === 'struttura-banner');
+  for (const site of [...new Set(valid.map((s) => s.site))]) {
+    const ba = valid.find((s) => s.site === site && s.bannerAnalysis)?.bannerAnalysis;
+    if (!ba) continue;
+    const fl = firstLayerOf(ba, valid, site);
+    const texts = structure.filter((f) => (f.sites?.length ? f.sites : [f.site]).includes(site)).map((f) => f.description);
+    const did = (sc: string, layer?: string) => valid.some((s) => s.site === site && s.scenario === sc && s.interaction.outcome === 'eseguito' && (!layer || s.interaction.layer === layer));
+    const claims: [string, boolean, RegExp, string][] = [
+      ['rifiuto', did('rifiuta', 'primo-livello'), /rifiuto nessuno/, 'rifiuto'],
+      ['accettazione', did('accetta', 'primo-livello'), /accettazione nessuno/, 'accettazione'],
+      ['chiusura', did('chiudi', 'chiusura-x'), /chiusura \(X\) assente/, 'chiusura (X)'],
+    ];
+    for (const [, executed, absent, label] of claims) {
+      eseguiti++;
+      // il comando è stato usato al primo livello da uno scenario ma la scheda lo scrive assente (un rifiuto eseguito solo
+      // nelle preferenze non contraddice "rifiuto nessuno" al primo livello)
+      if (executed && texts.some((t) => absent.test(t))) err('banner', `${site}: la scheda "Struttura del banner" dà ${label} per assente al primo livello, ma uno scenario lo ha eseguito.`);
+    }
+  }
+
+  // 3. Ogni riga della sintesi ha scenario e ripetibilità
+  for (const f of i.quadro.fatti) {
+    eseguiti++;
+    if (!/(prima|dopo|all'arrivo|assenza di banner|con il consenso)/i.test(f.what)) err('sintesi', `Fatto ${f.n} ("${f.title}"): il testo non dice in quale momento avviene.`);
+    if (!/(osservato in|sessione manuale|ripetizion|una sola sessione|sessione automatica|non determinata)/i.test(f.solidity)) err('sintesi', `Fatto ${f.n} ("${f.title}"): la solidità non dice la ripetibilità.`);
+    if (!f.findings.length) err('sintesi', `Fatto ${f.n}: nessuna scheda collegata.`);
+    // il momento nominato nel titolo deve essere anche in "Cosa succede": titolo e testo non possono dire momenti diversi
+    for (const m of f.title.toLowerCase().match(/prima della scelta|dopo il rifiuto|dopo la revoca|dopo la chiusura/g) ?? []) {
+      eseguiti++;
+      if (!f.what.toLowerCase().includes(m) && !(m === 'prima della scelta' && /all'arrivo/i.test(f.what))) err('sintesi', `Fatto ${f.n} ("${f.title}"): il titolo dice "${m}" ma il testo dice "${f.what}".`);
+    }
+  }
+
+  // 4. Ogni rilievo citato esiste (nei collegamenti e nel testo)
+  const ids = new Set(i.findings.map((f) => f.id));
+  const excluded = new Set((i.excluded ?? []).map((f) => f.id));
+  const elementIds = new Set([...i.html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+  for (const m of new Set([...i.html.matchAll(/href="#([^"]+)"/g)].map((x) => x[1]))) {
+    eseguiti++;
+    if (!elementIds.has(m)) err('rimandi', `Collegamento a #${m}, che nel rapporto non esiste.`);
+  }
+  for (const id of new Set(text.match(/\bR-\d{3}\b/g) ?? [])) {
+    eseguiti++;
+    if (!ids.has(id) && !excluded.has(id)) err('rimandi', `Il testo cita ${id}, che non è una scheda del rapporto.`);
+    else if (!ids.has(id)) err('rimandi', `Il testo cita ${id}, escluso dopo la revisione manuale: il rimando non porta a una scheda.`);
+  }
+
+  // 5. Ogni prova citata esiste ed è tra i file con impronta
+  const have = new Set(i.files.map((f) => f.path));
+  const known = (p: string) => have.has(p) || have.has(`${p}.gz`);
+  const cited = new Set<string>(all.flatMap((f) => f.evidence.map((e) => e.file)));
+  for (const m of i.html.matchAll(/evidenze\/[^\s"'<>()&]*\.[a-z0-9]{2,4}/g)) cited.add(m[0].replace(/[.,;:]+$/, '').replace(/&amp;/g, '&').replace(/&#39;/g, "'"));
+  for (const p of cited) {
+    eseguiti++;
+    if (!known(p)) err('prove', `Prova citata ma non tra i file con impronta: ${p}`);
+  }
+
+  // 6. Tono: nessun giudizio e nessun consiglio nei testi generati (Parte A, metodo, testi delle regole)
+  const a = text.indexOf('Parte A — Il quadro', text.indexOf('Parte A — Il quadro') + 1);
+  const b = text.indexOf('Parte B — Schede tecniche', a);
+  const sections: [string, string][] = [
+    ['Parte A', a >= 0 ? text.slice(a, b > a ? b : undefined) : ''],
+    ...all.flatMap((f): [string, string][] => [[f.id, `${f.headline ?? ''}. ${f.description}`]]),
+  ];
+  for (const [where, t] of sections) {
+    eseguiti++;
+    for (const h of lintTone(t)) avvisi.push({ id: 'tono', livello: 'avviso', messaggio: `${where}: ${h.motivo} — «${h.frase}»` });
+  }
+
+  return { eseguiti, errori, avvisi };
+}

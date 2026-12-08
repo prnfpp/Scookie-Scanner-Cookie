@@ -255,6 +255,19 @@ export function googleConsentShort(params: Record<string, string> | undefined): 
   return null;
 }
 
+/**
+ * Le quattro lettere di gcd (ad_storage, analytics_storage, ad_user_data, ad_personalization). Dopo ogni lettera c'è un
+ * codice di una cifra o di una lettera maiuscola (es. 13q3vPq2q5l1: la P segue la lettera di analytics_storage); le
+ * lettere dei segnali sono sempre minuscole. `upperCode`: la forma con il codice maiuscolo, per posizione (le prime due
+ * lettere coincidono con gcs nei dati raccolti, le altre due non hanno un riscontro indipendente).
+ */
+export function parseGcd(gcd: string | undefined): { letters: string[]; upperCode: boolean } | null {
+  const g = gcd ?? '';
+  const m = /^1\d?([a-z])[0-9A-Z]([a-z])[0-9A-Z]([a-z])[0-9A-Z]([a-z])/.exec(g) ?? /^1\d?([a-z])\d([a-z])\d([a-z])\d([a-z])/i.exec(g);
+  if (!m) return null;
+  return { letters: [m[1], m[2], m[3], m[4]].map((l) => l.toLowerCase()), upperCode: /^1\d?[a-z][0-9A-Z][a-z][0-9A-Z]/.test(g) && /[A-Z]/.test(g.slice(2)) };
+}
+
 const GCS: Record<string, string> = { '1': 'concesso', '0': 'negato', '-': 'non impostato' };
 const GCD: Record<string, string> = {
   l: 'non impostato',
@@ -268,6 +281,51 @@ const GCD: Record<string, string> = {
   v: 'concesso (predefinito e dopo l\'aggiornamento)',
 };
 
+export type ConsentState = 'concesso' | 'negato' | 'non impostato';
+const GCD_STATE: Record<string, ConsentState> = { l: 'non impostato', p: 'negato', q: 'negato', m: 'negato', u: 'negato', t: 'concesso', r: 'concesso', n: 'concesso', v: 'concesso' };
+const SIGNALS = ['ad_storage', 'analytics_storage', 'ad_user_data', 'ad_personalization'] as const;
+
+/**
+ * Stato dei quattro segnali di Consent Mode al momento della richiesta, letto da gcd (tutti e quattro) o da gcs
+ * (solo ad_storage e analytics_storage). Il valore è lo stato in vigore nella richiesta, non solo il predefinito.
+ */
+export function googleConsentStates(params: Record<string, string> | undefined): Partial<Record<(typeof SIGNALS)[number], ConsentState>> {
+  const out: Partial<Record<(typeof SIGNALS)[number], ConsentState>> = {};
+  if (!params) return out;
+  const gcs = /^G1([01-])([01-])$/.exec(params.gcs ?? '');
+  if (gcs) {
+    out.ad_storage = GCS_STATE[gcs[1]];
+    out.analytics_storage = GCS_STATE[gcs[2]];
+  }
+  const gcd = parseGcd(params.gcd);
+  if (gcd) SIGNALS.forEach((n, i) => {
+    const st = GCD_STATE[gcd.letters[i]];
+    if (st) out[n] = st;
+  });
+  return out;
+}
+/**
+ * Segnali di Consent Mode dichiarati "concessi" in una richiesta, distinguendo come: `predefinito` (lettere t, u, v di
+ * gcd: concesso già nell'impostazione predefinita), `aggiornamento` (r, n: concesso da un comando di aggiornamento, con
+ * predefinito negato o assente) e `non distinguibile` (solo gcs, che dà lo stato corrente e non la sua origine).
+ */
+type Grant = { signal: (typeof SIGNALS)[number]; how: 'predefinito' | 'aggiornamento' | 'non distinguibile' };
+export function consentGrants(params: Record<string, string> | undefined): Grant[] {
+  if (!params) return [];
+  const gcd = parseGcd(params.gcd);
+  if (gcd) {
+    return SIGNALS.flatMap((signal, i): Grant[] => {
+      const l = gcd.letters[i];
+      return 'tuv'.includes(l) ? [{ signal, how: 'predefinito' }] : 'rn'.includes(l) ? [{ signal, how: 'aggiornamento' }] : [];
+    });
+  }
+  return Object.entries(googleConsentStates(params))
+    .filter(([, v]) => v === 'concesso')
+    .map(([signal]): Grant => ({ signal: signal as (typeof SIGNALS)[number], how: 'non distinguibile' }));
+}
+
+const GCS_STATE: Record<string, ConsentState> = { '1': 'concesso', '0': 'negato', '-': 'non impostato' };
+
 /**
  * Traduce i parametri di Google Consent Mode in linguaggio leggibile.
  * gcs = G1<ad_storage><analytics_storage>; gcd codifica ad_storage, analytics_storage, ad_user_data, ad_personalization.
@@ -278,10 +336,10 @@ export function describeGoogleConsent(params: Record<string, string> | undefined
   const gcs = /^G1([01-])([01-])$/.exec(params.gcs ?? '');
   if (gcs) parts.push(`gcs=${params.gcs}: ad_storage ${GCS[gcs[1]]}, analytics_storage ${GCS[gcs[2]]}`);
   // le lettere possono arrivare in maiuscolo (es. 13v3vPv2v5l1): il significato si legge sulla minuscola
-  const gcd = /^1\d?([a-z])\d([a-z])\d([a-z])\d([a-z])/i.exec(params.gcd ?? '');
+  const gcd = parseGcd(params.gcd);
   if (gcd) {
     const names = ['ad_storage', 'analytics_storage', 'ad_user_data', 'ad_personalization'];
-    parts.push(`gcd=${params.gcd}: ${names.map((n, i) => `${n} ${GCD[gcd[i + 1].toLowerCase()] ?? `codice "${gcd[i + 1]}"`}`).join(', ')}`);
+    parts.push(`gcd=${params.gcd}: ${names.map((n, i) => `${n} ${GCD[gcd.letters[i]] ?? `codice "${gcd.letters[i]}"`}`).join(', ')}${gcd.upperCode ? ' (codice con lettera maiuscola: lettura per posizione, da riscontrare nel file HAR)' : ''}`);
   } else if (params.gcd) parts.push(`gcd=${params.gcd}: codice in un formato non documentato, da leggere nel file HAR`);
   if (params.npa === '1') parts.push('npa=1: annunci non personalizzati richiesti');
   return parts.length ? parts.join('; ') : null;
@@ -364,6 +422,39 @@ export function embedLine(rs: Req[]): string | null {
   if (!docs.length) return null;
   const all = rs.every((r) => r.frameUrl);
   return `Inviate ${all ? 'da' : 'in parte da'} contenuti incorporati nella pagina (iframe): ${docs.slice(0, 3).join(', ')}${docs.length > 3 ? ` e altri ${docs.length - 3}` : ''}`;
+}
+
+const CONTAINER_IDS: [RegExp, string][] = [
+  [/\bGTM-[A-Z0-9]{4,}\b/g, 'contenitore Google Tag Manager'],
+  [/\bG-[A-Z0-9]{6,}\b/g, 'misurazione Google Analytics 4'],
+  [/\bGT-[A-Z0-9]{4,}\b/g, 'tag Google'],
+  [/\bAW-\d{6,}\b/g, 'conversioni Google Ads'],
+  [/\bUA-\d{4,}-\d+\b/g, 'proprietà Universal Analytics'],
+];
+
+/**
+ * Riga dei dettagli: identificativi di contenitore o di misurazione che compaiono nell'indirizzo delle richieste
+ * (es. il contenitore GTM che carica lo strumento). È ciò che si legge nell'indirizzo, non l'elenco dei tag del contenitore.
+ */
+export function containerLine(rs: Req[]): string | null {
+  const found = new Map<string, string>();
+  for (const r of rs) {
+    let url = r.url;
+    try {
+      url = decodeURIComponent(r.url);
+    } catch {
+      /* indirizzo non decodificabile: si legge com'è */
+    }
+    for (const [re, what] of CONTAINER_IDS) for (const m of url.matchAll(re)) found.set(m[0], what);
+  }
+  if (!found.size) return null;
+  const list = [...found].slice(0, 6).map(([id, what]) => `${id} (${what})`);
+  return `Identificativi nell'indirizzo delle richieste: ${list.join(', ')}${found.size > 6 ? ` e altri ${found.size - 6}` : ''}`;
+}
+
+/** Righe dei dettagli sull'origine delle richieste: contenuto incorporato (iframe) e identificativi di contenitore. */
+export function originLines(rs: Req[]): string[] {
+  return [embedLine(rs), containerLine(rs)].filter((x): x is string => !!x);
 }
 
 /**

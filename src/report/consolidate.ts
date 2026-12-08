@@ -1,6 +1,6 @@
 import type { Finding, NormRef, Severity } from '../types.js';
 import { registrableDomain } from '../util/domains.js';
-import { findingScore, vendorKey } from './summary.js';
+import { companyKey, findingScore } from './summary.js';
 
 /** Regole che descrivono lo stesso fornitore in momenti diversi rispetto alla scelta sul banner. */
 const MOMENTS: [string, string][] = [
@@ -33,6 +33,7 @@ const hostOf = (s: string) => {
     return s;
   }
 };
+const nTools = (n: number) => `${n} strumenti`;
 const listIt = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} e ${xs[xs.length - 1]}`);
 
 /**
@@ -50,7 +51,7 @@ export function consolidateByVendor(findings: Finding[]): Finding[] {
       out.push(f);
       continue;
     }
-    const k = `${vendorKey(vendor)}|${registrableDomain(hostOf(f.sites[0] ?? f.site))}`;
+    const k = `${companyKey(vendor)}|${registrableDomain(hostOf(f.sites[0] ?? f.site))}`;
     groups.set(k, [...(groups.get(k) ?? []), f]);
   }
   for (const [k, list] of groups) {
@@ -59,8 +60,11 @@ export function consolidateByVendor(findings: Finding[]): Finding[] {
       continue;
     }
     const [vendor, domain] = k.split('|');
+    // più strumenti della stessa azienda: una sottosezione per strumento (prima quello che porta il nome dell'azienda), poi i momenti
+    const toolOf = (f: Finding) => f.subjects?.[0] ?? '';
+    const toolRank = (f: Finding) => (toolOf(f) === vendor ? '' : toolOf(f));
     const parts = [...list].sort(
-      (a, b) => ORDER.indexOf(a.ruleId) - ORDER.indexOf(b.ruleId) || SEV.indexOf(a.severity) - SEV.indexOf(b.severity) || findingScore(b) - findingScore(a),
+      (a, b) => toolRank(a).localeCompare(toolRank(b)) || ORDER.indexOf(a.ruleId) - ORDER.indexOf(b.ruleId) || SEV.indexOf(a.severity) - SEV.indexOf(b.severity) || findingScore(b) - findingScore(a),
     );
     const best = [...parts].sort((a, b) => SEV.indexOf(a.severity) - SEV.indexOf(b.severity) || findingScore(b) - findingScore(a))[0];
     const sites = [...new Set(parts.flatMap((p) => p.sites))];
@@ -69,6 +73,7 @@ export function consolidateByVendor(findings: Finding[]): Finding[] {
     const norms = [...new Map(parts.flatMap((p) => p.norms).map((n): [string, NormRef] => [n.key, n])).values()];
     const evidence = [...new Map(parts.flatMap((p) => p.evidence).map((e) => [e.file, e])).values()];
     const strongest = parts.map((p) => p.evidenceLevel).sort((a, b) => STRENGTH.indexOf(b ?? '') - STRENGTH.indexOf(a ?? ''))[0];
+    const tools = [...new Set(parts.map((p) => p.subjects?.[0]).filter((x): x is string => !!x))];
     const momentsText = moments.map((m) => m.charAt(0).toLowerCase() + m.slice(1));
     out.push({
       id: best.id,
@@ -79,15 +84,16 @@ export function consolidateByVendor(findings: Finding[]): Finding[] {
       sites,
       scenario: null,
       pageUrl: best.pageUrl,
-      headline: `${vendor} attivo ${listIt(momentsText)}`,
+      headline: `${vendor}${tools.length > 1 ? ` (${listIt(tools)})` : ''} attivo ${listIt(momentsText)}`,
       description:
-        `${vendor} è osservato in ${moments.length === 1 ? '1 momento' : `${moments.length} momenti`}: ${listIt(momentsText)}. ` +
-        'Ogni momento è descritto qui sotto con le sue prove e la sua priorità; la priorità della scheda è la più alta.',
+        `${vendor}${tools.length > 1 ? ` (${nTools(tools.length)}: ${listIt(tools)})` : ''} è osservato in ${moments.length === 1 ? '1 momento' : `${moments.length} momenti`}: ${listIt(momentsText)}. ` +
+        `Ogni momento${tools.length > 1 ? ' e ogni strumento' : ''} è descritto qui sotto con le sue prove e la sua priorità; la priorità della scheda è la più alta.`,
       // per i CSV e la revisione: una riga per momento
       details: parts.map((p) => `${momentLabel(p)} — priorità ${p.severity}: ${p.headline ?? p.description.slice(0, 200)}`),
       evidence,
       evidenceLevel: strongest,
-      subjects: [...new Set(parts.flatMap((p) => p.subjects ?? []))],
+      // prima l'azienda (titolo della scheda), poi i singoli strumenti
+      subjects: [vendor, ...new Set(parts.flatMap((p) => p.subjects ?? []))],
       key: `${VENDOR_RULE}|${vendor}|${domain}`,
       ...(best.repeats ? { repeats: best.repeats } : {}),
       norms,

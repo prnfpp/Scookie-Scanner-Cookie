@@ -7,7 +7,7 @@ import { preview, withTimeout } from '../util/misc.js';
 
 /** Attesa massima per leggere lo storage di un frame. */
 const FRAME_TIMEOUT_MS = 5000;
-import { detectPii, maskPii } from '../util/pii.js';
+import { detectPii, maskPii, maskValue, personalNameTerm } from '../util/pii.js';
 import { SENTRY_INGEST } from '../classify/enrich.js';
 
 /** Parametri di consenso nelle richieste Google e IAB, utili come evidenza. */
@@ -27,6 +27,12 @@ const SERVER_SIDE_PATHS: { re: RegExp; label: string }[] = [
  * Raccoglie richieste, cookie e storage di un contesto browser, marcando ogni elemento
  * con la fase (prima/dopo la scelta sul banner) e la pagina su cui è comparso.
  */
+/** Tipi di dato personale riconosciuti in un valore (per forma o per nome); i dati di prova sono segnati come tali. */
+function piiKindsOf(name: string, value: string): { piiKinds?: string[] } {
+  const kinds = [...new Set(detectPii(`${name}=${value}`).map((h) => (h.test ? `${h.kind} (dato di prova)` : h.kind)))];
+  return kinds.length ? { piiKinds: kinds } : {};
+}
+
 export class Collector {
   phase: Phase = 'prima';
   stage: Stage = 'caricamento';
@@ -333,8 +339,9 @@ export class Collector {
         stage: written?.stage ?? this.stage,
         firstSeenUrl: maskPii(written?.url ?? this.currentUrl),
         firstSeenAt: written ? new Date(written.epoch).toISOString() : now,
-        valuePreview: preview(maskPii(c.value)),
+        valuePreview: preview(personalNameTerm(c.name) ? maskValue(c.value) : maskPii(c.value)),
         classification: this.classifier.classifyName(c.name, c.domain),
+        ...piiKindsOf(c.name, c.value),
       });
     }
     for (const f of page.frames()) {
@@ -369,13 +376,14 @@ export class Collector {
             origin: data.origin,
             kind,
             key: k,
-            valuePreview: preview(maskPii(v)),
+            valuePreview: preview(personalNameTerm(k) ? maskValue(v) : maskPii(v)),
             party: this.party.party(host),
             phase: this.phase,
             stage: this.stage,
             firstSeenUrl: maskPii(this.currentUrl),
             firstSeenAt: now,
             classification: this.classifier.classifyName(k, host),
+            ...piiKindsOf(k, v),
           });
         }
       }

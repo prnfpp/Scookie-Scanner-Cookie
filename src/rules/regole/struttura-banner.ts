@@ -1,4 +1,5 @@
 import type { BannerAnalysis, CommandLook, SessionResult } from '../../types.js';
+import { firstLayerOf } from '../../report/banner-layer.js';
 import { sessionEvidence } from '../helpers.js';
 import type { RawFinding, Rule } from '../types.js';
 import { nWords, plural } from '../../util/text.js';
@@ -103,7 +104,7 @@ export const strutturaBanner: Rule = {
   defaultNorms: ['garante2021'],
   evaluate({ sessions }) {
     return analyses(sessions).map(({ s, a }): RawFinding => {
-      const f = a.firstLayer;
+      const f = firstLayerOf(a, sessions, s.site);
       const prom = prominenceText(a.prominence);
       // Scelta per categoria impossibile per come è configurato il gestore: è un fatto della struttura, non un limite
       // Coerenza con lo scenario "chiudi": se lì la X è stata trovata e cliccata, il banner ha una X

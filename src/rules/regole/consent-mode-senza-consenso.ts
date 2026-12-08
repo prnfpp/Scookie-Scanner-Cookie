@@ -1,4 +1,4 @@
-import { choiceHow, describeGoogleConsent, nReq, groupBy, hostsSummary, isConsentModeDeniedPing, requestExcerpt, sessionEvidence, stageWhen, noBannerSites, scenariosLine } from '../helpers.js';
+import { choiceHow, describeGoogleConsent, consentGrants, nReq, groupBy, hostsSummary, isConsentModeDeniedPing, requestExcerpt, sessionEvidence, stageWhen, noBannerSites, scenariosLine } from '../helpers.js';
 import type { RawFinding, Rule } from '../types.js';
 
 /**
@@ -39,6 +39,68 @@ export const consentModeSenzaConsenso: Rule = {
         ...(nb ? { noBanner: true } : {}),
         details: [`Esempio: ${r.url.slice(0, 250)}`, ...[...new Set(reqs.map((x) => describeGoogleConsent(x.consentParams)).filter(Boolean))].map((d) => `Significato: ${d}`), scenariosLine([...new Set(group.map((g) => g.s))], nb)],
         evidence: sessionEvidence(s, r.phase === 'prima' ? ['1-banner'] : ['2-dopo-scelta', '3-fine']),
+        requestExcerpt: requestExcerpt(r, s),
+      });
+    }
+    return out;
+  },
+};
+
+/**
+ * Segnali di Consent Mode dichiarati "concessi" nelle richieste che partono prima di qualsiasi scelta sul banner (prima
+ * del primo tentativo di scelta: la raccolta passa a "dopo" già al primo clic, anche se fallito). Due fatti distinti:
+ * concesso nell'impostazione predefinita (gcd: t, u, v) e concesso da un aggiornamento senza alcuna scelta (r, n).
+ * I ping con tutti i segnali negati hanno la loro regola.
+ */
+export const consentModePredefinitoConcesso: Rule = {
+  id: 'consent-mode-predefinito-concesso',
+  title: 'Consent Mode: segnali concessi prima della scelta',
+  defaultSeverity: 'media',
+  defaultNorms: ['art122', 'eprivacy53', 'edpb2_2023'],
+  evaluate({ sessions }) {
+    const noBanner = noBannerSites(sessions);
+    const items = sessions.flatMap((s) =>
+      s.requests
+        .filter((r) => r.phase === 'prima' && r.consentParams)
+        .map((r) => ({ s, r, grants: consentGrants(r.consentParams) }))
+        .filter((i) => i.grants.length > 0),
+    );
+    const out: RawFinding[] = [];
+    const label = (g: { signal: string; how: string }) => `${g.signal} (${g.how === 'predefinito' ? 'concesso per impostazione predefinita' : g.how === 'aggiornamento' ? 'concesso da un aggiornamento' : 'stato corrente, origine non distinguibile'})`;
+    // una scheda per combinazione di segnali e origine: "solo analytics predefinito", "segnali pubblicitari" e "aggiornamento senza scelta" sono fatti diversi
+    for (const [, group] of groupBy(items, (i) => `${i.s.site}|${i.grants.map((g) => `${g.signal}:${g.how}`).sort().join('+')}`)) {
+      const { s, r } = group[0];
+      const reqs = group.map((g) => g.r);
+      const grants = [...group[0].grants].sort((a, b) => a.signal.localeCompare(b.signal));
+      const updated = grants.some((g) => g.how === 'aggiornamento');
+      const ads = grants.some((g) => g.signal !== 'analytics_storage');
+      const nb = noBanner.has(s.site);
+      const when = stageWhen(reqs.map((x) => x.stage), nb).when;
+      const sessionsIn = [...new Set(group.map((g) => g.s))];
+      out.push({
+        site: s.site,
+        scenario: s.scenario,
+        pageUrl: r.pageUrl,
+        description:
+          `${when[0].toUpperCase()}${when.slice(1)}, il browser invia ${nReq(reqs.length)} a ${hostsSummary(reqs)} con parametri di Google Consent Mode che dichiarano: ${grants.map(label).join('; ')}. ` +
+          (updated
+            ? 'Un aggiornamento a "concesso" compare prima di qualsiasi scelta sul banner: lo strumento non ne conosce l\'origine (logica del sito, stato già memorizzato o altro).'
+            : grants.every((g) => g.how === 'predefinito')
+              ? 'Il valore predefinito di Consent Mode, letto dal parametro gcd, è "concesso" già al caricamento.'
+              : 'Il solo parametro gcs dà lo stato corrente e non permette di distinguere il valore predefinito da un aggiornamento.'),
+        evidenceLevel: 'raccolta',
+        groupKey: `concesso-prima|${grants.map((g) => `${g.signal}:${g.how}`).join('+')}`,
+        headline: updated
+          ? 'Google riceve un aggiornamento del consenso a "concesso" prima di qualsiasi scelta'
+          : `Google riceve ${ads ? 'segnali di consenso pubblicitari concessi per impostazione predefinita' : 'il segnale analytics_storage concesso per impostazione predefinita'} ${nb ? 'in assenza di banner' : 'prima della scelta'}`,
+        ...(nb ? { noBanner: true } : {}),
+        details: [
+          `Esempio: ${r.url.slice(0, 250)}`,
+          ...[...new Set(reqs.map((x) => describeGoogleConsent(x.consentParams)).filter(Boolean))].slice(0, 4).map((d) => `Significato: ${d}`),
+          `Sessioni in cui compare: ${sessionsIn.map((x) => `${x.id} (${x.scenario}; banner ${x.interaction.bannerVisibleBefore ? 'visibile' : 'non visibile'})`).slice(0, 6).join(', ')}${sessionsIn.length > 6 ? ` e altre ${sessionsIn.length - 6}` : ''}`,
+          scenariosLine(sessionsIn, nb),
+        ],
+        evidence: sessionEvidence(s, ['1-banner']),
         requestExcerpt: requestExcerpt(r, s),
       });
     }

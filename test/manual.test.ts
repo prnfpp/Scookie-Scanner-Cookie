@@ -199,5 +199,9 @@ test('rapporto rigenerato dai dati raccolti: dopo un errore nella fase finale e 
   const r2 = await regenerateRun(result.runDir, { copy: true, pdf: false, log: () => {} });
   assert.notEqual(r2.runDir, result.runDir);
   assert.ok(existsSync(join(r2.runDir, 'report.html')) && existsSync(join(r2.runDir, 'manifest.json')));
+  // D: la copia ha il suo HTML interattivo (non quello della cartella originale) e conserva l'ID della rilevazione
+  assert.ok(existsSync(join(r2.runDir, 'report-interattivo.html')));
+  const idOf = (d: string) => (JSON.parse(readFileSync(join(d, 'manifest.json'), 'utf8')) as { idRilevazione: string }).idRilevazione;
+  assert.equal(idOf(r2.runDir), idOf(result.runDir));
   assert.equal(readFileSync(join(result.runDir, 'report.html'), 'utf8'), before);
 });

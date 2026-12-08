@@ -2,6 +2,106 @@
 
 ## Non rilasciato
 
+- **Rapporto, coerenza dei dati (blocco A del rifacimento).**
+  - Una scheda che riunisce più siti descrive ciascun sito con i suoi numeri (prima valeva la descrizione del primo sito
+    con i dettagli di tutti: es. "1 elemento non dichiarato" sopra un elenco di 4). Gli elementi non dichiarati sono
+    ripartiti in tracciamento, tecnici o di funzionalità, non classificati, e la somma torna.
+  - "Struttura del banner": i comandi si riclassificano alla generazione del rapporto con le regole attuali e con ciò che
+    gli scenari hanno cliccato; "Rifiuta Cookie" è riconosciuto come rifiuto (la regola ammetteva solo "Rifiuta i cookie").
+    Vale anche rigenerando rilevazioni passate. Dimensioni e colore del pulsante restano non recuperabili dai dati vecchi.
+  - Sintesi: ogni punto dice in quale momento avviene il fatto; gli strumenti attivi senza consenso e quelli che compaiono
+    solo dopo il consenso sono punti distinti.
+  - Orari con il fuso (CET/CEST), nota sugli orari UTC dei file; la rigenerazione mantiene la fine della raccolta.
+  - Schede per fornitore: il sito in ogni riga dei momenti. Metodo: spiegazione di come si contano le sessioni.
+  - **Dati di prova**: i valori digitati dall'operatore e non dichiarati compaiono mascherati nel rapporto, con avviso
+    (`report.mostraDatiDigitati` per mostrarli); identità fittizia predefinita per le navigazioni manuali senza
+    `datiDiProva`. Nei file HAR e in `dati.json` i valori digitati restano in chiaro.
+- **Rapporto a due livelli (blocco C del rifacimento).** Il rapporto si legge in due modi: Parte A (il quadro, al massimo
+  5 pagine) e Parte B (schede tecniche), più quattro appendici (inventario, metodo e perimetro, limiti e anomalie,
+  integrità e allegati). Sostituiscono le sezioni "In breve", 1 Sintesi, 3 Rilievi e i riferimenti a numeri di sezione.
+  - **Parte A**: scenari (con quelli non applicabili e il motivo), **mappa aziende × momenti** con simboli (● ◐ ○ –) e
+    ripetibilità per sito in ogni cella, categoria dichiarata nel banner, screenshot del banner e tabella dichiarato /
+    osservato, fatti principali con schema fisso (cosa succede, perché è rilevante, solidità della prova, chi deve
+    guardarlo, schede), percorsi di lettura per ruolo, limiti in breve, glossario. Testo da modelli di frase scelti in
+    base ai dati; i dati sono in `dati.json` (voce `quadro`).
+  - **Parte B**: una scheda per fatto o causa con sette parti fisse (fatto, come riprodurlo, da dove nasce, dove, forza e
+    ripetibilità, prove con impronte, riferimenti normativi). "Come riprodurlo" segue il *momento* della scheda (un cookie
+    "prima della scelta" visto nella sessione "chiudi" si riproduce senza toccare il banner) e indica cosa guardare in
+    DevTools. "Da dove nasce" usa i dati disponibili (contenuto incorporato, identificativi di contenitore, pagina) e
+    dichiara quando l'origine non è ricavabile dai dati raccolti.
+  - **Stack per azienda**: Google Analytics, Google Ads, DoubleClick e il resto di Google sono una scheda sola con una
+    sottosezione per strumento (lo stesso per Meta e Microsoft). **Cambia la numerazione R-xxx e le chiavi di confronto
+    nel tempo di queste schede** (le chiavi ora sono per azienda): il confronto con rilevazioni precedenti le vede come
+    nuove/non più osservate.
+  - Valori lunghi (indirizzi di raccolta, elenchi) abbreviati nel testo, completi negli allegati.
+- **Formati di uscita (blocco D del rifacimento).** Tre formati dallo stesso insieme di dati, con la stessa funzione
+  di generazione (`src/report/emit.ts`), anche per `rigenera` e per la revisione (`report-rivisto.*`).
+  - **PDF con copertina e indice**: copertina (titolare, siti, data, ID della rilevazione, versione dello strumento,
+    browser, impronta delle prove), indice con i numeri di pagina reali (due passate; il numero stampato si controlla
+    contro le destinazioni scritte nel PDF) e segnalibri, intestazione con l'ID della rilevazione e "Pagina N di M"
+    (margin box del CSS di stampa: serve Chromium 131 o successivo, il Chromium incluso lo è). Parte A, Parte B e
+    ogni appendice cominciano su una pagina nuova; una scheda che sta in una pagina non si spezza, una più lunga comincia
+    su una pagina nuova; righe di tabella, figure e fatti non si spezzano. Se la Parte A supera 5 pagine lo dice il log
+    e `manifest.json` (`pdf.pagineParteA`). Il PDF non usa più i margini fissi di Playwright.
+  - **`report-interattivo.html`**: file unico, offline, senza risorse esterne (immagini incorporate). Filtri per sito,
+    fornitore, scenario, priorità e pubblico (schede, fatti principali, righe della mappa), tabelle ordinabili, mappa
+    con le celle collegate alla scheda dell'azienda (il collegamento c'è anche nel PDF), prove ripiegate.
+  - **Impronta delle prove** in copertina al posto dell'impronta del manifest: il manifest elenca anche il PDF, quindi
+    il PDF non può contenere l'impronta del manifest. `manifest.json` ha ora `improntaProve` (con la regola di calcolo),
+    `idRilevazione` (da inizio e titolare, uguale in una copia rigenerata), `rapporti` e `pdf` (pagine, pagine della
+    Parte A, indice coerente). `dati.json` ha `idRilevazione` e `filtri` (le dimensioni di filtro di ogni scheda).
+  - `rigenera --copia` toglie anche `report-interattivo.html` della cartella originale; l'interfaccia ha il collegamento
+    "Interattivo".
+- **Controlli di coerenza alla generazione (blocco E del rifacimento).** A ogni generazione (`run`, `rigenera`,
+  revisione) il rapporto controlla sé stesso (`src/report/controlli.ts`): i numeri nel testo contro gli elenchi
+  (totale, ripartizione, sessioni valide, schede), il banner contro gli scenari eseguiti (la scheda "Struttura del
+  banner" non può dare per assente un comando che uno scenario ha usato, la tabella degli scenari non può dire
+  "eseguito" ciò che non lo è), scenario e ripetibilità di ogni fatto principale, ogni scheda e ogni collegamento
+  citati, ogni prova citata (deve essere tra i file con impronta). Un controllo non riuscito non ferma la
+  generazione e non cambia il codice di uscita: compare in un riquadro in cima al rapporto, nel log, nell'appendice 3
+  e in `manifest.json` (`controlli`: verifiche eseguite, errori, avvisi). Le parole di giudizio o di consiglio nei
+  testi generati sono avvisi sul tono (appendice 3), non errori.
+  - Corretto da questi controlli: nella sintesi, il fatto sugli elementi non classificati non diceva in quale
+    momento avviene; ora dice "prima della scelta e dopo il rifiuto" (o "in assenza di banner").
+    Un secondo sito (Cookiebot) ne ha mostrati altri due, anch'essi corretti: il segnale di Consent Mode negato "dopo il
+    rifiuto" era descritto "prima della scelta", e il punto sulle prove deboli diceva sempre "prima della scelta o dopo
+    il rifiuto" anche per schede di altri momenti. Titolo e testo dei fatti principali sono ora controllati l'uno
+    contro l'altro.
+  - Lettura in parole semplici della Parte A: "e altri 1 riferimenti" diventa "e un altro riferimento"; glossario con
+    DPO e primo/secondo livello del banner; la legenda spiega "solo manuale" e che la revoca simulata via API è un
+    comando dato al gestore del consenso e non un clic.
+  - `test/blocco-e.test.ts`: casi di errore per ciascun controllo, tono, esito alla generazione e **istantanea** del
+    testo di un rapporto sintetico (`test/snapshots/report-sintetico.txt`; per aggiornarla dopo una modifica voluta:
+    `SCOOKIE_UPDATE_SNAPSHOT=1 npm test`, poi rileggere la differenza).
+- **Nuovi rilievi (blocco B del rifacimento).** Solo fatti osservati, collegati alle norme; nessun giudizio di conformità.
+  - `revoca-non-eseguibile`: dopo il clic sul comando di revoca della pagina, una sonda registra cosa si è aperto
+    (interfaccia nuova, banner, nuova pagina) e uno screenshot. La priorità è media solo se non si apre nulla; se si apre
+    un'interfaccia che lo strumento non riesce a usare è un limite dello strumento (informativa); sulle rilevazioni
+    precedenti, senza sonda, resta informativa. La revoca simulata via API si racconta una volta sola e le altre schede
+    rimandano a questa.
+  - `consent-mode-predefinito-concesso`: segnali di Consent Mode concessi nelle richieste a Google prima di qualsiasi
+    scelta (prima del primo tentativo di scelta, anche fallito). Due fatti distinti, letti da `gcd`: concesso
+    nell'impostazione predefinita (lettere t, u, v) e concesso da un aggiornamento senza alcuna scelta (r, n). Con il solo
+    `gcs` l'origine non è distinguibile e lo si dice.
+  - **Decodifica di `gcd`**: il codice che segue la lettera può essere una lettera maiuscola (`13q3vPq2q5l1`): prima il
+    parametro finiva in "formato non documentato". Le prime due lettere coincidono con `gcs` in tutte le richieste
+    raccolte; le altre due si leggono per posizione e il rapporto lo dichiara.
+  - `ambiente-di-sviluppo`: richieste o cookie verso host con nome da ambiente di sviluppo o collaudo, locale o tunnel:
+    sottodomini del sito esaminato e host di altri domini che uniscono il marchio del sito a una sigla di ambiente (es.
+    `conte-dev.agenzia.it`, un'immagine caricata da una pagina di produzione). Si basa solo sul nome dell'host.
+  - `cookie-dati-personali`: cookie e chiavi di storage con valore riconosciuto come dato personale o nome che lo
+    richiama (es. `PLATE_NUMBER`); i valori restano mascherati. La raccolta registra ora i tipi riconosciuti (`piiKinds`).
+    Il valore di un cookie il cui nome richiama un dato personale è mascherato già alla raccolta e in `cookie.csv`.
+  - Revoca simulata via API: le schede dei fatti osservati dopo la revoca portano la dicitura "Prova più debole" nella riga
+    della forza della prova.
+  - **Dati digitati: passaggio finale di mascheratura.** I valori digitati dall'operatore e non dichiarati (anche
+    dentro un indirizzo, in qualsiasi forma di data o targa, codificati) sono sostituiti dalla versione mascherata in tutto
+    `report.html` e in tutti i CSV; prima restavano in chiaro negli indirizzi. Si riconoscono anche targa e data di nascita
+    scritte nel percorso dell'indirizzo (`/preventivo/moto/GA1997/1997-11-09`, anno fino al 2008) e, rigenerando,
+    nelle pagine visitate a mano di rilevazioni precedenti. Restano in chiaro `dati.json`, `raccolta.json` e i file HAR.
+  - Origine delle richieste: oltre al contenuto incorporato (iframe), le schede riportano gli identificativi di contenitore
+    e misurazione letti dagli indirizzi (GTM-…, G-…). Lo stack di chiamata (chi ha caricato lo script) non è nei dati
+    raccolti con HAR: richiederebbe una nuova raccolta con il protocollo di debug del browser.
 - **Pannelli di preferenze estesi (TCF) non riconosciuti** (es. gazzetta.it: 1240 fornitori, oltre 16.000 caratteri
   visibili): il limite di 5.000 caratteri usato per riconoscere il banner escludeva il pannello vero, lasciando come
   unico candidato un elemento estraneo senza pulsanti. Il limite è ora 20.000 caratteri.

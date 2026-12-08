@@ -3,7 +3,11 @@ import { join } from 'node:path';
 import type { ComparisonRow, DeclaredSet, Finding, SessionResult } from '../types.js';
 import { compareTextual } from '../declared/textual.js';
 import { toCsv } from '../util/csv.js';
+import { maskTypedText, maskValue, personalNameTerm } from '../util/pii.js';
 import { repeatsShort } from './repeats.js';
+
+/** Anteprima del valore: se il nome richiama un dato personale il valore è sempre mascherato (anche nelle rilevazioni precedenti). */
+const previewOf = (name: string, preview: string) => (personalNameTerm(name) && preview && !preview.includes('•') ? maskValue(preview) : preview);
 
 /**
  * Elemento del confronto osservato dopo il rifiuto: "sì" o "no" se il rifiuto è stato eseguito sul sito,
@@ -59,7 +63,7 @@ export function writeCsvs(dir: string, sessions: SessionResult[], comparison: Co
         sessions.flatMap((s) =>
           s.cookies.map((c) => [
             s.id, s.site, s.scenario, choiceStatus(s), c.name, c.domain, c.path, c.party, c.phase, c.stage, c.expires ?? 'sessione', c.httpOnly, c.secure, c.sameSite,
-            c.classification.category, c.classification.source, c.classification.platform, c.firstSeenUrl, c.firstSeenAt, c.valuePreview,
+            c.classification.category, c.classification.source, c.classification.platform, c.firstSeenUrl, c.firstSeenAt, previewOf(c.name, c.valuePreview),
           ]),
         ),
       ),
@@ -71,7 +75,7 @@ export function writeCsvs(dir: string, sessions: SessionResult[], comparison: Co
         sessions.flatMap((s) =>
           s.storage.map((st) => [
             s.id, s.site, s.scenario, st.origin, st.kind, st.key, st.party, st.phase, st.stage, st.classification.category, st.classification.source,
-            st.classification.platform, st.firstSeenUrl, st.firstSeenAt, st.valuePreview,
+            st.classification.platform, st.firstSeenUrl, st.firstSeenAt, previewOf(st.key, st.valuePreview),
           ]),
         ),
       ),
@@ -120,6 +124,6 @@ export function writeCsvs(dir: string, sessions: SessionResult[], comparison: Co
       ),
     ],
   ];
-  for (const [name, content] of files) writeFileSync(join(dir, name), content);
+  for (const [name, content] of files) writeFileSync(join(dir, name), maskTypedText(content));
   return files.map(([n]) => n);
 }

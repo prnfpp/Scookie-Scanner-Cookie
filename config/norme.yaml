@@ -61,6 +61,9 @@ regole:
   consent-mode-senza-consenso:
     norme: [art122, eprivacy53, edpb2_2023]
     gravita: media
+  consent-mode-predefinito-concesso:
+    norme: [art122, eprivacy53, edpb2_2023]
+    gravita: media
   consenso-concesso-dopo-rifiuto:
     norme: [art122, eprivacy53, garante2021, gdpr4_11, gdpr7]
     gravita: alta
@@ -82,6 +85,11 @@ regole:
   esito-revoca:
     norme: [gdpr7, garante2021]
     gravita: bassa
+  revoca-non-eseguibile:
+    norme: [gdpr7, garante2021]
+    gravita: informativa
+    # "media" se, dopo il clic sul comando, non si apre alcuna interfaccia; "informativa" se la sonda manca o l'interfaccia
+    # si è aperta ma lo strumento non l'ha usata (limite dello strumento). Una sola esecuzione automatica non basta per "alta".
   rifiuto-non-al-primo-livello:
     norme: [garante2021, gdpr4_11, gdpr7]
     gravita: media
@@ -149,3 +157,13 @@ regole:
   ip-a-terze-parti:
     norme: [gdpr6, gdpr13]
     gravita: informativa
+  # Host con nome da ambiente di sviluppo, collaudo o locale tra le richieste e i cookie: fatto documentato dal solo nome.
+  # Collegato ai principi di integrità e riservatezza (art. 5): dire cosa ospiti l'host non è verificabile dal browser.
+  ambiente-di-sviluppo:
+    norme: [gdpr5]
+    gravita: bassa
+  # Valori riconosciuti per forma come dati personali (email, targa, codice fiscale…) in cookie o storage, sempre mascherati:
+  # "media" se riconosciuti nel valore, "bassa" se è solo il nome a richiamare un dato personale.
+  cookie-dati-personali:
+    norme: [gdpr5, art122, garante2021]
+    gravita: media

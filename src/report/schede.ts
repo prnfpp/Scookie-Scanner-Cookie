@@ -1,0 +1,163 @@
+import type { AuditConfig } from '../config/schema.js';
+import { cookieActivity, cookieVendor, originLines, requestVendor } from '../rules/helpers.js';
+import type { Finding, SessionResult } from '../types.js';
+import { NON_TECHNICAL } from '../types.js';
+import { firstLayerOf } from './banner-layer.js';
+import { momentLabel } from './consolidate.js';
+import { companyKey } from './summary.js';
+
+/**
+ * Parti generate della scheda tecnica (Parte B): come riprodurre il fatto, da dove nasce, dove si è osservato.
+ * Tutto si ricava dai dati raccolti e dal protocollo: niente testo scritto a mano per un sito.
+ */
+
+export interface SchedaCtx {
+  config: AuditConfig;
+  sessions: SessionResult[];
+  /** Impronta SHA-256 per file di prova (percorso relativo alla cartella della rilevazione). */
+  hashes: Map<string, string>;
+  browserVersion: string;
+  exitCountry?: string;
+}
+
+export const hostOf = (s: string) => {
+  try {
+    return new URL(s).hostname;
+  } catch {
+    return s;
+  }
+};
+
+const valid = (s: SessionResult) => !s.blocked && !s.unreachable;
+
+/** Taglia un valore lungo in modo leggibile: sul separatore più vicino, dicendo che il testo completo è altrove. */
+export function trunc(text: string, max = 180): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const at = Math.max(cut.lastIndexOf(', '), cut.lastIndexOf(' '), cut.lastIndexOf('&'), cut.lastIndexOf('/'));
+  return `${cut.slice(0, at > max * 0.6 ? at : max)}… (testo completo negli allegati)`;
+}
+
+/** Sessioni a cui si riferisce un rilievo: stesso sito e, se indicato, stesso scenario. */
+export function sessionsOf(f: Finding, sessions: SessionResult[]): SessionResult[] {
+  const sites = new Set(f.sites?.length ? f.sites : [f.site]);
+  return sessions.filter((s) => valid(s) && sites.has(s.site) && (!f.scenario || s.scenario === f.scenario));
+}
+
+/** Oggetto osservato (strumento) di un rilievo: il fornitore indicato come soggetto. */
+const subjectOf = (f: Finding) => f.subjects?.[0] ?? '';
+
+/** Cookie e richieste dello strumento nel momento del rilievo, per dire cosa cercare negli strumenti per sviluppatori. */
+export function observables(f: Finding, sessions: SessionResult[]): { cookies: { name: string; domain: string }[]; hosts: string[]; requests: SessionResult['requests'] } {
+  const subject = subjectOf(f);
+  const list = sessionsOf(f, sessions);
+  if (!subject || !list.length) return { cookies: [], hosts: [], requests: [] };
+  const revoca = f.scenario === 'revoca';
+  const noAction = f.scenario === 'nessuna-azione';
+  const pick = <T,>(items: T[], vendorOf: (x: T) => string): T[] => {
+    const exact = items.filter((x) => vendorOf(x) === subject);
+    return exact.length ? exact : items.filter((x) => companyKey(vendorOf(x)) === companyKey(subject));
+  };
+  const cookies = pick(
+    list.flatMap((s) => s.cookies.filter((c) => (noAction ? c.phase === 'prima' && NON_TECHNICAL.has(c.classification.category) : cookieActivity(c, revoca ? 'revoca' : 'scelta')))),
+    cookieVendor,
+  );
+  const requests = pick(
+    list.flatMap((s) => s.requests.filter((r) => r.tracker && NON_TECHNICAL.has(r.tracker.category) && (noAction ? r.phase === 'prima' : revoca ? r.stage === 'revoca' : r.phase === 'dopo'))),
+    requestVendor,
+  );
+  const seen = new Map<string, { name: string; domain: string }>();
+  for (const c of cookies) seen.set(`${c.name}|${c.domain}`, { name: c.name, domain: c.domain });
+  const hostCount = new Map<string, number>();
+  for (const r of requests) hostCount.set(r.host, (hostCount.get(r.host) ?? 0) + 1);
+  return { cookies: [...seen.values()].slice(0, 8), hosts: [...hostCount].sort((a, b) => b[1] - a[1]).slice(0, 4).map((x) => x[0]), requests };
+}
+
+/** Scenario da riprodurre: quello del momento della scheda ("prima della scelta" si riproduce senza toccare il banner), altrimenti lo scenario della sessione. */
+export function scenarioToReproduce(f: Finding): Finding['scenario'] {
+  const m = momentLabel(f);
+  if (/prima della scelta|in assenza di banner/i.test(m)) return 'nessuna-azione';
+  if (/dopo il rifiuto/i.test(m)) return 'rifiuta';
+  if (/dopo la chiusura/i.test(m)) return 'chiudi';
+  if (/dopo la revoca/i.test(m)) return 'revoca';
+  if (/dopo l.accettazione/i.test(m)) return 'accetta';
+  return f.scenario;
+}
+
+/** Passi per portare un browser pulito nello stato descritto dal rilievo, e cosa guardare. */
+export function reproduction(f: Finding, ctx: SchedaCtx): { steps: string[]; cookies: string | null; hosts: string[]; when: string } {
+  const { config } = ctx;
+  const p = config.protocollo;
+  const list = sessionsOf(f, ctx.sessions);
+  const start = list.find((s) => !s.manual && s.pages[0])?.pages[0] ?? list.find((s) => s.pages[0])?.pages[0] ?? f.pageUrl ?? f.site;
+  const ba = ctx.sessions.find((s) => valid(s) && s.site === f.site && s.bannerAnalysis)?.bannerAnalysis;
+  const fl = ba ? firstLayerOf(ba, ctx.sessions.filter(valid), f.site) : undefined;
+  const scenario = scenarioToReproduce(f);
+  const cmd = (xs?: string[]) => (xs?.length ? `«${xs[0]}»` : 'il comando corrispondente del banner');
+  const manual = !!f.repeats?.manual;
+  const steps: string[] = [`Apri un profilo di browser nuovo e vuoto (finestra anonima o profilo temporaneo, senza estensioni; la rilevazione è stata fatta con ${ctx.browserVersion}, va bene un Chrome o Chromium recente)${ctx.exitCountry ? `, con uscita di rete nel paese ${ctx.exitCountry}` : ''}.`];
+  steps.push('Apri gli strumenti per sviluppatori (F12): Network con «Preserve log» e cache disattivata; tieni aperta anche Application → Cookies.');
+  steps.push(`Vai a ${start}.`);
+  const wait = `Attendi la fine del caricamento e ${p.attesaDopoCaricamento} ms${p.scroll ? `; scorri fino in fondo alla pagina e attendi altri ${p.attesaDopoScroll} ms` : ''}.`;
+  const after = `Dopo la scelta attendi ${p.attesaDopoScelta} ms, ricarica la pagina di partenza e visita le stesse pagine, fino a ${config.scenari.pagineDopoScelta}.`;
+  switch (scenario) {
+    case 'nessuna-azione':
+      steps.push('Non toccare il banner: né accettare, né rifiutare, né chiudere.', wait);
+      break;
+    case 'rifiuta':
+      steps.push(`Sulla prima pagina, prima di scorrere, clicca ${cmd(fl?.reject)} (rifiuto di tutto).`, after);
+      break;
+    case 'accetta':
+      steps.push(`Sulla prima pagina, prima di scorrere, clicca ${cmd(fl?.accept)} (accettazione di tutto).`, after);
+      break;
+    case 'personalizza':
+      steps.push(`Apri le preferenze con ${cmd(fl?.preferences)}, lascia attive solo le categorie diverse dalla statistica e conferma.`, after);
+      break;
+    case 'chiudi':
+      steps.push(`Chiudi il banner con la X${fl?.close.length ? ` (${fl.close.map((c) => `«${c}»`).join(', ')})` : ''}, senza scegliere.`, after);
+      break;
+    case 'revoca': {
+      const rv = list.find((s) => s.revocation)?.revocation;
+      steps.push(
+        `Clicca ${cmd(fl?.accept)} (accettazione di tutto) e visita una o due pagine.`,
+        `Riapri la scelta dal comando che il sito mette a disposizione${rv?.probe?.command ? ` («${rv.probe.command}»)` : ' (di solito nel piè di pagina)'} e ritira il consenso${rv?.via === 'api' ? '. Nella rilevazione la revoca è stata simulata con l\'API del gestore del consenso: in un browser reale l\'esito può essere diverso' : ''}.`,
+        'Ricarica la pagina e visita le stesse pagine.',
+      );
+      break;
+    }
+    default:
+      steps.push('Ripeti la sequenza dello scenario indicato nella sezione «Dove».');
+  }
+  if (f.ruleId === 'dati-personali-a-terzi') {
+    const form = f.pageUrl ? ` (nella rilevazione: ${trunc(f.pageUrl, 110)})` : '';
+    steps.push(`Dalla pagina di partenza raggiungi il modulo${form} seguendo il percorso indicato in «Dove», compila i campi indicati in «Prove» con dati fittizi e prosegui al passo successivo.`);
+  }
+  if (manual) steps.push('Il fatto è stato osservato in una navigazione manuale: i passi esatti dell\'operatore sono nelle pagine elencate in «Dove» e nell\'appendice «Metodo e perimetro».');
+  const obs = observables(f, ctx.sessions);
+  // senza un soggetto (es. segnali di Consent Mode) l'indirizzo della richiesta di esempio indica dove guardare
+  const excerptHost = typeof f.requestExcerpt?.url === 'string' ? hostOf(f.requestExcerpt.url) : '';
+  const hosts = obs.hosts.length ? obs.hosts : excerptHost ? [excerptHost] : [];
+  const cookies = obs.cookies.length ? obs.cookies.map((c) => `${c.name}${c.domain ? ` (${c.domain})` : ''}`).join(', ') : null;
+  const when = scenario === 'nessuna-azione' ? 'prima di qualsiasi clic' : scenario === 'revoca' ? 'dopo la revoca' : 'dopo la scelta';
+  return { steps, cookies, hosts, when };
+}
+
+/** "Da dove nasce": ciò che i dati raccolti dicono sull'origine; se non dicono nulla, lo si dichiara. */
+export function origin(f: Finding, ctx: SchedaCtx): string[] {
+  const obs = observables(f, ctx.sessions);
+  const lines = originLines(obs.requests);
+  const pages = [...new Set(obs.requests.map((r) => r.pageUrl).filter(Boolean))].slice(0, 3);
+  if (pages.length) lines.push(`Le richieste partono da ${pages.length === 1 ? 'questa pagina' : 'queste pagine'}: ${pages.map((u) => trunc(u, 110)).join('; ')}`);
+  if (!lines.length) lines.push('Non ricavabile dai dati raccolti: Scookie registra la pagina che ospita la richiesta ma non lo script che l\'ha avviata. Per ricavarlo: strumenti per sviluppatori → Network → colonna «Initiator» della richiesta indicata.');
+  return lines;
+}
+
+/** "Dove": siti, pagine, scenari e sessioni in cui il fatto è stato osservato. */
+export function placeOf(f: Finding, ctx: SchedaCtx): { sites: string[]; scenarios: string[]; pages: string[]; sessions: string[] } {
+  const list = sessionsOf(f, ctx.sessions);
+  const obs = observables(f, ctx.sessions);
+  const sessionIds = list.map((s) => s.id.split('_')[0]);
+  const pages = [...new Set([f.pageUrl, ...obs.requests.map((r) => r.pageUrl)].filter((x): x is string => !!x))].slice(0, 5);
+  return { sites: [...new Set((f.sites?.length ? f.sites : [f.site]).map(hostOf))], scenarios: f.scenario ? [f.scenario] : [...new Set(list.map((s) => s.scenario))], pages, sessions: sessionIds };
+}
+

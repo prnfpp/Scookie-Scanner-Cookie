@@ -297,13 +297,18 @@ export const configSchema = z
          * dopo la revoca), invece di una scheda per ogni momento. Il confronto tra rilevazioni abbina comunque i momenti.
          */
         raggruppaPerFornitore: z.boolean().default(true),
+        /**
+         * I valori che l'operatore digita nelle navigazioni manuali e che non sono dichiarati in datiDiProva non si sanno
+         * fittizi: nel rapporto restano mascherati (nei file HAR e in dati.json sono in chiaro). Con true compaiono in chiaro.
+         */
+        mostraDatiDigitati: z.boolean().default(false),
         /** Sottotitolo del rapporto (es. "Verifica post-intervento su esempio.it e sottodomini"). */
         sottotitolo: z.string().optional(),
         /** Testo libero da includere nella sezione "Limiti". */
         noteLimiti: z.array(z.string()).default([]),
       })
       .strict()
-      .default({ pdf: true, harContenuti: 'testo', harCompressi: true, raggruppaPerFornitore: true, noteLimiti: [] }),
+      .default({ pdf: true, harContenuti: 'testo', harCompressi: true, raggruppaPerFornitore: true, mostraDatiDigitati: false, noteLimiti: [] }),
     siti: z.array(siteSchema).min(1),
   })
   .strict()

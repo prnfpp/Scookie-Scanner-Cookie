@@ -1,8 +1,6 @@
 import type { TestEntry } from '../util/pii.js';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { chromium } from 'playwright';
 import { parse } from 'yaml';
 import type { ExitInfo } from '../browser/exit.js';
 import { configSchema } from '../config/schema.js';
@@ -10,7 +8,9 @@ import type { DiscoveryResult } from '../discovery/discover.js';
 import type { ComparisonRow, DeclaredSet, Finding, SessionResult } from '../types.js';
 import { detectSeparator, parseCsv, toCsv } from '../util/csv.js';
 import { sha256File } from '../util/misc.js';
-import { findingKey, renderHtml, type ReviewEntry, type ReviewOutcome } from './html.js';
+import { emitReports } from './emit.js';
+import { findingKey, type ReportInput, type ReviewEntry, type ReviewOutcome } from './html.js';
+import { evidenceFingerprint } from './impronta.js';
 
 export const REVIEW_FILE = 'revisione.csv';
 const HEADERS = ['scheda', 'chiave', 'regola', 'sito', 'gravita', 'titolo', 'esito', 'nota'];
@@ -160,6 +160,8 @@ interface Manifest {
   configurazione: { contenuto: string; file?: string; sha256?: string };
   norme: { file: string };
   file: { path: string; sha256: string; bytes: number }[];
+  idRilevazione?: string;
+  improntaProve?: { sha256: string; file: number };
 }
 
 /**
@@ -177,10 +179,11 @@ export async function applyReview(runDir: string, opts: { pdf?: boolean } = {}):
     findings: Finding[];
     noteAttribuzione?: string[];
     datiDigitati?: TestEntry[];
+    idRilevazione?: string;
   };
   const m = JSON.parse(readFileSync(join(runDir, 'manifest.json'), 'utf8')) as Manifest;
   const config = configSchema.parse(parse(m.configurazione.contenuto));
-  const html = renderHtml({
+  const reportInput: ReportInput = {
     config,
     configFile: m.configurazione.file,
     configSha256: m.configurazione.sha256,
@@ -202,23 +205,15 @@ export async function applyReview(runDir: string, opts: { pdf?: boolean } = {}):
     normsPath: m.norme.file,
     exit: m.ambiente.uscita,
     review,
-  });
-  const htmlPath = join(runDir, 'report-rivisto.html');
-  writeFileSync(htmlPath, html);
-  let pdfPath: string | null = null;
-  if (opts.pdf !== false) {
-    const browser = await chromium.launch();
-    try {
-      const page = await browser.newPage();
-      await page.goto(pathToFileURL(htmlPath).toString(), { waitUntil: 'load' });
-      pdfPath = join(runDir, 'report-rivisto.pdf');
-      await page.pdf({ path: pdfPath, format: 'A4', printBackground: true, margin: { top: '14mm', bottom: '14mm', left: '12mm', right: '12mm' } });
-    } finally {
-      await browser.close();
-    }
-  }
+    idRilevazione: dati.idRilevazione ?? m.idRilevazione,
+    improntaProve: m.improntaProve ? { sha256: m.improntaProve.sha256, files: m.improntaProve.file } : evidenceFingerprint(m.file),
+  };
+  // stessi tre formati del rapporto (HTML, HTML interattivo, PDF), dagli stessi dati di dati.json
+  const emitted = await emitReports({ runDir, input: reportInput, prefix: 'report-rivisto', pdf: opts.pdf !== false, log: (m2) => console.log(m2) });
+  const htmlPath = emitted.html;
+  const pdfPath = emitted.pdf ? join(runDir, 'report-rivisto.pdf') : null;
   // Traccia della revisione: impronte del modulo compilato e dei report rivisti
-  const files = [REVIEW_FILE, 'report-rivisto.html', ...(pdfPath ? ['report-rivisto.pdf'] : [])];
+  const files = [REVIEW_FILE, 'report-rivisto.html', 'report-rivisto-interattivo.html', ...(pdfPath ? ['report-rivisto.pdf'] : [])];
   const traccia = { applicata: new Date().toISOString(), file: await Promise.all(files.map(async (f) => ({ path: f, sha256: await sha256File(join(runDir, f)) }))) };
   writeFileSync(join(runDir, 'revisione-applicata.json'), JSON.stringify(traccia, null, 2));
   return { html: htmlPath, pdf: pdfPath, review };
