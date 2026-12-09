@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, copyFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync, copyFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { join, relative } from 'node:path';
 import { loadConfigText } from './config/load.js';
@@ -49,6 +49,7 @@ export async function deliverRun(runDir: string, o: { pdf?: boolean; log?: (m: s
     }
   }
   const typed = typedTestData();
+  const declaredData = collected.identitaPredefinita ? identitaDiProva() : loaded.config.datiDiProva;
   const target = `${src}_consegna-${timestampForPath()}`;
   mkdirSync(target, { recursive: true });
   let scrubbed = 0;
@@ -109,5 +110,24 @@ export async function deliverRun(runDir: string, o: { pdf?: boolean; log?: (m: s
     const rv = await applyReview(target, { pdf: o.pdf });
     log(`Rapporto rivisto della copia: ${rv.html}`);
   }
+  // Verifica finale: nessun file di testo della copia (HAR compresi, rapporti rigenerati compresi) contiene ancora un
+  // valore digitato, in nessuna forma. Se ne resta uno la copia non si consegna: la cartella cambia nome e il comando fallisce.
+  setTestData(declaredData);
+  for (const e of typed) registerTypedEntry(e);
+  const leaks = walk(target).filter((f) => {
+    if (/\.har\.gz$/i.test(f)) {
+      const t = gunzipSync(readFileSync(f)).toString('utf8');
+      return scrubTypedValues(t) !== t;
+    }
+    if (!TEXT.test(f)) return false;
+    const t = readFileSync(f, 'utf8');
+    return scrubTypedValues(t) !== t;
+  });
+  if (leaks.length) {
+    const blocked = `${target}_NON-CONSEGNARE`;
+    renameSync(target, blocked);
+    throw new Error(`Copia per la consegna NON valida: ${leaks.length} file contengono ancora valori digitati (${leaks.slice(0, 5).map((f) => relative(target, f)).join(', ')}${leaks.length > 5 ? ', …' : ''}). La cartella è stata rinominata in ${blocked}: non va consegnata.`);
+  }
+  log(`Verifica della copia: nessun valore digitato nei file di testo e negli HAR (PDF e screenshot esclusi: gli screenshot vanno guardati, il PDF è generato dallo stesso HTML verificato).`);
   return { ...r, scrubbed, screenshots };
 }

@@ -288,6 +288,11 @@ export interface SessionResult {
      * "ha aperto un'interfaccia che lo strumento non è riuscito a usare" (limite dello strumento, non del sito).
      */
     probe?: RevocationProbe;
+    /**
+     * Revoca eseguita con il comando della prima pagina del percorso, dopo che sulla pagina in cui si trovava l'utente
+     * il comando mancava o non apriva nulla (la sonda descrive quel primo tentativo).
+     */
+    otherPage?: string;
   };
   /** Numero della ripetizione dello scenario (con scenari.ripetizioni > 1). */
   repeat?: number;
@@ -296,7 +301,7 @@ export interface SessionResult {
   /** Sessione con navigazione manuale dell'operatore dopo la scelta. */
   manual?: { instructions: string; pages: string[]; endedBy: 'operatore' | 'tempo' | 'pagina-chiusa'; seconds: number; /** Pagine dell'intera navigazione, anche su altri siti (la sessione può essere divisa per sito). */ totalPages?: number; steps?: import('./browser/replay.js').RecordedStep[]; errorPages?: { url: string; status: number }[]; extraTabs?: number; urlValues?: { value: string; hint: string }[]; otherBanners?: import('./browser/manual.js').ManualBanner[] };
   /** Sessione automatica che ha rigiocato un percorso registrato in una navigazione manuale. */
-  replay?: { pages: string[]; stepsDone: number; stepsTotal: number; stoppedAt?: string; seconds: number; recordedAt: string; fromSession: string; fills?: { value: string; hint: string }[] };
+  replay?: { pages: string[]; stepsDone: number; stepsTotal: number; stoppedAt?: string; seconds: number; recordedAt: string; fromSession: string; fills?: { value: string; hint: string }[]; stopPage?: { url: string; text: string } };
   /**
    * Sessione fermata dal tetto di durata prima di finire il percorso: i fatti osservati valgono, ma ciò che manca
    * (es. le pagine dopo la scelta o dopo la revoca) non è stato visto. Contiene il passo in cui si è fermata.

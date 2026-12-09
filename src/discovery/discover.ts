@@ -24,7 +24,8 @@ export interface DiscoveryResult {
    * Scenari con scelta non eseguiti perché in nessuna sessione "nessuna azione" valida è comparso un banner o un
    * gestore del consenso (opzione scenari.saltaSenzaBanner): quali e su quante sessioni si basa la decisione.
    */
-  skippedChoice?: { scenarios: string[]; sessions: number };
+  /** `ids`: numeri di sessione già assegnati agli scenari non eseguiti (restano liberi nella numerazione). */
+  skippedChoice?: { scenarios: string[]; sessions: number; ids?: string[] };
   /** URL scoperte (sitemap, link) con "cookie", "privacy", "informativa" o "note legali" nel percorso. */
   policyPages?: string[];
 }

@@ -71,7 +71,9 @@ export function revokeFound(sessions: SessionResult[], site: string, before: Ban
   if (after) return { text: after.text, how: after.how, afterChoiceOnly: true };
   const used = sessions.find((x) => x.site === site && x.scenario === 'revoca' && x.revocation?.outcome === 'eseguita' && x.revocation.via === 'link');
   if (used) {
-    const label = /^click su (.+?)(, poi|$)/.exec(used.revocation!.how)?.[1] ?? used.revocation!.how;
+    // il clic riuscito è l'ultimo passo del racconto (prima possono esserci i tentativi su altre pagine)
+    const last = used.revocation!.how.split('; ').pop()!;
+    const label = /click su (.+?)(, poi|$)/.exec(last)?.[1] ?? last;
     return { text: /"([^"]+)"/.exec(label)?.[1] ?? label, how: `${label}, usato nello scenario "revoca"`, afterChoiceOnly: true };
   }
   return null;
@@ -112,7 +114,7 @@ export const strutturaBanner: Rule = {
       const rev = revokeFound(sessions, s.site, a.revokeLink);
       // comando usato davvero nello scenario "revoca" che non ha aperto nulla: lo si dice, il comando trovato
       // nell'analisi della pagina non basta a dire che la revoca dalla pagina funziona su tutto il sito
-      const probe = sessions.find((x) => x.site === s.site && x.scenario === 'revoca' && x.revocation?.via === 'api' && x.revocation.probe)?.revocation!.probe;
+      const probe = sessions.find((x) => x.site === s.site && x.scenario === 'revoca' && (x.revocation?.via === 'api' || !!x.revocation?.otherPage) && x.revocation.probe)?.revocation!.probe;
       const probeFailed = !!probe && !probe.uiOpened.length && !probe.cmpVisible && probe.urlAfter === probe.urlBefore;
       const revText =
         (rev ? `trovato, "${rev.text}" (${rev.how}${rev.afterChoiceOnly ? '; visibile solo dopo la scelta' : ''})` : 'non trovato') +

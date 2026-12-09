@@ -181,9 +181,21 @@ export class Collector {
 
   /** Revoca del consenso: da qui in poi gli elementi sono "dopo la revoca". */
   revokeEpoch: number | null = null;
+  private stageBeforeRevoke: Stage | null = null;
   markRevoke() {
+    if (this.stage !== 'revoca') this.stageBeforeRevoke = this.stage;
     this.stage = 'revoca';
     this.revokeEpoch = Date.now();
+  }
+
+  /**
+   * Cambio di pagina durante la revoca, prima del nuovo tentativo (es. ritorno alla prima pagina del percorso): il
+   * consenso è ancora quello dato, quindi ciò che si carica non è "dopo la revoca". Si riprende con `markRevoke`.
+   */
+  suspendRevoke() {
+    if (this.stage !== 'revoca' || this.stageBeforeRevoke === null) return;
+    this.stage = this.stageBeforeRevoke;
+    this.revokeEpoch = null;
   }
 
   /** Primo caricamento di pagina dopo la revoca: le richieste da qui in poi sono raccolta sulle pagine successive. */

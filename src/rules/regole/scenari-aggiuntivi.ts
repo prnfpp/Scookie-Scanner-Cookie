@@ -6,6 +6,10 @@ import { companyKey } from '../../report/summary.js';
 
 
 type Revocation = NonNullable<import('../../types.js').SessionResult['revocation']>;
+type SessionResult = import('../../types.js').SessionResult;
+
+/** Dopo il clic sul comando si è aperto qualcosa (finestra, pannello, banner o nuova pagina)? */
+const probeOpened = (pr: NonNullable<Revocation['probe']>) => pr.uiOpened.length > 0 || pr.cmpVisible || pr.urlAfter !== pr.urlBefore;
 
 /**
  * Come è stato revocato il consenso, per le descrizioni degli altri rilievi. La revoca simulata via API non si ripete in
@@ -112,10 +116,28 @@ export const revocaNonEseguibile: Rule = {
   defaultNorms: ['gdpr7', 'garante2021'],
   evaluate({ sessions }) {
     const out: RawFinding[] = [];
-    for (const s of sessions.filter((x) => x.scenario === 'revoca' && x.revocation?.outcome === 'eseguita' && x.revocation.via === 'api')) {
+    // revoca simulata via API, oppure riuscita solo dalla prima pagina del percorso dopo che sulla pagina dell'utente il
+    // comando non ha aperto nulla (il comando di quella pagina resta un fatto)
+    const otherOk = (x: SessionResult) => x.revocation?.via === 'link' && !!x.revocation.otherPage && !!x.revocation.probe && !probeOpened(x.revocation.probe);
+    for (const s of sessions.filter((x) => x.scenario === 'revoca' && x.revocation?.outcome === 'eseguita' && (x.revocation.via === 'api' || otherOk(x)))) {
       const r = s.revocation!;
       const pr = r.probe;
-      const opened = !!pr && (pr.uiOpened.length > 0 || pr.cmpVisible || pr.urlAfter !== pr.urlBefore);
+      const opened = !!pr && probeOpened(pr);
+      if (r.via === 'link') {
+        out.push({
+          site: s.site,
+          scenario: s.scenario,
+          pageUrl: pr!.urlBefore,
+          severity: 'media',
+          subjects: ['revoca'],
+          groupKey: 'nessuna-interfaccia-altra-pagina',
+          headline: `Il comando ${pr!.command} non ha aperto alcuna interfaccia per revocare il consenso (pagina ${pr!.urlBefore}); dalla prima pagina del percorso la revoca è riuscita`,
+          description: `Nello scenario "revoca" è stato cliccato il comando ${pr!.command} sulla pagina ${pr!.urlBefore}, in cui si trovava l'utente: dopo il clic non è comparsa alcuna finestra, pannello o pagina del gestore del consenso (stesso indirizzo, nessun elemento nuovo riconosciuto, nessun banner visibile). Tornati alla prima pagina del percorso (${r.otherPage}), il comando ha aperto l'interfaccia e il consenso è stato revocato con un clic, come farebbe un utente: i comportamenti osservati dopo la revoca hanno quindi prova piena. Il fatto riguarda la pagina indicata: chi si trova lì non può revocare da quel comando e deve cambiare pagina. Va confermato a vista in un browser normale.`,
+          details: [`Percorso della revoca: ${r.how}`, `Indirizzo prima/dopo il clic: ${pr!.urlBefore} / ${pr!.urlAfter}`],
+          evidence: sessionEvidence(s, ['4a-dopo-clic', '4-dopo-revoca']).filter((e) => !e.file.endsWith('.har')),
+        });
+        continue;
+      }
       const state = !pr ? 'senza-sonda' : opened ? 'interfaccia-aperta' : 'nessuna-interfaccia';
       const cmd = pr?.command ?? '';
       const headline =

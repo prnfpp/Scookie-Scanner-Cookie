@@ -1,6 +1,6 @@
 import type { Frame, Locator, Page } from 'playwright';
 import { readableFrame } from '../cmp/dom.js';
-import { maskPii, typedValuesFromUrl } from '../util/pii.js';
+import { maskPii, typedValuesFromUrl, undeclaredPersonal } from '../util/pii.js';
 import { registrableDomain } from '../util/domains.js';
 import type { Collector } from './collector.js';
 
@@ -41,6 +41,8 @@ export interface ReplayOutcome {
   seconds: number;
   /** Valori inseriti nei campi durante il percorso (i dati di prova registrati), per riconoscerli nelle richieste. */
   fills?: { value: string; hint: string }[];
+  /** Pagina in cui il percorso si è fermato e inizio del suo testo visibile: dice se il sito ha mostrato un'altra schermata. */
+  stopPage?: { url: string; text: string };
 }
 
 /** Valori dei campi di un percorso registrato, con il nome o l'etichetta del campo: sono i dati di prova da riconoscere. */
@@ -53,6 +55,19 @@ export function recordedFills(steps: RecordedStep[], siteUrl?: string): { value:
     for (const st of steps) for (const v of typedValuesFromUrl(st.url, (h) => registrableDomain(h) === domain)) byField.set(v.field, { value: v.value, hint: v.hint });
   }
   return [...byField.values()];
+}
+
+/**
+ * Valori del percorso che sembrano dati personali e non sono tra i dati di prova dichiarati (tipo e campo, mai il valore):
+ * il percorso non si salva e non si rigioca. I dati di prova vanno digitati come dichiarati in `datiDiProva`.
+ */
+export function undeclaredFills(steps: RecordedStep[], siteUrl?: string): string[] {
+  const out = new Set<string>();
+  for (const f of recordedFills(steps, siteUrl)) {
+    const tipo = undeclaredPersonal(f.value, f.hint);
+    if (tipo) out.add(`${tipo} (campo ${f.hint.replace(/\s+/g, ' ').trim().slice(0, 60)})`);
+  }
+  return [...out];
 }
 
 /** Il percorso contiene un campo riservato (password e simili): il valore non è registrato e non si può rigiocare. */
@@ -166,6 +181,14 @@ async function locate(page: Page, step: RecordedStep, timeout: number): Promise<
         const byText = f.getByText(step.text, { exact: true }).first();
         if (await byText.isVisible().catch(() => false)) return byText;
       }
+      // campi: il selettore registrato può essere cambiato (id generati, struttura diversa); si ripiega su etichetta,
+      // segnaposto o nome registrati, come li cercherebbe una persona
+      if (step.type !== 'click' && step.text) {
+        for (const alt of [f.getByLabel(step.text, { exact: true }), f.getByPlaceholder(step.text, { exact: true }), f.locator(`${step.tag || '*'}[name="${step.text.replace(/"/g, '\\"')}"]`)]) {
+          const el = alt.first();
+          if (await el.isVisible().catch(() => false)) return el;
+        }
+      }
     }
     await page.waitForTimeout(500);
   }
@@ -217,6 +240,9 @@ export async function replayJourney(page: Page, collector: Collector, path: Reco
   context.on('page', onPage);
   let done = 0;
   let stoppedAt: string | undefined;
+  let lastFilled: Locator | null = null;
+  let retyped = 0;
+  let stopPage: ReplayOutcome['stopPage'];
   try {
     for (const [i, step] of path.steps.entries()) {
       if (cur.isClosed()) cur = context.pages().filter((p) => !p.isClosed()).pop() ?? cur;
@@ -231,14 +257,30 @@ export async function replayJourney(page: Page, collector: Collector, path: Reco
         stoppedAt = `${describe(step, i)}: campo riservato (password o simile), il valore non è registrato`;
         break;
       }
-      const el = await locate(cur, step, 15000);
+      let el = await locate(cur, step, 15000);
+      // Campo appena compilato con un valore inserito tutto insieme: alcuni moduli (suggerimenti, verifiche sul valore,
+      // maschere) reagiscono solo ai tasti. Si riscrive il valore un carattere alla volta e si cerca di nuovo.
+      const prev = path.steps[i - 1];
+      // (anche quando l'elemento c'è ma resta nascosto, come un elenco di suggerimenti che non si è aperto)
+      if ((!el || !(await el.isVisible().catch(() => false))) && prev?.type === 'fill' && prev.value && lastFilled) {
+        await lastFilled.fill('', { timeout: 5000 }).catch(() => {});
+        await lastFilled.pressSequentially(prev.value, { delay: 60, timeout: 15000 }).catch(() => {});
+        await lastFilled.blur().catch(() => {});
+        await cur.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
+        const again = await locate(cur, step, 10000);
+        if (again && (await again.isVisible().catch(() => false))) retyped++;
+        el = again ?? el;
+      }
       if (!el) {
         stoppedAt = `${describe(step, i)}: elemento non trovato`;
         break;
       }
       try {
         if (step.type === 'click') await el.click({ timeout: 10000 }).catch(() => el.click({ timeout: 5000, force: true }));
-        else if (step.type === 'fill') await el.fill(step.value ?? '', { timeout: 10000 });
+        else if (step.type === 'fill') {
+          await el.fill(step.value ?? '', { timeout: 10000 });
+          lastFilled = el;
+        }
         else if (step.type === 'select') await el.selectOption(step.value ?? '', { timeout: 10000 });
         else await el.setChecked(!!step.checked, { timeout: 10000, force: true });
       } catch (e) {
@@ -252,10 +294,18 @@ export async function replayJourney(page: Page, collector: Collector, path: Reco
     }
     // l'ultima pagina del percorso resta aperta qualche secondo, come farebbe una persona
     await cur.waitForTimeout(3000).catch(() => {});
+    if (stoppedAt) {
+      // cosa mostrava il sito quando il percorso si è fermato (es. "targa non trovata", un'altra schermata del modulo)
+      const text = await cur
+        .evaluate(() => (document.body?.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 600))
+        .catch(() => '');
+      stopPage = { url: maskPii(cur.url()), text: maskPii(text) };
+      if (retyped) stoppedAt += ` (dopo ${retyped === 1 ? 'una riscrittura' : `${retyped} riscritture`} del campo precedente un carattere alla volta)`;
+    }
     await collector.snapshot(cur).catch(() => {});
   } finally {
     context.off('page', onPage);
   }
   const fills = recordedFills(path.steps, path.site);
-  return { pages, stepsDone: done, stepsTotal: path.steps.length, ...(fills.length ? { fills } : {}), ...(stoppedAt ? { stoppedAt } : {}), seconds: Math.round((Date.now() - started) / 1000), lastPage: cur };
+  return { pages, stepsDone: done, stepsTotal: path.steps.length, ...(fills.length ? { fills } : {}), ...(stoppedAt ? { stoppedAt } : {}), ...(stopPage ? { stopPage } : {}), seconds: Math.round((Date.now() - started) / 1000), lastPage: cur };
 }

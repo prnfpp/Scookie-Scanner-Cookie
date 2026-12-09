@@ -109,7 +109,7 @@ export const categoriaIncoerente: Rule = {
     const out: RawFinding[] = [];
     const rows = comparison.filter((r) => r.categoryIssue);
     // motivazione che il sito dà della categoria (descrizione nel centro preferenze), se letta
-    const reasonOf = (site: string, cat: string) => declared.find((d) => d.site === site)?.items.find((it) => it.declaredCategory === cat && it.categoryText)?.categoryText;
+    const reasonOf = (site: string, cat: string) => quoteWhole(declared.find((d) => d.site === site)?.items.find((it) => it.declaredCategory === cat && it.categoryText)?.categoryText);
     const platforms = (list: ComparisonRow[]) => [...new Set(list.map((r) => sessions.flatMap((s) => s.cookies).find((c) => c.name === r.name && c.classification.platform)?.classification.platform).filter((p): p is string => !!p))];
     for (const [key, list] of groupBy(rows, (r) => `${r.site}|${r.categoryIssue}|${r.categoryIssue === 'incoerente' ? r.declaredCategories.join(' + ') : ''}`)) {
       const r = list[0];
@@ -205,3 +205,15 @@ export const tecnicoDopoConsenso: Rule = {
     return out;
   },
 };
+
+/**
+ * Citazione del testo del sito: le rilevazioni fino alla 0.1.2 lo leggevano troncato a 1200 caratteri, anche a metà
+ * parola; si toglie la parola tagliata e si segnala che il testo è incompleto.
+ */
+export function quoteWhole(t: string | undefined): string | undefined {
+  if (!t) return t;
+  const s = t.trim();
+  if (/[.!?»")\]]$/.test(s) || s.endsWith('[…]')) return s;
+  // si toglie la parola tagliata, non l'ultima frase: può essere proprio quella che motiva la categoria
+  return `${s.replace(/\s+\S*$/, '')} […] (testo letto solo in parte: quello completo è nel centro preferenze del sito)`;
+}
