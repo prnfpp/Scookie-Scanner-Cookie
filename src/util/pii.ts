@@ -375,7 +375,11 @@ export function scrubTypedValues(text: string): string {
     for (const e of t.encoded) out = out.replace(new RegExp(esc(e.needle), e.ci ? 'gi' : 'g'), mask);
     for (const f of new Set(t.forms)) {
       for (const form of new Set([f, encodeURIComponent(f), encodeURIComponent(encodeURIComponent(f)), f.replace(/ /g, '+')])) {
-        const re = isText(t.tipo) ? new RegExp(`(?<![\\p{L}\\p{N}])${esc(form)}(?![\\p{L}\\p{N}])`, 'giu') : new RegExp(esc(form), 'gi');
+        // date, telefoni, targhe: non dentro altre cifre (es. un tempo dell'HAR 0.198503121…), che diventerebbero JSON
+        // non valido; il telefono anche con il prefisso internazionale davanti
+        const re = isText(t.tipo)
+          ? new RegExp(`(?<![\\p{L}\\p{N}])${esc(form)}(?![\\p{L}\\p{N}])`, 'giu')
+          : new RegExp(`(?<!\\d)${t.tipo === 'telefono' ? '(?:(?:\\+|00)?39)?' : ''}${esc(form)}(?!\\d)`, 'gi');
         out = out.replace(re, mask);
       }
     }

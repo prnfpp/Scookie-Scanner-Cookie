@@ -158,3 +158,17 @@ test('controllo 8: le prove di una parte attribuita a un altro sito (file con il
   assert.equal(runChecks({ findings: [g], quadro: emptyQuadro, sessions: [start, part], files: [{ path: `evidenze/har/${start.id}.har.gz` }], html: '' }).errori.filter((e) => e.id === 'prove').length, 1);
 });
 
+
+test('consegna: la pulizia non tocca le cifre dentro altri numeri (il JSON resta valido) e toglie il telefono anche con il prefisso', () => {
+  setTestData([]);
+  registerTypedEntry({ tipo: 'data', valore: '12/03/1985' });
+  registerTypedEntry({ tipo: 'telefono', valore: '333 1234567' });
+  const har = JSON.stringify({ t: 0.1985031234, d: 'nascita=19850312&x=1985-03-12', p: ['+393331234567', '00393331234567', 'tel=3331234567', 'n=13331234567'] });
+  const clean = scrubTypedValues(har);
+  const o = JSON.parse(clean) as { t: number; d: string; p: string[] };
+  assert.equal(o.t, 0.1985031234);
+  assert.doesNotMatch(o.d, /1985/);
+  assert.deepEqual(o.p.slice(0, 3).map((x) => /3331234567/.test(x)), [false, false, false]);
+  assert.equal(o.p[3], 'n=13331234567', 'numero diverso che contiene le stesse cifre');
+  setTestData([]);
+});
