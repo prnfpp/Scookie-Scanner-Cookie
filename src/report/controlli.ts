@@ -266,14 +266,21 @@ export function runChecks(i: ControlliInput): ControlliResult {
   }
 
   // 8. Le prove di una scheda vengono dalle sessioni dei suoi siti
-  const sessionSite = new Map(i.sessions.map((s) => [s.id, s.site]));
+  // id → siti: i file di una parte attribuita a un altro sito mantengono il nome della sessione di partenza
+  const sessionSite = new Map<string, Set<string>>();
+  const addSite = (id: string, site: string) => sessionSite.set(id, new Set([...(sessionSite.get(id) ?? []), site]));
+  for (const s of i.sessions) {
+    addSite(s.id, s.site);
+    if (s.attributedFrom) addSite(s.attributedFrom.session, s.site);
+  }
   for (const f of all) {
     const sites = new Set(f.sites?.length ? f.sites : [f.site]);
     for (const e of f.evidence) {
       const id = [...sessionSite.keys()].find((k) => e.file.includes(`/${k}.`) || e.file.includes(`/${k}_`) || e.file.includes(`_${k}_`));
       if (!id) continue;
       eseguiti++;
-      if (!sites.has(sessionSite.get(id)!)) err('prove', `${f.id}: la prova ${e.file} viene dalla sessione ${id}, attribuita a ${host(sessionSite.get(id)!)}, che non è un sito della scheda.`);
+      const from = [...sessionSite.get(id)!];
+      if (!from.some((x) => sites.has(x))) err('prove', `${f.id}: la prova ${e.file} viene dalla sessione ${id}, attribuita a ${from.map(host).join(', ')}, che non è un sito della scheda.`);
     }
   }
 

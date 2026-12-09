@@ -5,9 +5,11 @@ import { loadConfigText } from './config/load.js';
 import { identitaDiProva } from './util/identita-prova.js';
 import { registerTypedEntry, scrubTypedValues, setTestData, typedTestData, type TestEntry } from './util/pii.js';
 import { timestampForPath } from './util/misc.js';
+import { findingKey } from './report/html.js';
+import { applyReview, readReview, REVIEW_FILE } from './report/review.js';
 import { COLLECTED_FILE, loadCollected, regenerateRun, registerTypedFromCollected, type RunResult } from './run.js';
 
-/** File prodotti dal rapporto: nella copia si rifanno (come in "rigenera"). */
+/** File prodotti dal rapporto: nella copia si rifanno (come in "rigenera"). La revisione (revisione.csv) si tiene a parte. */
 const DERIVED = /^(report|report-rivisto)(-interattivo)?\.(html|pdf)$|^(dati|riepilogo|manifest|revisione-applicata)\.json$|^manifest\.json\.sha256$|\.csv$|^confronto-.*\.html$/;
 const TEXT = /\.(json|har|txt|csv|html)$/i;
 
@@ -51,10 +53,16 @@ export async function deliverRun(runDir: string, o: { pdf?: boolean; log?: (m: s
   mkdirSync(target, { recursive: true });
   let scrubbed = 0;
   const screenshots: string[] = [];
+  let review: string | null = null;
   const manualSessions = new Set([...collected.sessions, ...collected.discarded].filter((s) => s.manual || s.replay).map((s) => s.id));
   for (const file of walk(src)) {
     const rel = relative(src, file);
     const name = rel.split(/[\\/]/).pop() ?? rel;
+    if (rel === REVIEW_FILE) {
+      // i giudizi dell'operatore: la rigenerazione riscrive il modulo, si rimettono dopo (ripuliti come gli altri file)
+      review = scrubTypedValues(readFileSync(file, 'utf8'));
+      continue;
+    }
     if (DERIVED.test(name) || rel.startsWith(join('evidenze', 'rilievi')) || name === COLLECTED_FILE || name === '.DS_Store') continue;
     const dest = join(target, rel);
     mkdirSync(join(dest, '..'), { recursive: true });
@@ -91,5 +99,15 @@ export async function deliverRun(runDir: string, o: { pdf?: boolean; log?: (m: s
   );
   log(`Copia per la consegna in ${target}: ${typed.length} valori digitati tolti da ${scrubbed} file.`);
   const r = await regenerateRun(target, { pdf: o.pdf, log });
+  if (review !== null) writeFileSync(join(target, REVIEW_FILE), review);
+  const judged = review !== null ? [...(readReview(target)?.entries() ?? [])].filter(([, e]) => e.esito) : [];
+  if (judged.length) {
+    // rapporto rivisto della copia: stessi giudizi della rilevazione originale, sui dati ripuliti
+    const keys = new Set(r.findings.map(findingKey));
+    const lost = judged.filter(([k]) => !keys.has(k)).length;
+    if (lost) log(`Attenzione: ${lost} giudizi della revisione non corrispondono a nessuna scheda della copia (regole cambiate dalla rilevazione originale?): controllare il rapporto rivisto.`);
+    const rv = await applyReview(target, { pdf: o.pdf });
+    log(`Rapporto rivisto della copia: ${rv.html}`);
+  }
   return { ...r, scrubbed, screenshots };
 }

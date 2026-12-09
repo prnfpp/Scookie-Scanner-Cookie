@@ -205,3 +205,47 @@ test('rapporto rigenerato dai dati raccolti: dopo un errore nella fase finale e 
   assert.equal(idOf(r2.runDir), idOf(result.runDir));
   assert.equal(readFileSync(join(result.runDir, 'report.html'), 'utf8'), before);
 });
+
+test('dati digitati: né il rapporto rivisto né la copia per la consegna li contengono, e la consegna tiene la revisione', async () => {
+  const { readdirSync } = await import('node:fs');
+  const { gunzipSync } = await import('node:zlib');
+  const { applyReview, readReview, readReviewRows, writeReviewRows } = await import('../src/report/review.js');
+  const { deliverRun } = await import('../src/consegna.js');
+  const { setRevealTypedData, setTestData } = await import('../src/util/pii.js');
+  const TYPED = /AA123BB|AA%20?123%20?BB/i;
+  const read = (f: string) => (f.endsWith('.gz') ? gunzipSync(readFileSync(f)) : readFileSync(f)).toString('utf8');
+  const files = (d: string) => readdirSync(d, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
+  // AA123BB è la targa dell'identità fittizia predefinita (dichiarata, in chiaro): senza identità predefinita la stessa
+  // rilevazione la ha come valore digitato dall'operatore e non dichiarato
+  const dir = `${result.runDir}_digitati`;
+  cpSync(result.runDir, dir, { recursive: true });
+  for (const f of readdirSync(dir)) if (f !== 'raccolta.json' && f !== 'evidenze') rmSync(join(dir, f), { recursive: true, force: true });
+  const raccolta = JSON.parse(readFileSync(join(dir, 'raccolta.json'), 'utf8')) as { identitaPredefinita?: boolean };
+  raccolta.identitaPredefinita = false;
+  writeFileSync(join(dir, 'raccolta.json'), JSON.stringify(raccolta));
+  await regenerateRun(dir, { pdf: false, log: () => {} });
+  assert.ok((JSON.parse(readFileSync(join(dir, 'dati.json'), 'utf8')) as { datiDigitati: { valore: string }[] }).datiDigitati.some((e) => e.valore === 'AA123BB'));
+  assert.doesNotMatch(read(join(dir, 'report.html')), TYPED, 'il rapporto originale la maschera');
+  // il valore digitato c'è davvero nelle prove grezze (altrimenti il test non dimostra nulla)
+  assert.ok(files(dir).some((f) => /\.har(\.gz)?$/.test(f) && TYPED.test(read(f))), 'HAR con la targa digitata');
+  const key = readReviewRows(dir)[0].chiave;
+  writeReviewRows(dir, [{ chiave: key, esito: 'falso positivo', nota: 'visto con targa AA123BB' }]);
+  // come in un processo nuovo o nell'interfaccia dopo l'audit di un altro cliente: dati di prova vuoti o diversi
+  setTestData([]);
+  setRevealTypedData(true);
+  try {
+    await applyReview(dir, { pdf: false });
+    for (const f of ['report-rivisto.html', 'report-rivisto-interattivo.html']) assert.doesNotMatch(read(join(dir, f)), TYPED, f);
+    setTestData([]);
+    setRevealTypedData(true);
+    const r = await deliverRun(dir, { pdf: false, log: () => {} });
+    const leaks = files(r.runDir).filter((f) => !/\.(png|jpe?g|webp)$/i.test(f) && TYPED.test(read(f)));
+    assert.deepEqual(leaks, [], 'nessun file della consegna contiene la targa');
+    // la revisione arriva nella copia, con il suo rapporto rivisto
+    assert.equal(readReview(r.runDir)!.get(key)?.esito, 'falso positivo');
+    assert.ok(existsSync(join(r.runDir, 'report-rivisto.html')), 'rapporto rivisto nella consegna');
+  } finally {
+    setTestData([]);
+    setRevealTypedData(false);
+  }
+});
