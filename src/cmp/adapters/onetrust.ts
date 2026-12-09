@@ -141,7 +141,9 @@ export const onetrust = selectorAdapter({
           const group = g.GroupName ?? '';
           const status = (g.Status ?? '').toLowerCase();
           // testo della categoria nel centro preferenze (senza marcatori HTML): è la motivazione che il sito dà agli utenti
-          const descr = (g.GroupDescription ?? '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200);
+          const descrFull = (g.GroupDescription ?? '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+          // testo completo fino a un limite ampio; se lo supera si chiude all'ultima frase intera (il rapporto lo cita)
+          const descr = descrFull.length > 5000 ? `${descrFull.slice(0, 5000).replace(/[^.!?;:]*$/, '')} […]` : descrFull;
           for (const c of [...(g.Cookies ?? []), ...(g.FirstPartyCookies ?? [])]) {
             if (c.Name) out.push({ name: c.Name, host: c.Host ?? '', kind: 'cookie', group, status, descr });
           }

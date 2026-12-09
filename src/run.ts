@@ -31,7 +31,7 @@ import { identitaDiProva } from './util/identita-prova.js';
 import { registrableDomain } from './util/domains.js';
 import { maskTypedText, registerTypedValue, setRevealTypedData, setTestData, typedTestData, typedValuesFromUrl } from './util/pii.js';
 import { keepAwake } from './util/awake.js';
-import { hasSecretStep, recordedFills, type RecordedPath } from './browser/replay.js';
+import { hasSecretStep, recordedFills, undeclaredFills, type RecordedPath } from './browser/replay.js';
 import { findingScore } from './report/summary.js';
 import { consolidateByVendor } from './report/consolidate.js';
 import { attributeByHost, checkDeclared } from './report/attribution.js';
@@ -503,6 +503,15 @@ async function runAuditInner(loaded: LoadedConfig, opts: RunOptions, config: Aud
         d.notes.push('Percorso registrato in precedenza ignorato: contiene un campo riservato (password o simile), che non si registra.');
         recording = null;
       }
+      // Percorso con valori che sembrano dati personali non dichiarati (es. una targa vera): rigiocarlo li ripeterebbe
+      // in ogni sessione, nei file di traffico e nei dati. Si torna alla navigazione manuale, con i dati di prova.
+      const undeclared = recording ? undeclaredFills(recording.steps, recording.site) : [];
+      if (undeclared.length) {
+        const msg = `Percorso registrato ignorato: contiene valori che sembrano dati personali e non sono tra i dati di prova dichiarati (${undeclared.join('; ')}). Va rifatta la navigazione manuale digitando solo i dati di prova (datiDiProva o identità fittizia predefinita).`;
+        log(`  ${msg}`);
+        d.notes.push(msg);
+        recording = null;
+      }
       // I valori del percorso registrato sono i dati di prova di questa esecuzione: vanno riconosciuti nelle richieste
       // già durante la raccolta, come quelli digitati in una navigazione manuale
       if (recording) for (const f of recordedFills(recording.steps, recording.site)) registerTypedValue(f.value, f.hint);
@@ -603,6 +612,13 @@ async function runAuditInner(loaded: LoadedConfig, opts: RunOptions, config: Aud
           j.d.notes.push('Percorso della navigazione manuale non registrato per le esecuzioni successive: contiene un campo riservato (password o simile).');
           continue;
         }
+        const undeclared = undeclaredFills(best.manual!.steps!, j.site.url);
+        if (undeclared.length) {
+          const msg = `Percorso della navigazione manuale non salvato per le esecuzioni successive: contiene valori che sembrano dati personali e non sono tra i dati di prova dichiarati (${undeclared.join('; ')}). Rigiocato, li ripeterebbe in ogni sessione. Rifare la navigazione digitando solo i dati di prova (datiDiProva o identità fittizia predefinita).`;
+          log(`ATTENZIONE: ${msg}`);
+          j.d.notes.push(msg);
+          continue;
+        }
         const rec: RecordedPath = { site: j.site.url, start: j.plans.find((p) => p.manual)!.pages[0], savedAt: new Date().toISOString(), fromSession: best.id, steps: best.manual!.steps! };
         const path = recordingPath(loaded, j.site.url);
         mkdirSync(dirname(path), { recursive: true });
@@ -655,7 +671,7 @@ async function runAuditInner(loaded: LoadedConfig, opts: RunOptions, config: Aud
         // un banner visto nelle navigazioni manuali dello stesso sito basta per eseguire tutti gli scenari
         if (base.length && !base.some(hasBanner) && !job.manual.some((s) => valid0(s) && hasBanner(s))) {
           const skipped = [...new Set(choicePlans.map((p) => p.scenario))];
-          d.skippedChoice = { scenarios: skipped, sessions: base.length };
+          d.skippedChoice = { scenarios: skipped, sessions: base.length, ids: choicePlans.map((p) => p.id) };
           log(`    nessun banner in ${nWords(base.length, 'sessione', 'sessioni')} "nessuna azione": scenari con scelta non eseguiti (${skipped.join(', ')})`);
           progress.skip(d.site, choicePlans.length);
           choicePlans.length = 0;

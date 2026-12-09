@@ -278,13 +278,26 @@ export async function performRevocation(
   revokePage?: string,
   /** Chiamata subito dopo il clic sul comando della pagina (per fotografare cosa si è aperto). */
   onAfterClick?: () => Promise<void>,
+  /**
+   * Prima pagina del percorso: se nella pagina corrente il comando manca o non apre nulla, lo si cerca lì (come farebbe
+   * un utente che torna alla home) prima della pagina dedicata e dell'API. `leave` e `arrive` delimitano il cambio di
+   * pagina, che avviene ancora con il consenso dato: non è "dopo la revoca".
+   */
+  retry?: { page: string; leave: () => void; arrive: () => void },
 ): Promise<RevocationOutcome> {
   const probe: { value?: RevocationProbe } = {};
-  const res = await performRevocationSteps(page, banner, waitAfterMs, bannerWaitMs, revokePage, probe, onAfterClick);
+  const res = await performRevocationSteps(page, banner, waitAfterMs, bannerWaitMs, revokePage, probe, onAfterClick, retry);
   return probe.value ? { ...res, probe: probe.value } : res;
 }
 
-type RevocationOutcome = { outcome: 'eseguita' | 'non-trovata'; how: string; via: 'link' | 'pagina' | 'api' | null; probe?: RevocationProbe };
+type RevocationOutcome = {
+  outcome: 'eseguita' | 'non-trovata';
+  how: string;
+  via: 'link' | 'pagina' | 'api' | null;
+  probe?: RevocationProbe;
+  /** Revoca eseguita con il comando di un'altra pagina (la prima del percorso), dopo che sulla pagina corrente non ha funzionato. */
+  otherPage?: string;
+};
 
 /** Elementi dell'interfaccia del consenso (finestre, pannelli, contenitori dei gestori) visibili adesso, per nome. */
 const CONSENT_UI = '[role="dialog"],[aria-modal="true"],#onetrust-pc-sdk,#onetrust-banner-sdk,#CybotCookiebotDialog,#usercentrics-root,#iubenda-cs-banner,#didomi-host,.cky-consent-container,.cmplz-cookiebanner,[id*="cookie" i],[id*="consent" i],[class*="cookie" i],[class*="consent" i],[class*="privacy-" i]';
@@ -318,10 +331,20 @@ async function performRevocationSteps(
   revokePage: string | undefined,
   probe: { value?: RevocationProbe },
   onAfterClick?: () => Promise<void>,
+  retry?: { page: string; leave: () => void; arrive: () => void },
 ): Promise<RevocationOutcome> {
-  // Prima il comando nella pagina, come farebbe un utente; se manca o non funziona, la pagina dedicata; infine l'API.
+  // Prima il comando nella pagina, come farebbe un utente; se manca o non funziona, quello della prima pagina del
+  // percorso; poi la pagina dedicata; infine l'API.
   const notes: string[] = [];
-  {
+  const same = (a: string, b: string) => a.replace(/[#?].*$/, '').replace(/\/$/, '') === b.replace(/[#?].*$/, '').replace(/\/$/, '');
+  for (const other of [null, ...(retry && !same(retry.page, page.url()) ? [retry.page] : [])]) {
+    if (other) {
+      retry!.leave();
+      await page.goto(other, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+      await page.waitForLoadState('load', { timeout: 10000 }).catch(() => {});
+      await page.waitForTimeout(1500);
+      retry!.arrive();
+    }
     const found = await findRevokeInPage(page);
     const link = found?.frame.locator('[data-scookie-revoke]').first();
     if (found && link) {
@@ -337,7 +360,8 @@ async function performRevocationSteps(
         await page.waitForTimeout(2500);
         uiAfter = await consentUiSnapshot(page);
       }
-      probe.value = {
+      // la sonda descrive il primo tentativo (la pagina in cui si trovava l'utente): è quella che dice se il comando funziona lì
+      if (!probe.value) probe.value = {
         command: label,
         urlBefore,
         urlAfter: page.url(),
@@ -346,13 +370,20 @@ async function performRevocationSteps(
       };
       await onAfterClick?.().catch(() => {});
       const r = await performChoice(page, 'rifiuta', banner, waitAfterMs, bannerWaitMs, undefined, false);
-      if (r.outcome === 'eseguito') return { outcome: 'eseguita', via: 'link', how: `click su ${label}, poi rifiuto ${r.clicked?.length ? `con ${r.clicked.join(', poi ')}` : `(${r.detail})`}` };
-      notes.push(`click su ${label}, ma rifiuto non eseguito (${r.detail})`);
-    }
+      if (r.outcome === 'eseguito') {
+        const how = `click su ${label}, poi rifiuto ${r.clicked?.length ? `con ${r.clicked.join(', poi ')}` : `(${r.detail})`}`;
+        return other
+          ? { outcome: 'eseguita', via: 'link', otherPage: other, how: `${notes.length ? notes.join('; ') : 'nessun comando nella pagina'}; tornati alla prima pagina del percorso (${other}): ${how}` }
+          : { outcome: 'eseguita', via: 'link', how };
+      }
+      notes.push(`${other ? `sulla prima pagina del percorso (${other}) ` : ''}click su ${label}, ma rifiuto non eseguito (${r.detail})`);
+    } else if (other) notes.push(`nessun comando nemmeno sulla prima pagina del percorso (${other})`);
   }
   if (revokePage) {
+    retry?.leave();
     await page.goto(revokePage, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
     await page.waitForTimeout(1500);
+    retry?.arrive();
     // nella pagina di gestione dei cookie di solito c'è il pulsante che riapre il banner
     let reopened = false;
     for (const f of frames(page)) {

@@ -290,7 +290,7 @@ ${r.configFile ? `<tr><td>Configurazione</td><td><code>${esc(r.configFile)}</cod
 <tr><td>User agent</td><td><code>${esc(r.userAgent)}</code>${r.userAgentManual ? `<br><span class="muted">navigazioni manuali (browser con finestra):</span> <code>${esc(r.userAgentManual)}</code>` : ''}${config.browser.uaNormale ? '<br><span class="muted">Esecuzione di controllo: user agent di un browser comune, senza la dichiarazione dello strumento, e browser che non si dichiara automatizzato (navigator.webdriver falso).</span>' : ''}</td></tr>
 <tr><td>Lingua / fuso orario</td><td>${esc(config.browser.locale)} / ${esc(config.browser.timezone)}</td></tr>
 <tr><td>Paese di uscita</td><td>dichiarato ${esc(r.exit.declared)}; ${r.exit.verified ? `rilevato <strong>${esc(r.exit.country)}</strong> (fonte ${esc(r.exit.source)}; l'indirizzo IP è in <code>manifest.json</code>)` : 'non rilevato'}${config.browser.proxy ? ' — tramite proxy' : ''}<br><span class="muted">${esc(r.exit.note)}</span></td></tr>
-<tr><td>Scenari di consenso</td><td>${esc(config.scenari.attivi.join(', '))} — modalità "${esc(config.scenari.modalita)}", ${config.scenari.pagineDopoScelta} pagine visitate dopo la scelta${r.discovery.filter((d) => d.skippedChoice).map((d) => `<br><span class="muted">${esc(host(d.site))}: eseguito solo "nessuna-azione"; scenari con scelta non eseguiti perché nessun banner è comparso in ${nWords(d.skippedChoice!.sessions, 'sessione', 'sessioni')} (opzione <code>scenari.saltaSenzaBanner</code>)</span>`).join('')}</td></tr>
+<tr><td>Scenari di consenso</td><td>${esc(config.scenari.attivi.join(', '))} — modalità "${esc(config.scenari.modalita)}", ${config.scenari.pagineDopoScelta} pagine visitate dopo la scelta${r.discovery.filter((d) => d.skippedChoice).map((d) => `<br><span class="muted">${esc(host(d.site))}: eseguito solo "nessuna-azione"; scenari con scelta non eseguiti perché nessun banner è comparso in ${nWords(d.skippedChoice!.sessions, 'sessione', 'sessioni')} (opzione <code>scenari.saltaSenzaBanner</code>)${d.skippedChoice!.ids?.length ? `; i numeri di sessione ${esc(idRanges(d.skippedChoice!.ids))}, assegnati prima dell'esecuzione, restano quindi senza sessione` : ''}</span>`).join('')}</td></tr>
 <tr><td>Ripetizioni</td><td>${reps > 1 ? `ogni scenario ripetuto ${reps} volte, ogni volta con un profilo browser nuovo` : 'ogni scenario eseguito una volta, con un profilo browser nuovo'}</td></tr>
 ${declaredTest.length || r.typedData?.length ? `<tr><td>Dati di prova</td><td>${dataDiProvaCell(declaredTest, r.typedData ?? [], !!r.defaultIdentity && !config.datiDiProva?.length, !!config.report.mostraDatiDigitati)}</td></tr>` : ''}
 <tr><td>Protocollo di osservazione</td><td>Per ogni pagina: caricamento completo, attesa della rete inattiva (max 5 s), attesa fissa di ${config.protocollo.attesaDopoCaricamento} ms${config.protocollo.scroll ? `, movimento del mouse e scroll con la rotella fino a fondo pagina (al massimo 12 passi) e attesa di ${config.protocollo.attesaDopoScroll} ms` : ''}. Sulla prima pagina il banner viene fotografato e l'eventuale scelta avviene <em>prima</em> dello scroll; dopo la scelta si attendono ${config.protocollo.attesaDopoScelta} ms. In tutti gli scenari con scelta il percorso dopo la scelta è lo stesso: si ricarica la pagina di partenza e si visitano le stesse pagine nello stesso ordine; nello scenario di revoca lo stesso percorso si ripete dopo la revoca. Pausa tra sessioni: ${config.protocollo.pausaTraSessioni} ms.</td></tr>
@@ -635,7 +635,7 @@ ${[...third]
     if (skipped || (noBannerLim.has(site) && degenerate.length)) {
       const n = skipped?.sessions ?? validAll.filter((s) => s.site === site).length;
       const which = skipped?.scenarios ?? [...new Set(degenerate.map((s) => s.scenario))];
-      notSeen.push(`${host(site)}: scenari con scelta non eseguiti: nessun banner rilevato in ${nWords(n, 'sessione', 'sessioni')} (${which.join(', ')}).`);
+      notSeen.push(`${host(site)}: scenari con scelta non eseguiti: nessun banner rilevato in ${nWords(n, 'sessione', 'sessioni')} (${which.join(', ')}).${skipped?.ids?.length ? ` I numeri di sessione ${idRanges(skipped.ids)} erano riservati a questi scenari e non sono usati.` : ''}`);
     }
     const notDone = (sc: string) => ss.filter((s) => s.scenario === sc && !s.manual && !s.replay && s.interaction.outcome !== 'eseguito' && !s.unreachable && !s.blocked);
     for (const sc of ['rifiuta', 'accetta', 'personalizza', 'chiudi'] as const) {
@@ -707,7 +707,21 @@ export function dataDiProvaCell(declared: TestEntry[], typed: TestEntry[], defau
       `${defaultIdentity ? "Identità fittizia predefinita dello strumento, proposta all'operatore per le navigazioni manuali" : 'Dichiarati nella configurazione, fittizi o concordati con il committente'}: ${declared.map((t) => `${esc(t.etichetta || t.tipo)} <code>${esc(t.valore)}</code>`).join('; ')}.`,
     );
   if (typed.length && reveal) parts.push(`Inseriti nei moduli durante le navigazioni manuali: ${typed.map((t) => `${esc(t.etichetta || t.tipo)} <code>${esc(t.valore)}</code>`).join('; ')}.`);
-  else if (typed.length) parts.push('Altri valori inseriti nei moduli durante le navigazioni manuali non sono riportati: nei rilievi compaiono come segnaposto (es. «[targa digitato]»).');
+  else if (typed.length) parts.push('Altri valori inseriti nei moduli durante le navigazioni manuali non sono riportati: nei rilievi compaiono come segnaposto (es. «[targa digitato]»). Nei file grezzi di questa rilevazione (HAR, dati.json, raccolta.json) restano in chiaro: al committente va consegnata la copia prodotta dal comando "consegna", che li toglie.');
   parts.push(`Questi valori, e il codice fiscale che il sito ne calcola, sono riconosciuti in ogni forma; gli altri valori che somigliano a dati personali sono mascherati.`);
   return parts.join(' ');
+}
+
+/** Numeri di sessione compatti per il rapporto: S106, S107, S108 → "S106–S108". */
+export function idRanges(ids: string[]): string {
+  const ns = [...new Set(ids.map((id) => Number(/^S(\d+)/.exec(id)?.[1])).filter((n) => Number.isFinite(n)))].sort((a, b) => a - b);
+  const pad = (n: number) => `S${String(n).padStart(3, '0')}`;
+  const out: string[] = [];
+  for (let i = 0; i < ns.length; i++) {
+    let j = i;
+    while (j + 1 < ns.length && ns[j + 1] === ns[j] + 1) j++;
+    out.push(j > i ? `${pad(ns[i])}–${pad(ns[j])}` : pad(ns[i]));
+    i = j;
+  }
+  return out.join(', ');
 }

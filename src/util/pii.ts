@@ -228,6 +228,32 @@ export function registerTypedValue(value: string, hint = '', field?: string): Te
 }
 
 /**
+ * Valore che ha la forma o il nome di campo di un dato personale (targa, nome, data, email…) e non è tra i dati di prova
+ * dichiarati (o dell'identità fittizia predefinita): un percorso che lo contiene non si salva e non si rigioca, perché
+ * ripeterebbe un dato forse reale in ogni sessione. Restituisce il tipo riconosciuto.
+ */
+export function undeclaredPersonal(value: string, hint = ''): TestType | null {
+  let v = value.trim();
+  if (v.length < 4 || v.length > 80) return null;
+  const g = guessType(v, hint);
+  if (!g) return null;
+  if (g.tipo === 'data') {
+    v = tidyDate(v);
+    // date di un modulo (decorrenza, scadenza) non sono dati personali: solo la data di nascita o un anno da nascita
+    const year = Number(canon('data', v).slice(0, 4));
+    if (g.label !== 'data di nascita' && !(year > 1900 && year <= 2010)) return null;
+  }
+  const declared = testData.filter((t) => !t.typed);
+  if (declared.some((t) => t.tipo === g.tipo && t.canon === canon(g.tipo, v))) return null;
+  // nome e cognome dichiarati separatamente e digitati in un solo campo (o viceversa)
+  if (g.tipo === 'nome') {
+    const words = new Set(declared.filter((t) => t.tipo === 'nome').flatMap((t) => t.canon.split(' ')));
+    if (canon('nome', v).split(' ').every((w) => words.has(w))) return null;
+  }
+  return g.tipo;
+}
+
+/**
  * Valori con nome di dato personale negli indirizzi delle pagine del sito durante una navigazione manuale (es. il
  * modulo della home che apre /preventivo?dataNascita=…&targa=…): li ha inseriti l'operatore, anche quando il campo non
  * li ha consegnati come testo digitato (calendari, campi composti, selettori). Solo pagine del dominio indicato.

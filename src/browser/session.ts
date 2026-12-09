@@ -258,7 +258,11 @@ export async function runSession(browser: Browser, plan: SessionPlan, env: Sessi
     shotPage = lastPage;
     replay = { ...r, recordedAt: plan.replay!.savedAt, fromSession: plan.replay!.fromSession };
     env.log?.(`    percorso registrato: ${r.stepsDone}/${r.stepsTotal} passi${r.stoppedAt ? `; interrotto al ${r.stoppedAt}` : ''}`);
-    if (r.stoppedAt) errors.push(`percorso registrato interrotto al ${r.stoppedAt}: il sito può essere cambiato, va registrato di nuovo`);
+    if (r.stoppedAt) {
+      const where = r.stopPage ? `; pagina mostrata: ${r.stopPage.url}${r.stopPage.text ? `, che inizia con «${r.stopPage.text.slice(0, 300)}»` : ''} (screenshot "3-percorso-interrotto")` : '';
+      errors.push(`percorso registrato interrotto al ${r.stoppedAt}${where}: il sito può aver mostrato un'altra schermata (es. un valore non accettato) o essere cambiato; va controllato lo screenshot e, se serve, registrato di nuovo il percorso`);
+      await shot('3-percorso-interrotto');
+    }
     await shot('3-fine');
   };
   const runManual = async () => {
@@ -405,7 +409,9 @@ export async function runSession(browser: Browser, plan: SessionPlan, env: Sessi
         // Scenario "revoca": dopo aver navigato con il consenso, lo si revoca e si torna sulla prima pagina.
         if (plan.scenario === 'revoca' && interaction.outcome === 'eseguito' && !blocked) {
           collector.markRevoke();
-          const rev = await performRevocation(page, banner, p.attesaDopoScelta, bannerWait, plan.revokePage, () => shot('4a-dopo-clic-comando-revoca'));
+          // se nella pagina corrente il comando non funziona, si riprova dalla prima pagina del percorso
+          const retry = { page: first, leave: () => collector.suspendRevoke(), arrive: () => collector.markRevoke() };
+          const rev = await performRevocation(page, banner, p.attesaDopoScelta, bannerWait, plan.revokePage, () => shot('4a-dopo-clic-comando-revoca'), retry);
           await shot('4-dopo-revoca');
           const remaining = (await context.cookies())
             .filter((c) => NON_TECHNICAL.has(env.classifier.classifyName(c.name, c.domain).category))
