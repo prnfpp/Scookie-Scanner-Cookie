@@ -1,7 +1,8 @@
-import { executedScenario } from '../rules/helpers.js';
+import { executedScenario, LEVEL_RANK, repeatsFor, RULE_MOMENT, type EvidenceLevel } from '../rules/helpers.js';
 import type { ComparisonRow, DeclaredSet, Finding, SessionResult } from '../types.js';
 import { firstLayerOf } from './banner-layer.js';
-import type { Quadro } from './quadro.js';
+import { itemPhrase, solidityItems, type MatrixCell, type MatrixRow, type Quadro, type SolidityItem } from './quadro.js';
+import { companyKey, vendorKey } from './summary.js';
 
 /**
  * Controlli di coerenza del rapporto, eseguiti a ogni generazione (run, rigenera, revisione).
@@ -299,6 +300,12 @@ export function runChecks(i: ControlliInput): ControlliResult {
     }
   }
 
+  // 7. Ripetibilità e livello di prova: Mappa, schede e fatti principali dicono la stessa cosa (errori, non avvisi)
+  for (const m of repeatabilityChecks(i, all)) {
+    eseguiti++;
+    if (m) err('ripetibilita', m);
+  }
+
   // 6. Tono: nessun giudizio e nessun consiglio nei testi generati (Parte A, metodo, testi delle regole)
   const a = text.indexOf('Parte A — Il quadro', text.indexOf('Parte A — Il quadro') + 1);
   const b = text.indexOf('Parte B — Schede tecniche', a);
@@ -312,4 +319,97 @@ export function runChecks(i: ControlliInput): ControlliResult {
   }
 
   return { eseguiti, errori, avvisi };
+}
+
+// --- ripetibilità ---------------------------------------------------------------------------------------------------
+
+const MATRIX_MOMENT: Record<string, string> = { prima: 'prima', rifiuta: 'rifiuta', accetta: 'accetta', revoca: 'revoca' };
+const cls = (l: EvidenceLevel | undefined) => (!l ? 'non-osservato' : l === 'risorsa' ? 'risorse' : 'attivo');
+const rank = (l: EvidenceLevel | undefined) => (l ? LEVEL_RANK[l] : 0);
+const fmt = (x: { seen: number; of: number; manual?: boolean; level?: EvidenceLevel }) => `${x.manual ? 'solo manuale' : `${x.seen}/${x.of}`}${x.level ? ` ${x.level}` : ''}`;
+const fmtCell = (c: MatrixCell) => `${c.state}${c.manual ? ' manuale' : ` ${c.seen ?? 0}/${c.of ?? 0}`}${c.manualSeen ? ' solo manuale' : ''}`;
+
+/**
+ * Accordo tra una voce (strumento × sito × momento, da una scheda o da un fatto) e la cella della Mappa della sua
+ * azienda. La cella riunisce gli strumenti dell'azienda e conta le ripetizioni con dati inviati o identificativi
+ * (● ) o con sole risorse (◐): per un'azienda con un solo strumento, allo stesso livello, i numeri coincidono; con più
+ * strumenti la cella non può dire meno della voce. Restituisce il disaccordo, o null.
+ */
+function cellDisagreement(x: { seen: number; of: number; manual?: boolean; level?: EvidenceLevel }, row: MatrixRow, cell: MatrixCell): string | null {
+  const want = cls(x.level);
+  if (cell.state === 'non-verificabile') return `la Mappa dice non verificabile, la scheda ${fmt(x)}`;
+  if (rank(cell.level) < rank(x.level)) return `la Mappa dice ${fmtCell(cell)} (livello ${cell.level ?? 'nessuno'}), la scheda ${fmt(x)}`;
+  if (cell.state !== want) return null; // la cella è più forte per un altro strumento della stessa azienda
+  if (x.manual) {
+    if (!cell.manual && !cell.manualSeen && (cell.seen ?? 0) === 0) return `la Mappa dice ${fmtCell(cell)} senza sessione manuale, la scheda ${fmt(x)}`;
+    if (row.tools.length === 1 && !cell.manual && (cell.seen ?? 0) > 0) return `la Mappa dice ${fmtCell(cell)}, la scheda ${fmt(x)}`;
+    return null;
+  }
+  if (cell.manual) return `la Mappa dice ${fmtCell(cell)}, la scheda ${fmt(x)}`;
+  if ((cell.of ?? 0) !== x.of) return `la Mappa dice ${fmtCell(cell)}, la scheda ${fmt(x)}`;
+  const exact = row.tools.length === 1 && x.level !== 'identificativo';
+  if (exact ? cell.seen !== x.seen : (cell.seen ?? 0) < x.seen) return `la Mappa dice ${fmtCell(cell)}, la scheda ${fmt(x)}`;
+  return null;
+}
+
+/** Una voce per ogni verifica: il messaggio d'errore, o null se la verifica è riuscita. */
+function repeatabilityChecks(i: ControlliInput, all: Finding[]): (string | null)[] {
+  const out: (string | null)[] = [];
+  const rows = i.quadro.matrice?.rows ?? [];
+  const cellOf = (tool: string, momentId: string, site: string) => {
+    const m = MATRIX_MOMENT[momentId];
+    const row = rows.find((r) => r.vendor === companyKey(tool));
+    const cell = m && row ? row.cells[m as keyof MatrixRow['cells']]?.find((c) => c.site === site) : undefined;
+    return row && cell ? { row, cell } : null;
+  };
+  const origin = (h: string) => i.sessions.find((s) => host(s.site) === h)?.site ?? h;
+  // a) schede ↔ Mappa: ogni sezione di tracciamento, sito per sito
+  // solo le sezioni con la ripetibilità per livello (repeatsFor): i rilievi di rilevazioni generate con versioni
+  // precedenti (es. revisione di un rapporto vecchio) non hanno il livello e non si confrontano
+  const parts = all.filter((f) => RULE_MOMENT[f.ruleId] && f.subjects?.[0] && f.repeats?.perSite?.length && f.repeats.perSite.every((p) => p.level) && !f.parts?.length);
+  for (const p of parts) {
+    for (const x of solidityItems([p])) {
+      const c = cellOf(x.tool, x.momentId, x.site);
+      if (!c) continue;
+      const d = cellDisagreement(x, c.row, c.cell);
+      out.push(d ? `${p.id} (${x.tool}, ${x.moment}, ${x.site}): ${d}.` : null);
+      // il testo della sezione rispetta il livello della cella: niente dati inviati o identificativi dove la Mappa dice ◐
+      if (c.cell.state === 'risorse' && c.row.tools.length === 1) out.push(/riceve(re)? dati|scriv\w* (un )?identificativ/i.test(p.headline ?? '') ? `${p.id} (${x.tool}, ${x.moment}, ${x.site}): il testo dice «${p.headline}», la Mappa solo risorse scaricate.` : null);
+    }
+  }
+  // b) fatti ↔ schede ↔ Mappa
+  for (const fact of i.quadro.fatti ?? []) {
+    const items: SolidityItem[] = fact.solidityItems ?? [];
+    if (!items.length) continue;
+    const cardParts = all.filter((f) => fact.findings.includes(f.id) && RULE_MOMENT[f.ruleId]);
+    for (const x of items) {
+      // la voce del fatto è quella di una sezione delle schede citate
+      const twin = cardParts.flatMap((p) => solidityItems([p])).find((y) => y.tool === x.tool && y.momentId === x.momentId && y.site === x.site && y.seen === x.seen && y.of === x.of && !!y.manual === !!x.manual && y.level === x.level);
+      out.push(twin ? null : `Fatto ${fact.n} (${x.tool}, ${x.moment}, ${x.site}): ${fmt(x)} non corrisponde a nessuna sezione delle schede ${fact.findings.join(', ')}.`);
+      const c = cellOf(x.tool, x.momentId, x.site);
+      if (c) {
+        const d = cellDisagreement(x, c.row, c.cell);
+        out.push(d ? `Fatto ${fact.n} (${x.tool}, ${x.moment}, ${x.site}): ${d.replace('la scheda', 'il fatto')}.` : null);
+      }
+      // «identificativi»: almeno un cookie o una chiave di storage dello strumento, nel momento e sul sito
+      if (x.level === 'identificativo') {
+        const r = repeatsFor(i.sessions, origin(x.site), (t) => vendorKey(t) === x.tool, x.momentId, { atLeast: 'identificativo' });
+        // dopo la scelta vale anche un identificativo rimasto nel browser (scritto prima e non riscritto)
+        const resid = repeatsFor(i.sessions, origin(x.site), (t) => vendorKey(t) === x.tool, x.momentId, { atLeast: 'identificativo', residual: true });
+        const found = r.seen > 0 || r.manualOnly || resid.seen > 0 || resid.manualOnly;
+        out.push(found ? null : `Fatto ${fact.n}: «identificativi» per ${x.tool} (${x.moment}, ${x.site}), ma nei dati non c'è alcun cookie o chiave di storage dello strumento.`);
+      }
+    }
+    // una frase unica vale solo se tutti gli strumenti hanno lo stesso livello e la stessa ripetibilità
+    const phrases = new Set(items.map(itemPhrase));
+    const single = /^(Osservato|Ripetibilità)\b/.test(fact.solidity);
+    out.push(single && phrases.size > 1 ? `Fatto ${fact.n}: una frase unica («${fact.solidity}») per strumenti con livello o ripetibilità diversi (${[...phrases].join(' · ')}).` : null);
+    if (single && /prova: identificativi/.test(fact.solidity)) {
+      const without = [...new Set(items.filter((x) => x.level !== 'identificativo').map((x) => x.tool))];
+      out.push(without.length ? `Fatto ${fact.n}: «prova: identificativi» ma ${without.join(', ')} senza identificativi.` : null);
+    }
+    // l'elenco per strumento riporta ogni voce
+    if (!single) for (const x of items) out.push(fact.solidity.includes(itemPhrase(x)) ? null : `Fatto ${fact.n}: la solidità non riporta ${x.tool} (${x.moment}, ${x.site}: ${itemPhrase(x)}).`);
+  }
+  return out;
 }
