@@ -379,7 +379,8 @@ function repeatabilityChecks(i: ControlliInput, all: Finding[]): (string | null)
   }
   // b) fatti ↔ schede ↔ Mappa
   for (const fact of i.quadro.fatti ?? []) {
-    const items: SolidityItem[] = fact.solidityItems ?? [];
+    // le voci senza ripetibilità per livello (rilievi di versioni precedenti) non si confrontano
+    const items: SolidityItem[] = (fact.solidityItems ?? []).filter((x) => x.byLevel);
     if (!items.length) continue;
     const cardParts = all.filter((f) => fact.findings.includes(f.id) && RULE_MOMENT[f.ruleId]);
     for (const x of items) {

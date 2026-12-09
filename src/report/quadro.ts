@@ -156,6 +156,8 @@ export interface SolidityItem {
   manual?: boolean;
   consentModeOnly?: boolean;
   auto?: { level: EvidenceLevel; seen: number; of: number };
+  /** Ripetibilità calcolata per livello (repeatsFor): solo queste voci si confrontano con la Mappa nei controlli. */
+  byLevel?: boolean;
 }
 
 /** Voci di solidità dei rilievi di tracciamento di un fatto: una per strumento, momento e sito. */
@@ -174,6 +176,7 @@ export function solidityItems(fs: Finding[]): SolidityItem[] {
         ...(p.manual ? { manual: true } : {}),
         ...(p.consentModeOnly ? { consentModeOnly: true } : {}),
         ...(p.auto ? { auto: p.auto } : {}),
+        ...(p.level ? { byLevel: true } : {}),
       })),
     );
 }
