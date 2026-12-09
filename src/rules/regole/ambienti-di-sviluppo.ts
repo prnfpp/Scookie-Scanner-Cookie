@@ -85,6 +85,7 @@ export const ambienteDiSviluppo: Rule = {
         }),
         evidence: first ? sessionEvidence(first.s, ['1-banner']) : [],
         requestExcerpt: first ? requestExcerpt(first.r, first.s) : undefined,
+        sessionIds: [...new Set(hosts.flatMap(([, e]) => e.reqs.map((x) => x.s.id)))],
       });
     }
     return out;

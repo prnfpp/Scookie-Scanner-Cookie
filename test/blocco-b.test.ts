@@ -129,7 +129,7 @@ test('dati digitati nel percorso dell\'indirizzo: riconosciuti e mascherati ovun
   const text = 'pagina https://app.x.test/preventivo/quotazione/moto/GA1997/1997-11-09 targa ga1997, nato il 09/11/1997, codificato GA1997%20 e %47A1997';
   const masked = maskTypedText(text);
   assert.doesNotMatch(masked, /GA1997|1997-11-09|09\/11\/1997/i);
-  assert.match(masked, /preventivo\/quotazione\/moto\/GA••97\//);
+  assert.match(masked, /preventivo\/quotazione\/moto\/\[targa digitato\]\//);
   // con report.mostraDatiDigitati restano in chiaro
   setRevealTypedData(true);
   assert.equal(maskTypedText(text), text);

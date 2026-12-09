@@ -1,4 +1,5 @@
-import type { DeclaredSet, SessionResult } from '../types.js';
+import { PARTY } from '../declared/policy.js';
+import type { DeclaredItem, DeclaredSet, SessionResult } from '../types.js';
 
 /**
  * Attribuzione per host: ogni cookie, archivio locale e richiesta appartiene al sito della pagina in cui è comparso,
@@ -104,8 +105,13 @@ export function attributeByHost(sessions: SessionResult[]): Attribution {
     for (const t of off) {
       const keepShot = (label: string) => (FIRST_PAGE_SHOTS.test(label) ? firstSite === t : lastSite === t);
       const pages = visited.filter((_, i) => visitedSite[i] === t);
+      // il nome della sessione porta il sito: per la parte attribuita a un altro sito si usa quel sito, così rapporto e
+      // file di prova non la presentano come sessione del sito di partenza (resta il nome originale in attributedFrom)
+      const tHost = hostname(t) ?? t;
+      const id = s.id.includes(`_${siteHost}_`) ? s.id.replace(`_${siteHost}_`, `_${tHost}_`) : `${s.id}_${tHost}`;
       const part: SessionResult = {
         ...s,
+        id,
         site: t,
         pages,
         cookies: s.cookies.filter((_, i) => cookieSite[i] === t),
@@ -155,8 +161,9 @@ export function attributeByHost(sessions: SessionResult[]): Attribution {
  * L'elenco dichiarato letto dal gestore del consenso vale solo se quel gestore è quello del sito: un elenco letto su
  * un'altra pagina (es. durante una navigazione manuale partita da www) non descrive il sito e si scarta.
  */
-export function checkDeclared(declared: DeclaredSet[], sessions: SessionResult[]): { declared: DeclaredSet[]; notes: string[] } {
+export function checkDeclared(input: DeclaredSet[], sessions: SessionResult[]): { declared: DeclaredSet[]; notes: string[] } {
   const notes: string[] = [];
+  const declared = normalizeDeclared(input);
   const out = declared.map((d) => {
     const m = /^CMP (.+)$/.exec(d.source ?? '');
     if (!m) return d;
@@ -168,4 +175,30 @@ export function checkDeclared(declared: DeclaredSet[], sessions: SessionResult[]
     return { site: d.site, source: null, items: [], note };
   });
   return { declared: out, notes };
+}
+
+/**
+ * Pulizia degli elenchi dichiarati, valida anche per le rilevazioni già raccolte:
+ * - voci identiche ripetute (OneTrust riporta gli stessi cookie sia in Cookies sia in FirstPartyCookies) contano una volta;
+ * - "Prima parte" / "Terze parti" (colonna "Tipo" degli elenchi OneTrust nella cookie policy) non sono categorie: la
+ *   categoria si prende dalla stessa voce nell'elenco del gestore del consenso, se c'è, altrimenti resta non indicata.
+ */
+export function normalizeDeclared(declared: DeclaredSet[]): DeclaredSet[] {
+  const fromCmp = new Map<string, DeclaredItem>();
+  for (const d of declared) if (/^CMP /.test(d.source ?? '')) for (const it of d.items) fromCmp.set(`${it.kind}|${it.name.toLowerCase()}|${(it.domain ?? '').toLowerCase()}`, it);
+  return declared.map((d) => {
+    const seen = new Map<string, DeclaredItem>();
+    for (const it0 of d.items) {
+      let it = it0;
+      if (PARTY.test(it.declaredCategory.trim())) {
+        const twin = fromCmp.get(`${it.kind}|${it.name.toLowerCase()}|${(it.domain ?? '').toLowerCase()}`);
+        it = twin
+          ? { ...it, declaredCategory: twin.declaredCategory, category: twin.category, alwaysActive: twin.alwaysActive }
+          : { ...it, declaredCategory: 'categoria non indicata', category: 'sconosciuta', alwaysActive: false };
+      }
+      const key = `${it.kind}|${it.name}|${it.domain ?? ''}|${it.declaredCategory}`;
+      if (!seen.has(key)) seen.set(key, it);
+    }
+    return seen.size === d.items.length && [...seen.values()].every((x, k) => x === d.items[k]) ? d : { ...d, items: [...seen.values()] };
+  });
 }

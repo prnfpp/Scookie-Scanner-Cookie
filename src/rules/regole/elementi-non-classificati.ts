@@ -1,5 +1,6 @@
 import type { Classification, ScenarioName } from '../../types.js';
 import { groupBy, noBannerSites, scenariosLine, sessionEvidence } from '../helpers.js';
+import { devEnvironmentKind } from './ambienti-di-sviluppo.js';
 import type { RawFinding, Rule } from '../types.js';
 import { nWords, plural } from '../../util/text.js';
 
@@ -18,6 +19,12 @@ export const elementiNonClassificati: Rule = {
   defaultNorms: ['art122', 'eprivacy53', 'garante2021'],
   evaluate({ sessions }) {
     const noBanner = noBannerSites(sessions);
+    const siteRegs = new Set(sessions.map((s) => s.registrableDomain));
+    // stessa condizione della regola sugli ambienti di sviluppo: se il sito stesso è di prova quella scheda non c'è
+    const devCard = (s: { site: string }) => {
+      const h = new URL(s.site).hostname;
+      return !devEnvironmentKind(h, siteRegs) && !/^(localhost|127\.)/.test(h);
+    };
     const relevant = (phase: string, scenario: ScenarioName) => phase === 'prima' || scenario === 'rifiuta';
     const rows = sessions.flatMap((s) => [
       ...s.cookies
@@ -27,7 +34,8 @@ export const elementiNonClassificati: Rule = {
         .filter((st) => st.classification.category === 'sconosciuta' && st.party === 'terza' && relevant(st.phase, s.scenario))
         .map((st) => ({ s, key: `${st.kind} "${st.key}" (${st.origin})${hint(st.classification)}`, kind: 'storage' })),
       ...s.requests
-        .filter((r) => r.party === 'terza' && !r.tracker && relevant(r.phase, s.scenario))
+        // gli host da ambiente di sviluppo hanno la loro scheda ("Host con nome da ambiente di sviluppo"): non si ripetono qui
+        .filter((r) => r.party === 'terza' && !r.tracker && relevant(r.phase, s.scenario) && !(devCard(s) && devEnvironmentKind(r.host, siteRegs)))
         .map((r) => ({ s, key: `terza parte ${r.host}`, kind: r.phase === 'prima' ? 'host-prima' : 'host' })),
     ]);
     const out: RawFinding[] = [];

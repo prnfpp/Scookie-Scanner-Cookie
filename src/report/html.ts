@@ -1,7 +1,7 @@
 import type { ExitInfo } from '../browser/exit.js';
 import type { AuditConfig } from '../config/schema.js';
 import type { DiscoveryResult } from '../discovery/discover.js';
-import { CATEGORY_LABEL, EVIDENCE_LABEL, groupBy, noBannerSites, requestEvidenceLevel } from '../rules/helpers.js';
+import { CATEGORY_LABEL, EVIDENCE_LABEL, groupBy, noBannerSites, observedScenario, requestEvidenceLevel } from '../rules/helpers.js';
 import type { ComparisonRow, DeclaredSet, Finding, SessionResult, Severity } from '../types.js';
 import { manualIncomplete, NON_TECHNICAL } from '../types.js';
 import { identitaDiProva } from '../util/identita-prova.js';
@@ -222,14 +222,23 @@ ${briefHtml}
   for (const f of [...findings.filter((x) => x.parts?.length), ...findings]) if (f.subjects?.[0] && !vendorCard.has(companyKey(f.subjects[0]))) vendorCard.set(companyKey(f.subjects[0]), f.id);
   const cellCard = cellCards(findings, known);
   const roleLinks = Object.fromEntries((['DPO', 'Marketing', 'Sviluppo'] as Audience[]).map((a) => [a, [...new Set(quadro.fatti.filter((x) => x.audience.includes(a)).flatMap((x) => x.findings))].slice(0, 8)])) as Record<Audience, string[]>;
+  const bannerless = noBannerSites(sessions.filter((x) => !x.blocked && !x.unreachable));
   const banners: QuadroContext['banners'] = sites.map((site) => {
     const ss = sessions.filter((x) => x.site === site && !x.blocked && !x.unreachable);
+    const policy = r.declared.find((d) => d.site === site && d.policy?.url)?.policy?.url ?? undefined;
     const shot = (label: string) => ss.flatMap((x) => x.screenshots.filter((e) => e.label === label).map((e) => ({ file: e.file, label: e.label, session: x.id })))[0];
     const first = shot('1-banner');
     const second = shot('4-preferenze');
     const ba = ss.find((x) => x.bannerAnalysis)?.bannerAnalysis;
     const fl = ba ? firstLayerOf(ba, ss, site) : undefined;
-    return { site: host(site), session: (first ?? second)?.session ?? '', first, second, commands: fl ? { accept: fl.accept, reject: fl.reject, preferences: fl.preferences } : undefined };
+    return {
+      site: host(site),
+      session: (first ?? second)?.session ?? '',
+      first,
+      second,
+      commands: fl ? { accept: fl.accept, reject: fl.reject, preferences: fl.preferences } : undefined,
+      ...(bannerless.has(site) ? { noBanner: true, ...(policy ? { policy } : {}) } : {}),
+    };
   });
   if (r.interactive) {
     const executed = new Set(quadro.scenari.filter((x) => x.sites.some((y) => y.state === 'eseguito')).map((x) => x.scenario));
@@ -283,7 +292,7 @@ ${r.configFile ? `<tr><td>Configurazione</td><td><code>${esc(r.configFile)}</cod
 <tr><td>Paese di uscita</td><td>dichiarato ${esc(r.exit.declared)}; ${r.exit.verified ? `rilevato <strong>${esc(r.exit.country)}</strong> (fonte ${esc(r.exit.source)}; l'indirizzo IP è in <code>manifest.json</code>)` : 'non rilevato'}${config.browser.proxy ? ' — tramite proxy' : ''}<br><span class="muted">${esc(r.exit.note)}</span></td></tr>
 <tr><td>Scenari di consenso</td><td>${esc(config.scenari.attivi.join(', '))} — modalità "${esc(config.scenari.modalita)}", ${config.scenari.pagineDopoScelta} pagine visitate dopo la scelta${r.discovery.filter((d) => d.skippedChoice).map((d) => `<br><span class="muted">${esc(host(d.site))}: eseguito solo "nessuna-azione"; scenari con scelta non eseguiti perché nessun banner è comparso in ${nWords(d.skippedChoice!.sessions, 'sessione', 'sessioni')} (opzione <code>scenari.saltaSenzaBanner</code>)</span>`).join('')}</td></tr>
 <tr><td>Ripetizioni</td><td>${reps > 1 ? `ogni scenario ripetuto ${reps} volte, ogni volta con un profilo browser nuovo` : 'ogni scenario eseguito una volta, con un profilo browser nuovo'}</td></tr>
-${declaredTest.length || r.typedData?.length ? `<tr><td>Dati di prova</td><td>${declaredTest.length ? `${r.defaultIdentity && !config.datiDiProva?.length ? 'Identità fittizia predefinita dello strumento, proposta all\'operatore per le navigazioni manuali' : 'Dichiarati nella configurazione, fittizi o concordati con il committente'}: ${declaredTest.map((t) => `${esc(t.etichetta || t.tipo)} <code>${esc(t.valore)}</code>`).join('; ')}.` : ''}${r.typedData?.length ? ` Digitati dall'operatore nei moduli durante le navigazioni manuali e registrati dallo strumento${declaredTest.length ? ' (diversi da quelli dichiarati o in aggiunta)' : ''}: ${r.typedData.map((t) => `${esc(t.etichetta || t.tipo)} <code>${esc(t.valore)}</code>`).join('; ')}.` : ''} Questi valori, e il codice fiscale che il sito ne calcola, sono riconosciuti in ogni forma${r.typedData?.length && !config.report.mostraDatiDigitati ? '; quelli dichiarati nella configurazione sono riportati in chiaro, quelli digitati no' : ' e riportati in chiaro nei rilievi'}; gli altri valori che somigliano a dati personali sono mascherati.${r.typedData?.length && !config.report.mostraDatiDigitati ? ' <strong>Attenzione:</strong> i valori digitati dall\'operatore non sono dichiarati tra i dati di prova della configurazione, quindi lo strumento non può stabilire se siano fittizi: nel rapporto compaiono mascherati (nei file HAR e in <code>dati.json</code> restano in chiaro, per riconoscerli nelle richieste).' : ''}</td></tr>` : ''}
+${declaredTest.length || r.typedData?.length ? `<tr><td>Dati di prova</td><td>${dataDiProvaCell(declaredTest, r.typedData ?? [], !!r.defaultIdentity && !config.datiDiProva?.length, !!config.report.mostraDatiDigitati)}</td></tr>` : ''}
 <tr><td>Protocollo di osservazione</td><td>Per ogni pagina: caricamento completo, attesa della rete inattiva (max 5 s), attesa fissa di ${config.protocollo.attesaDopoCaricamento} ms${config.protocollo.scroll ? `, movimento del mouse e scroll con la rotella fino a fondo pagina (al massimo 12 passi) e attesa di ${config.protocollo.attesaDopoScroll} ms` : ''}. Sulla prima pagina il banner viene fotografato e l'eventuale scelta avviene <em>prima</em> dello scroll; dopo la scelta si attendono ${config.protocollo.attesaDopoScelta} ms. In tutti gli scenari con scelta il percorso dopo la scelta è lo stesso: si ricarica la pagina di partenza e si visitano le stesse pagine nello stesso ordine; nello scenario di revoca lo stesso percorso si ripete dopo la revoca. Pausa tra sessioni: ${config.protocollo.pausaTraSessioni} ms.</td></tr>
 <tr><td>Registrazioni del traffico</td><td>Un file HAR per sessione, con URL, intestazioni, cookie, tempi e corpi delle richieste. Corpi delle risposte: ${config.report.harContenuti === 'tutti' ? 'tutti' : config.report.harContenuti === 'testo' ? 'solo testuali fino a 512 KB (immagini, font e video omessi)' : 'omessi'}${config.report.harCompressi ? ', e solo per le sessioni citate nei rilievi. File compressi (.har.gz): su Mac un doppio clic restituisce il .har, che si apre negli strumenti per sviluppatori del browser' : ''}.</td></tr>
 <tr><td>Tabella delle regole e delle norme</td><td>${esc(r.normsPath)}</td></tr>
@@ -318,7 +327,7 @@ ${d.notes.length ? `<ul class="muted">${d.notes.map((n) => `<li>${esc(n)}</li>`)
     if (replays.length) {
       const rp = replays[0].replay!;
       const ok = replays.filter((x) => !x.replay!.stoppedAt).length;
-      appMethod.push(`<p><strong>Percorso registrato</strong> — registrato il ${esc(new Date(rp.recordedAt).toLocaleDateString('it-IT'))} (sessione ${esc(rp.fromSession)}, ${rp.stepsTotal} azioni dell'operatore) e rigiocato in automatico dopo la scelta in ${nWords(replays.length, 'sessione', 'sessioni')}: completo in ${ok} su ${replays.length}.${ok < replays.length ? ` Interruzioni: ${esc([...new Set(replays.filter((x) => x.replay!.stoppedAt).map((x) => x.replay!.stoppedAt!))].join('; '))}.` : ''}</p>
+      appMethod.push(`<p><strong>Percorso registrato</strong> — registrato ${sessions.some((x) => x.id === rp.fromSession) ? 'in questa rilevazione' : 'in una rilevazione precedente'}, il ${esc(new Date(rp.recordedAt).toLocaleDateString('it-IT'))} (sessione ${esc(rp.fromSession)}${sessions.some((x) => x.id === rp.fromSession) ? '' : ' di quella rilevazione'}, ${rp.stepsTotal} azioni dell'operatore) e rigiocato in automatico dopo la scelta in ${nWords(replays.length, 'sessione', 'sessioni')}: completo in ${ok} su ${replays.length}.${ok < replays.length ? ` Interruzioni: ${esc([...new Set(replays.filter((x) => x.replay!.stoppedAt).map((x) => x.replay!.stoppedAt!))].join('; '))}.` : ''}</p>
 <ol class="muted">${rp.pages.map((u) => `<li>${esc(u)}</li>`).join('')}</ol>`);
     }
   }
@@ -434,8 +443,10 @@ ${findings.some((f) => (f.sites?.length ?? 1) > 1) ? `<p class="muted">Una sched
     }
     const rest = all.filter((e) => !images.includes(e));
     const note = VISUAL.has(p.ruleId) ? '' : ' Il fatto non si vede nell\'immagine: si legge nel traffico di rete e nei cookie (estratto e file HAR).';
-    const cap = (e: Finding['evidence'][number]) => `${esc(SHOT_TEXT[e.label] ?? e.label)} — <code>${esc(e.file)}</code>${hashes.get(e.file) ? ` · SHA-256 ${esc(hashes.get(e.file)!.slice(0, 16))}…` : ''}`;
-    return `${images.length ? `<div class="shots">${images.map((e) => `<figure><img src="${esc(e.file)}" alt="${esc(SHOT_TEXT[e.label] ?? e.label)}"><figcaption>${cap(e)}</figcaption></figure>`).join('')}</div><p class="muted">${esc(note.trim())}</p>` : ''}${rest.length ? `<p class="muted">Altri screenshot equivalenti (altre ripetizioni o già riportati sopra), non ripetuti: ${rest.map((e) => `<code>${esc(e.file)}</code>`).join(', ')}.</p>` : ''}`;
+    // senza banner sul sito la prima immagine mostra solo la pagina all'arrivo
+    const shotText = (e: Finding['evidence'][number]) => (e.label === '1-banner' && (bannerless.has(p.site) || [...bannerless].some((x) => e.file.includes(`_${host(x)}_`))) ? "la pagina all'arrivo: nessun banner" : (SHOT_TEXT[e.label] ?? e.label));
+    const cap = (e: Finding['evidence'][number]) => `${esc(shotText(e))} — <code>${esc(e.file)}</code>${hashes.get(e.file) ? ` · SHA-256 ${esc(hashes.get(e.file)!.slice(0, 16))}…` : ''}`;
+    return `${images.length ? `<div class="shots">${images.map((e) => `<figure><img src="${esc(e.file)}" alt="${esc(shotText(e))}"><figcaption>${cap(e)}</figcaption></figure>`).join('')}</div><p class="muted">${esc(note.trim())}</p>` : ''}${rest.length ? `<p class="muted">Altri screenshot equivalenti (altre ripetizioni o già riportati sopra), non ripetuti: ${rest.map((e) => `<code>${esc(e.file)}</code>`).join(', ')}.</p>` : ''}`;
   };
   /** I file HAR sono citati senza estensione di compressione: il file in cartella è .har.gz. */
   const realPath = (file: string) => (hashes.has(file) ? file : hashes.has(`${file}.gz`) ? `${file}.gz` : file);
@@ -497,7 +508,7 @@ ${isVendor ? `<p>${esc(f.description)}</p><table><tr>${multiTool ? '<th>Strument
       .map((w) => `<tr>${multiTool ? `<td>${esc(w.tool)}</td>` : ''}<td>${esc(w.moment)}${w.scenarios.length ? `<br><span class="muted">scenario ${esc(w.scenarios.join(', '))}</span>` : ''}</td><td>${esc(w.sites.join(', '))}</td><td>${w.pages.length ? w.pages.map((u) => esc(trunc(u, 90))).join('<br>') : '—'}</td><td>${esc(idList(w.sessions))}</td></tr>`)
       .join('')}</table><p class="muted">Sessioni indicate con il codice breve (S001…): il nome completo dei file è in <code>sessioni.csv</code> e negli allegati.</p>`;
     // 5 Forza e ripetibilità
-    const forza = `<ul>${ps.map((p) => `<li>${ps.length > 1 ? `<strong>${esc(tag(p))}</strong>: ` : ''}${esc(ps.length > 1 ? textOf(p) : textOf(p).charAt(0).toUpperCase() + textOf(p).slice(1))} <strong>Ripetibilità.</strong> ${p.repeats ? esc(repeatsText(p.repeats)) : 'non determinata.'}</li>`).join('')}</ul>`;
+    const forza = `<ul>${ps.map((p) => `<li>${ps.length > 1 ? `<strong>${esc(tag(p))}</strong>: ` : ''}${esc(ps.length > 1 ? textOf(p) : textOf(p).charAt(0).toUpperCase() + textOf(p).slice(1))} <strong>Ripetibilità:</strong> ${p.repeats ? esc(repeatsText(p.repeats)) : reps <= 1 ? 'non determinata (ogni scenario è stato eseguito una sola volta).' : 'non determinata.'}</li>`).join('')}</ul>`;
     // 6 Prove
     const prove = ps
       .map((p) => `<div class="part">${ps.length > 1 ? `<h5>${esc(tag(p))}</h5>` : ''}${ps.length > 1 || isVendor ? `<p class="muted">${esc(p.ruleTitle)}</p>${p.details.length ? '' : `<p>${esc(p.description)}</p>`}` : ''}${detailsOf(p)}${shotsOf(p)}${excerptOf(p)}${filesOf(p.evidence)}</div>`)
@@ -549,7 +560,7 @@ ${cmp.claims.length ? `<ul>${cmp.claims.map((c) => `<li>Affermazione ${esc(c)}</
       for (const c of s.cookies) {
         const k = `${c.name}|${c.domain}`;
         const cur = cookies.get(k) ?? { c, scen: new Set<string>(), pre: '', afterReject: '' as (typeof AFTER)[number] };
-        cur.scen.add(s.scenario);
+        cur.scen.add(observedScenario(s));
         // "al caricamento" prevale su "dopo scroll" se il cookie compare in entrambi i modi
         if (c.phase === 'prima' && cur.pre !== 'al caricamento') cur.pre = c.stage === 'caricamento' ? 'al caricamento' : 'dopo scroll';
         if (s.scenario === 'rifiuta' && s.interaction.outcome === 'eseguito') {
@@ -682,4 +693,21 @@ ${r.improntaProve ? `<p><strong>Impronta delle prove</strong>${r.idRilevazione ?
   // le tabelle dell'inventario si possono ordinare (solo nella versione interattiva, che porta lo script)
   const sortable = (xs: string[]) => xs.map((x) => x.replace(/<table>/g, '<table class="sortable">'));
   return [...head, ...partA, ...partB, ...sortable(appInv), ...appMethod, ...appLim, ...appAll, r.interactive ? `<script>${INTERACTIVE_JS}</script>` : '', '</body></html>'].join('\n');
+}
+
+/**
+ * Riga "Dati di prova" dell'appendice Metodo. I valori digitati dall'operatore e non dichiarati in configurazione non
+ * compaiono, né in chiaro né in parte: anche mascherati (iniziali e finali) sarebbero riconoscibili. Si dice solo che
+ * nei rilievi sono sostituiti da un segnaposto, senza qualificarli.
+ */
+export function dataDiProvaCell(declared: TestEntry[], typed: TestEntry[], defaultIdentity: boolean, reveal: boolean): string {
+  const parts: string[] = [];
+  if (declared.length)
+    parts.push(
+      `${defaultIdentity ? "Identità fittizia predefinita dello strumento, proposta all'operatore per le navigazioni manuali" : 'Dichiarati nella configurazione, fittizi o concordati con il committente'}: ${declared.map((t) => `${esc(t.etichetta || t.tipo)} <code>${esc(t.valore)}</code>`).join('; ')}.`,
+    );
+  if (typed.length && reveal) parts.push(`Inseriti nei moduli durante le navigazioni manuali: ${typed.map((t) => `${esc(t.etichetta || t.tipo)} <code>${esc(t.valore)}</code>`).join('; ')}.`);
+  else if (typed.length) parts.push('Altri valori inseriti nei moduli durante le navigazioni manuali non sono riportati: nei rilievi compaiono come segnaposto (es. «[targa digitato]»).');
+  parts.push(`Questi valori, e il codice fiscale che il sito ne calcola, sono riconosciuti in ogni forma; gli altri valori che somigliano a dati personali sono mascherati.`);
+  return parts.join(' ');
 }

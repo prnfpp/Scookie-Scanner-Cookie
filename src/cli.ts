@@ -93,6 +93,18 @@ program
   });
 
 program
+  .command('consegna')
+  .description('Copia della rilevazione da consegnare: toglie dai file grezzi (HAR, dati) i valori digitati dall\'operatore e non dichiarati, e rigenera rapporto e manifest')
+  .argument('<cartella>', 'cartella della rilevazione (es. runs/2026-10-24_…)')
+  .option('--no-pdf', 'non generare il PDF')
+  .action(async (dir: string, opts: { pdf: boolean }) => {
+    const { deliverRun } = await import('./consegna.js');
+    const r = await deliverRun(dir, { pdf: opts.pdf });
+    console.log(`Copia per la consegna: ${r.runDir}`);
+    if (r.screenshots.length) console.log(`Screenshot da controllare a vista prima dell'invio: ${r.screenshots.length} (elenco in LEGGIMI-CONSEGNA.txt)`);
+  });
+
+program
   .command('interfaccia')
   .alias('ui')
   .description('Apre l\'interfaccia visuale nel browser (resta attiva finché non si chiude il terminale)')

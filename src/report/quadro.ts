@@ -193,12 +193,25 @@ export interface QuadroInput {
   comparison: ComparisonRow[];
   repetitions: number;
   scenarios: string[];
+  /** User agent delle sessioni automatiche (per il limite "browser automatico"). */
+  userAgent?: string;
+  /** Categorie dichiarate per fornitore (chiave companyKey), anche senza cookie osservati. */
+  declaredByVendor?: Map<string, Set<string>>;
 }
 
 export function buildQuadro(i: QuadroInput): Quadro {
   const sessions = i.sessions.filter(valid);
   const sites = [...new Set(sessions.map((s) => s.site))];
 
+  // categoria sempre attiva in cui il sito ha messo gli strumenti di statistica (dal confronto con l'elenco dichiarato)
+  const statsNotSeparable = (site: string) => {
+    const cats = [
+      ...new Set(i.comparison.filter((r) => r.site === site && r.observedCategory === 'statistica' && r.declaredAlwaysActive && r.status === 'dichiarato').flatMap((r) => r.declaredCategories)),
+    ];
+    return cats.length
+      ? `la statistica non è separabile: è nella categoria ${cats.map((c) => `"${c}"`).join(', ')}, sempre attiva; al secondo livello si scelgono solo le altre categorie (scenario non eseguito)`
+      : 'il banner non ha una categoria statistica separata';
+  };
   // 1. Scenari: eseguiti o non applicabili, per sito
   const scenari: ScenarioRow[] = SCENARIO_ORDER.filter((sc) => i.scenarios.includes(sc) || sessions.some((s) => s.scenario === sc)).map((sc) => ({
     scenario: sc,
@@ -208,7 +221,13 @@ export function buildQuadro(i: QuadroInput): Quadro {
       const list = sessions.filter((s) => s.site === site && s.scenario === sc);
       const done = list.filter((s) => executedScenario(s) && (sc !== 'revoca' || s.revocation?.outcome === 'eseguita'));
       if (done.length) return { site: host(site), state: 'eseguito' as const, sessions: done.length, ...(sc === 'revoca' && done.some((s) => s.revocation?.via === 'api') ? { note: 'revoca simulata via API' } : {}) };
-      if (!list.length) return { site: host(site), state: 'non eseguito' as const, sessions: 0, note: 'scenario non previsto per questo sito' };
+      if (!list.length) {
+        // nessuna sessione con scelta perché il sito non ha banner né gestore: non applicabile, non "non previsto"
+        const siteNoBanner = sessions.filter((s) => s.site === site).every((s) => !s.interaction.bannerVisibleBefore && !s.interaction.detectedCmps.length);
+        return siteNoBanner
+          ? { site: host(site), state: 'non applicabile' as const, sessions: 0, note: 'il sito non ha banner né gestore del consenso' }
+          : { site: host(site), state: 'non eseguito' as const, sessions: 0, note: 'scenario non previsto per questo sito' };
+      }
       const o = list[0].interaction;
       const noBanner = !o.bannerVisibleBefore && !o.detectedCmps.length;
       const ba = sessions.find((s) => s.site === site && s.bannerAnalysis)?.bannerAnalysis;
@@ -219,11 +238,11 @@ export function buildQuadro(i: QuadroInput): Quadro {
       const why = noBanner
         ? 'nessun banner'
         : noStats
-          ? 'il banner non ha una categoria statistica separata'
+          ? statsNotSeparable(site)
           : closeIsReject
             ? 'la chiusura coincide con il comando di rifiuto'
             : noClose
-              ? 'il banner non ha una X di chiusura'
+              ? 'il primo livello del banner non ha una X di chiusura'
               : sc === 'revoca' && list[0].revocation
                 ? 'comando di revoca non utilizzabile'
                 : 'scelta non eseguita';
@@ -240,8 +259,8 @@ export function buildQuadro(i: QuadroInput): Quadro {
   const rows: MatrixRow[] = [...vendors].map(([vendor, tools]) => {
     const names = cookieNamesOf(vendor);
     const rel = i.comparison.filter((r) => r.kind === 'cookie' && names.has(r.name));
-    const declaredCats = [...new Set(rel.flatMap((r) => r.declaredCategories))];
-    const declared = !names.size ? '—' : declaredCats.length ? declaredCats.join('; ') : rel.length ? "non nell'elenco dichiarato" : '—';
+    const declaredCats = [...new Set([...rel.filter((r) => r.status !== 'non-dichiarato').flatMap((r) => r.declaredCategories), ...(i.declaredByVendor?.get(vendor) ?? [])])].filter((c) => c && c !== 'categoria non indicata');
+    const declared = declaredCats.length ? declaredCats.join('; ') : rel.length ? "non nell'elenco dichiarato" : '—';
     const cells = Object.fromEntries(MOMENTS.map((m) => [m.id, sites.map((site) => cellFor(sessions, site, m, vendor, i.repetitions))])) as Record<MomentId, MatrixCell[]>;
     return { vendor, tools: [...tools].sort(), declared, cells };
   });
@@ -293,7 +312,19 @@ export function buildQuadro(i: QuadroInput): Quadro {
     return [...byNote].map(([note, xs]) => `${sc.label}: ${listIt(xs.map((x) => x.site))} (${note})`);
   });
   if (skipped.length) limiti.push(`Momenti non verificati: ${skipped.join('; ')}. Per questi momenti il rapporto non descrive il comportamento del sito.`);
+  // percorsi registrati interrotti: le pagine dopo il punto di arresto (es. il preventivo) non sono state viste
+  const replays = sessions.filter((s) => s.replay);
+  const cut = replays.filter((s) => s.replay!.stepsDone < s.replay!.stepsTotal);
+  if (cut.length)
+    limiti.push(
+      `Percorso registrato interrotto in ${cut.length} ${cut.length === 1 ? 'sessione' : 'sessioni'} su ${replays.length} (${[...new Set(cut.map((s) => `passo ${s.replay!.stepsDone + 1} di ${s.replay!.stepsTotal}`))].join(', ')}): le pagine successive del percorso (moduli, preventivi) non sono state raggiunte e l'eventuale passaggio a terzi dei dati inseriti nei moduli non è valutato.`,
+    );
   if (sessions.some((s) => s.revocation?.via === 'api')) limiti.push('La revoca è stata simulata con un comando dato al gestore del consenso (via API), senza cliccare sull\'interfaccia, su almeno un sito: i fatti osservati dopo la revoca hanno prova più debole.');
+  if (i.repetitions <= 1) limiti.push('Ogni scenario è stato eseguito una sola volta: per nessun fatto è determinato se si ripete (ripetibilità non determinata).');
+  if (i.userAgent && /Headless|ScookieAudit/i.test(i.userAgent))
+    limiti.push(
+      `Browser automatico senza finestra, che si dichiara nello user agent (${/ScookieAudit\/[\d.]+/.exec(i.userAgent)?.[0] ?? 'HeadlessChrome'}): con un browser comune alcuni fornitori possono comportarsi diversamente; gli strumenti che si attivano solo con un browser comune non sono osservati (possibile sottostima).`,
+    );
   limiti.push('Campione: sono state visitate solo le pagine e i percorsi indicati nell\'appendice "Metodo e perimetro"; comportamenti presenti altrove non sono coperti.');
   limiti.push(
     i.findings.some((f) => f.ruleId === 'endpoint-server-side')
@@ -301,5 +332,5 @@ export function buildQuadro(i: QuadroInput): Quadro {
       : 'Aree riservate e tracciamento lato server: le pagine dietro accesso non sono visitate e i destinatari di eventuali invii lato server non sono visibili dal browser.',
   );
 
-  return { scenari, matrice: { moments: MOMENTS.map((m) => ({ id: m.id, label: m.label })), rows: rows.slice(0, MAX_ROWS), omitted: Math.max(0, rows.length - MAX_ROWS) }, fatti, limiti: limiti.slice(0, 4), discrepanze, discrepanzeAltre: Math.max(0, discAll.length - 6) };
+  return { scenari, matrice: { moments: MOMENTS.map((m) => ({ id: m.id, label: m.label })), rows: rows.slice(0, MAX_ROWS), omitted: Math.max(0, rows.length - MAX_ROWS) }, fatti, limiti: limiti.slice(0, 8), discrepanze, discrepanzeAltre: Math.max(0, discAll.length - 6) };
 }

@@ -27,6 +27,8 @@ export interface RawFinding {
   evidence: Evidence[];
   requestExcerpt?: Record<string, unknown>;
   evidenceLevel?: 'risorsa' | 'raccolta' | 'identificativo';
+  /** Sessioni in cui il fatto è stato osservato, quando non sono tutte quelle del sito e dello scenario (sezione «Dove»). */
+  sessionIds?: string[];
   /** Altra prova osservata insieme a quella principale (es. identificativo memorizzato e anche dati inviati). */
   evidenceExtra?: string;
   /** Condizione che indebolisce la prova (es. revoca simulata via API). */

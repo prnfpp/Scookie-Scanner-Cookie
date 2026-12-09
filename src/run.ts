@@ -5,6 +5,7 @@ import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, type Browser, type LaunchOptions, type Page } from 'playwright';
 import { Classifier, type TrackerEntry } from './classify/classifier.js';
+import { companyKey } from './report/summary.js';
 import { loadConfigText, type LoadedConfig } from './config/load.js';
 import type { AuditConfig } from './config/schema.js';
 import { compareDeclared } from './declared/compare.js';
@@ -282,7 +283,14 @@ async function hashFiles(runDir: string, paths: string[]) {
 }
 
 /** Copia le evidenze di ogni rilievo con il numero del rilievo nel nome. */
-function linkEvidenceToFindings(runDir: string, findings: Finding[]) {
+function linkEvidenceToFindings(runDir: string, findings: Finding[], sessions: SessionResult[] = []) {
+  // sessioni attribuite per intero a un altro sito: le copie portano il nome con il sito a cui sono attribuite
+  const renamed = sessions.filter((s) => s.attributedFrom && s.attributedFrom.session !== s.id && !sessions.some((o) => o.id === s.attributedFrom!.session));
+  const copyName = (file: string) => {
+    const b = basename(file);
+    const r = renamed.find((s) => b.startsWith(`${s.attributedFrom!.session}_`) && s.screenshots.some((e) => e.file === file));
+    return r ? `${r.id}${b.slice(r.attributedFrom!.session.length)}` : b;
+  };
   const dir = join(runDir, 'evidenze', 'rilievi');
   // una rigenerazione rinumera i rilievi: le copie precedenti non devono restare
   rmSync(dir, { recursive: true, force: true });
@@ -290,7 +298,7 @@ function linkEvidenceToFindings(runDir: string, findings: Finding[]) {
   const link = (f: Finding, id: string, n: number | null) => {
     f.evidence = f.evidence.map((e) => {
       if (!e.file.endsWith('.png')) return e;
-      const rel = `evidenze/rilievi/${id}_${basename(e.file)}`;
+      const rel = `evidenze/rilievi/${id}_${copyName(e.file)}`;
       try {
         copyFileSync(join(runDir, e.file), join(runDir, rel));
         return { ...e, file: rel };
@@ -875,24 +883,10 @@ async function finishRun(
   o: { pdf?: boolean; log: (m: string) => void; progress?: ProgressTracker; regeneratedAt?: string },
 ): Promise<RunResult> {
   const { startedAt, userAgent, browserVersion, exit, discovery, discarded } = collected;
-  // I valori digitati dall'operatore nelle navigazioni manuali valgono come dati di prova, anche se in configurazione
-  // ne erano stati dichiarati altri: vengono riconosciuti e riportati in chiaro.
-  for (const s of [...collected.sessions, ...collected.discarded]) {
-    // per ogni campo vale l'ultimo valore digitato (non le correzioni né le date parziali)
-    for (const f of recordedFills(s.manual?.steps ?? [])) registerTypedValue(f.value, f.hint);
-    // dati inseriti dall'operatore ritrovati negli indirizzi delle pagine del sito (es. data di nascita da un calendario)
-    for (const f of s.manual?.urlValues ?? []) registerTypedValue(f.value, f.hint);
-    // rilevazioni precedenti: gli indirizzi delle pagine visitate a mano si rileggono con le regole attuali (anche il percorso)
-    const dom = registrableDomain(new URL(s.site).hostname);
-    for (const u of new Set([...(s.manual?.pages ?? []), ...(s.manual?.steps ?? []).map((st) => st.url)])) {
-      for (const f of typedValuesFromUrl(u, (h) => registrableDomain(h) === dom)) registerTypedValue(f.value, f.hint, `rigenerazione|${f.field}|${f.value}`);
-    }
-    // percorsi rigiocati: i valori inseriti sono quelli del percorso registrato
-    for (const f of s.replay?.fills ?? []) registerTypedValue(f.value, f.hint);
-  }
+  registerTypedFromCollected(collected);
   // Dati digitati e non dichiarati: lo strumento non può sapere se siano fittizi (il rapporto circola tra più reparti)
   if (typedTestData().length && !config.report.mostraDatiDigitati) {
-    o.log(`Attenzione: l'operatore ha digitato ${typedTestData().length} dati personali nei moduli che non sono dichiarati tra i dati di prova (datiDiProva): non si può stabilire se siano fittizi. Nel rapporto compaiono mascherati; nei file HAR e in dati.json restano in chiaro. Per i prossimi controlli usare dati fittizi dichiarati in datiDiProva (vedi config/esempio.yaml).`);
+    o.log(`Attenzione: l'operatore ha digitato ${typedTestData().length} dati personali nei moduli che non sono dichiarati tra i dati di prova (datiDiProva): non si può stabilire se siano fittizi. Nel rapporto non compaiono (segnaposto); nei file HAR e in dati.json restano in chiaro: per consegnare i file al committente usare il comando "consegna", che li toglie. Per i prossimi controlli usare dati fittizi dichiarati in datiDiProva (vedi config/esempio.yaml).`);
   }
   // un solo classificatore per tutta la fase finale (elenchi letti e compilati una volta)
   let finalClassifier: Classifier | null = null;
@@ -1007,7 +1001,7 @@ async function finishRun(
   });
   // rimandi tra rilievi ("vedi R-004"): con i numeri definitivi
   findings.splice(0, findings.length, ...resolveRefs(findings));
-  linkEvidenceToFindings(runDir, findings);
+  linkEvidenceToFindings(runDir, findings, sessions);
 
   const evidenceFiles = await hashFiles(runDir, listFiles(join(runDir, 'evidenze')).map((p) => join('evidenze', p)));
   const endedAt = collected.endedAt ?? new Date().toISOString();
@@ -1019,7 +1013,10 @@ async function finishRun(
       const m = matomoCookieMode(validSessions.filter((s) => s.site === site));
       return { sito: site, strumento: 'Matomo', stato: COOKIE_STATE_LABEL[m.state], fatti: m.facts, datiUtente: m.userData };
     });
-  const quadro = buildQuadro({ sessions, findings, comparison, repetitions: config.scenari.ripetizioni, scenarios: config.scenari.attivi });
+  // fornitore delle voci dichiarate (per nome o per dominio): la Mappa riporta la categoria dichiarata anche per i
+  // fornitori di cui non si è osservato alcun cookie (es. Hotjar caricato ma senza cookie scritti)
+  const declaredByVendor = finalClassifier ? declaredVendorCategories(declared, finalClassifier) : new Map<string, Set<string>>();
+  const quadro = buildQuadro({ sessions, findings, comparison, repetitions: config.scenari.ripetizioni, scenarios: config.scenari.attivi, declaredByVendor, userAgent });
   const idRilevazione = surveyId(startedAt, config.cliente);
   const filtri = buildFilters(findings, validSessions);
   writeFileSync(join(runDir, 'dati.json'), JSON.stringify({ idRilevazione, filtri, statoCookie, discovery, sessions, sessioniScartate: discarded, declared, comparison, findings, noteAttribuzione: attributionNotes, datiDigitati: typedTestData(), quadro }, null, 2));
@@ -1121,14 +1118,44 @@ async function finishRun(
   return { runDir, findings, sessions };
 }
 
+/** Categorie dichiarate per fornitore (chiave companyKey), dalle voci degli elenchi dichiarati riconosciute dal classificatore. */
+function declaredVendorCategories(declared: DeclaredSet[], classifier: Classifier): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const d of declared)
+    for (const it of d.items) {
+      if (it.kind !== 'cookie' || !it.declaredCategory || it.category === 'sconosciuta') continue;
+      // segnaposto dei nomi dichiarati (_hjSession_xxxxxx, _ga_*) sostituiti da cifre, per l'elenco dei nomi noti
+      const name = it.name.replace(/(\*|[xX]{3,}|<[^>]*>|\{[^}]*\})/g, '1234567');
+      const vendor = classifier.classifyName(name, it.domain ?? '').platform ?? (it.domain ? classifier.classifyHost(it.domain.replace(/^\./, ''))?.azienda : undefined);
+      if (!vendor) continue;
+      const key = companyKey(vendor);
+      out.set(key, new Set([...(out.get(key) ?? []), it.declaredCategory]));
+    }
+  return out;
+}
+
 /**
- * Rigenera regole e rapporto dai dati già raccolti, senza visitare di nuovo i siti: dopo un errore nella fase
- * finale (raccolta.json) oppure, con `copy`, per applicare le regole della versione attuale a una rilevazione
- * passata (es. per confrontarla a parità di strumento con una nuova). Con `copy` si lavora su una copia della
- * cartella: la rilevazione originale e il suo rapporto restano intatti.
+ * I valori digitati dall'operatore nelle navigazioni manuali valgono come dati di prova, anche se in configurazione
+ * ne erano stati dichiarati altri: vengono riconosciuti in ogni forma (e nel rapporto sostituiti da un segnaposto).
  */
-export async function regenerateRun(runDir: string, o: { copy?: boolean; pdf?: boolean; log?: (m: string) => void } = {}): Promise<RunResult> {
-  const log = o.log ?? ((m: string) => console.log(m));
+export function registerTypedFromCollected(collected: Collected): void {
+  for (const s of [...collected.sessions, ...collected.discarded]) {
+    // per ogni campo vale l'ultimo valore digitato (non le correzioni né le date parziali)
+    for (const f of recordedFills(s.manual?.steps ?? [])) registerTypedValue(f.value, f.hint);
+    // dati inseriti dall'operatore ritrovati negli indirizzi delle pagine del sito (es. data di nascita da un calendario)
+    for (const f of s.manual?.urlValues ?? []) registerTypedValue(f.value, f.hint);
+    // rilevazioni precedenti: gli indirizzi delle pagine visitate a mano si rileggono con le regole attuali (anche il percorso)
+    const dom = registrableDomain(new URL(s.site).hostname);
+    for (const u of new Set([...(s.manual?.pages ?? []), ...(s.manual?.steps ?? []).map((st) => st.url)])) {
+      for (const f of typedValuesFromUrl(u, (h) => registrableDomain(h) === dom)) registerTypedValue(f.value, f.hint, `rigenerazione|${f.field}|${f.value}`);
+    }
+    // percorsi rigiocati: i valori inseriti sono quelli del percorso registrato
+    for (const f of s.replay?.fills ?? []) registerTypedValue(f.value, f.hint);
+  }
+}
+
+/** Dati raccolti di una rilevazione: da raccolta.json o, per le rilevazioni più vecchie, da dati.json e manifest. */
+export function loadCollected(runDir: string): Collected {
   let collected: Collected;
   if (existsSync(join(runDir, COLLECTED_FILE))) {
     collected = JSON.parse(readFileSync(join(runDir, COLLECTED_FILE), 'utf8')) as Collected;
@@ -1165,6 +1192,18 @@ export async function regenerateRun(runDir: string, o: { copy?: boolean; pdf?: b
       // manifest illeggibile: la fine resta quella della rigenerazione
     }
   }
+  return collected;
+}
+
+/**
+ * Rigenera regole e rapporto dai dati già raccolti, senza visitare di nuovo i siti: dopo un errore nella fase
+ * finale (raccolta.json) oppure, con `copy`, per applicare le regole della versione attuale a una rilevazione
+ * passata (es. per confrontarla a parità di strumento con una nuova). Con `copy` si lavora su una copia della
+ * cartella: la rilevazione originale e il suo rapporto restano intatti.
+ */
+export async function regenerateRun(runDir: string, o: { copy?: boolean; pdf?: boolean; log?: (m: string) => void } = {}): Promise<RunResult> {
+  const log = o.log ?? ((m: string) => console.log(m));
+  const collected = loadCollected(runDir);
   let target = runDir;
   if (existsSync(join(runDir, 'report.html'))) {
     if (!o.copy) throw new Error('La rilevazione ha già un rapporto: per rigenerarlo senza toccare l\'originale usare l\'opzione --copia');

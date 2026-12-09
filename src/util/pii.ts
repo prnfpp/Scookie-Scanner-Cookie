@@ -170,7 +170,12 @@ export function setRevealTypedData(v: boolean) {
   revealTyped = v;
 }
 const visible = (t: TestDatum) => !t.typed || revealTyped;
-const shown = (t: TestDatum) => (visible(t) ? t.value : rawMask(t.value));
+/**
+ * Valore digitato non dichiarato: nel rapporto non compare nemmeno in parte (iniziali e finali mascherate restano
+ * riconoscibili), ma solo come segnaposto con il tipo di dato.
+ */
+const placeholder = (kind: string) => `[${kind} digitato]`;
+const shown = (t: TestDatum) => (visible(t) ? t.value : placeholder(t.kind));
 
 /** Dati di prova dell'esecuzione in corso (dalla configurazione). */
 export function setTestData(entries: TestEntry[] | undefined) {
@@ -309,9 +314,11 @@ export function maskedCfMatchesTestSurname(masked: string): string | null {
   const head = masked.slice(0, 2).toUpperCase();
   if (!/^[A-Z]{2}$/.test(head)) return null;
   for (const t of testData.filter((x) => x.tipo === 'nome'))
-    for (const w of t.value.split(/\s+/)) if (w.length >= 2 && cfPart(w, false).startsWith(head)) return visible(t) ? w : rawMask(w);
+    for (const w of t.value.split(/\s+/)) if (w.length >= 2 && cfPart(w, false).startsWith(head)) return visible(t) ? w : placeholder(t.kind);
   return null;
 }
+
+const CF_TYPED = '[codice fiscale calcolato dai dati digitati]';
 
 /** Mascheratura senza eccezioni (come nelle rilevazioni in cui il dato non era ancora noto come dato di prova). */
 function rawMask(v: string): string {
@@ -335,12 +342,42 @@ export function maskTypedText(text: string): string {
   for (const t of testData) {
     if (!t.typed) continue;
     for (const f of new Set(t.forms)) {
-      const mask = rawMask(f);
+      const mask = placeholder(t.kind);
       for (const form of new Set([f, encodeURIComponent(f), encodeURIComponent(encodeURIComponent(f))])) {
         if (isText(t.tipo)) {
           const re = new RegExp(`(?<![\\p{L}\\p{N}])${form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu');
           out = out.replace(re, mask);
         } else out = out.replace(new RegExp(form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), mask);
+      }
+    }
+  }
+  return out;
+}
+
+/** Registra come digitato un valore già noto (es. da `datiDigitati` di una rilevazione), senza indovinarne il tipo. */
+export function registerTypedEntry(e: TestEntry): void {
+  const v = e.valore?.trim() ?? '';
+  if (v.length < 3 || testData.some((t) => t.tipo === e.tipo && t.canon === canon(e.tipo, v))) return;
+  testData.push(datum(e.tipo, v, e.etichetta?.trim() || e.tipo, true));
+}
+
+/**
+ * Toglie dai file da consegnare i valori digitati dall'operatore e non dichiarati: tutte le forme in chiaro, codificate
+ * negli indirizzi, in base64 e come hash, sostituite dal segnaposto. A differenza di `maskTypedText` vale anche con
+ * `report.mostraDatiDigitati`: i file grezzi escono dallo studio solo così.
+ */
+export function scrubTypedValues(text: string): string {
+  if (!text) return text;
+  let out = text;
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const t of testData) {
+    if (!t.typed) continue;
+    const mask = placeholder(t.kind);
+    for (const e of t.encoded) out = out.replace(new RegExp(esc(e.needle), e.ci ? 'gi' : 'g'), mask);
+    for (const f of new Set(t.forms)) {
+      for (const form of new Set([f, encodeURIComponent(f), encodeURIComponent(encodeURIComponent(f)), f.replace(/ /g, '+')])) {
+        const re = isText(t.tipo) ? new RegExp(`(?<![\\p{L}\\p{N}])${esc(form)}(?![\\p{L}\\p{N}])`, 'giu') : new RegExp(esc(form), 'gi');
+        out = out.replace(re, mask);
       }
     }
   }
@@ -357,8 +394,8 @@ export function reviveTestHits(hits: PiiHit[]): PiiHit[] {
     if (h.test) {
       // rilevazioni fatte quando i valori digitati erano riportati in chiaro: ora si mascherano, se non sono dichiarati
       const hidden = testData.find((x) => !visible(x) && x.value === h.masked);
-      if (hidden) return { ...h, masked: rawMask(h.masked) };
-      if (/^[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]$/i.test(h.masked) && cfFromTestData(h.masked) && !cfFromTestData(h.masked, true)) return { ...h, masked: rawMask(h.masked) };
+      if (hidden) return { ...h, masked: shown(hidden) };
+      if (/^[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]$/i.test(h.masked) && cfFromTestData(h.masked) && !cfFromTestData(h.masked, true)) return { ...h, masked: CF_TYPED };
       return h;
     }
     const t = testData.find((x) => (isDate(x.tipo) ? isDate(h.kind) || h.kind === 'data di nascita' : x.tipo === h.kind || x.kind === h.kind) && x.forms.some((f) => rawMask(f) === h.masked));
@@ -425,7 +462,7 @@ export function maskValue(v: string): string {
   // i dati di prova dichiarati sono fittizi o concordati: restano in chiaro
   const tm = testMatch(v);
   if (tm) return shown(tm);
-  if (/^[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]$/i.test(v) && cfFromTestData(v)) return cfFromTestData(v, true) ? v : rawMask(v);
+  if (/^[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]$/i.test(v) && cfFromTestData(v)) return cfFromTestData(v, true) ? v : CF_TYPED;
   if (v.includes('@')) {
     const [user, dom] = v.split('@');
     return `${user.slice(0, 1)}•••@${dom}`;
@@ -473,13 +510,13 @@ export function detectPii(...texts: (string | null | undefined)[]): PiiHit[] {
       const v = value.trim();
       const t = testMatch(v);
       if (t) add({ kind: t.kind, param: name, masked: shown(t), test: true });
-      else if (p?.kind === 'codice fiscale' && p.value.test(v) && cfFromTestData(v)) add({ kind: 'codice fiscale calcolato dai dati di prova', param: name, masked: cfFromTestData(v, true) ? v.toUpperCase() : rawMask(v), test: true });
+      else if (p?.kind === 'codice fiscale' && p.value.test(v) && cfFromTestData(v)) add({ kind: 'codice fiscale calcolato dai dati di prova', param: name, masked: cfFromTestData(v, true) ? v.toUpperCase() : CF_TYPED, test: true });
       else if (p && p.value.test(v) && (p.kind !== 'email' || isEmail(v)) && (p.kind !== 'codice fiscale' || cfValid(v))) add({ kind: p.kind, param: name, masked: maskValue(v) });
     }
     for (const { raw, ...h } of shapeHits(text)) {
       const t = testMatch(raw);
       if (t) add({ kind: t.kind, param: null, masked: shown(t), test: true });
-      else if (h.kind === 'codice fiscale' && cfFromTestData(raw)) add({ kind: 'codice fiscale calcolato dai dati di prova', param: null, masked: cfFromTestData(raw, true) ? raw.toUpperCase() : rawMask(raw), test: true });
+      else if (h.kind === 'codice fiscale' && cfFromTestData(raw)) add({ kind: 'codice fiscale calcolato dai dati di prova', param: null, masked: cfFromTestData(raw, true) ? raw.toUpperCase() : CF_TYPED, test: true });
       else add(h);
     }
     // i dati di prova si cercano anche come valori nudi (es. dentro un JSON o un percorso); i testi liberi

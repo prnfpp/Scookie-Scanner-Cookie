@@ -30,7 +30,8 @@ Scelta per categoria si accettano solo alcune categorie (statistica) ✖ non ese
 Mappa: chi fa cosa e quando Righe: aziende e strumenti osservati.
 Colonne: momenti rispetto alla scelta.
 In ogni cella, per sito, lo stato e le ripetizioni in cui si è osservato (es. 3/3).
-Azienda e strumenti Dichiarata nel banner Prima della scelta Dopo il rifiuto Dopo l'accettazione Dopo la revoca Hotjar — ● www.x.test 3/3 ○ www.x.test 0/3 ○ www.x.test 0/3 – www.x.test ● attivo: scrive identificativi o invia dati · ◐ solo caricamento di risorse (script, immagini), nessun dato inviato · ○ non osservato · – non verificabile: scenario non eseguito o non applicabile 3.
+Azienda e strumenti Categoria dichiarata (centro preferenze / cookie policy)
+Prima della scelta Dopo il rifiuto Dopo l'accettazione Dopo la revoca Hotjar — ● www.x.test 3/3 ○ www.x.test 0/3 ○ www.x.test 0/3 – www.x.test ● attivo: scrive identificativi o invia dati · ◐ solo caricamento di risorse (script, immagini), nessun dato inviato · ○ non osservato · – non verificabile: scenario non eseguito o non applicabile 3.
 Cosa dichiara il sito e cosa fa www.x.test — comandi al primo livello: accetta (Accetta tutti); rifiuta (Rifiuta tutti); preferenze (Personalizza)
 Nessuno screenshot del banner disponibile per questo sito.
 Non risultano elementi osservati in una categoria diversa da quella dichiarata, né elementi di tracciamento assenti dall'elenco dichiarato. 4.
@@ -65,6 +66,7 @@ Scelta per categoria: www.x.test (scenario non previsto per questo sito);
 Revoca: www.x.test (scenario non previsto per questo sito);
 Chiusura con la X: www.x.test (scenario non previsto per questo sito).
 Per questi momenti il rapporto non descrive il comportamento del sito.
+Ogni scenario è stato eseguito una sola volta: per nessun fatto è determinato se si ripete (ripetibilità non determinata).
 Campione: sono state visitate solo le pagine e i percorsi indicati nell'appendice "Metodo e perimetro"; comportamenti presenti altrove non sono coperti.
 Aree riservate e tracciamento lato server: le pagine dietro accesso non sono visitate e i destinatari di eventuali invii lato server non sono visibili dal browser.
 L'elenco completo dei limiti e di ciò che non è stato osservato è nell'appendice "Limiti e anomalie". 7.
@@ -115,10 +117,10 @@ Scookie registra la pagina che ospita la richiesta ma non lo script che l'ha avv
 Per ricavarlo: strumenti per sviluppatori → Network → colonna «Initiator» della richiesta indicata. 4.
 Dove Momento / scenario Siti Pagine Sessioni Prima della scelta scenario nessuna-azione www.x.test https://www.x.test/ S010, S020, S030 Dopo il rifiuto scenario rifiuta www.x.test https://www.x.test/ S011, S021, S031 Sessioni indicate con il codice breve (S001…): il nome completo dei file è in sessioni.csv e negli allegati. 5.
 Forza della prova e ripetibilità Prima della scelta · www.x.test : identificativo memorizzato nel browser (cookie o storage).
-Ripetibilità.
+Ripetibilità:
 Osservato in 3 su 3 esecuzioni di ciascuno scenario.
 Dopo il rifiuto · www.x.test : identificativo memorizzato nel browser (cookie o storage).
-Ripetibilità.
+Ripetibilità:
 Osservato in 1 su 3 esecuzioni di ciascuno scenario. 6.
 Prove Prima della scelta · www.x.test Cookie o storage non tecnici prima della scelta Hotjar presenta un fatto.
 Seconda frase. il banner al caricamento della pagina — evidenze/rilievi/R-001_S010_www.x.test_nessuna-azione-r1_1-banner.png · SHA-256 abababababababab… Il fatto non si vede nell'immagine: si legge nel traffico di rete e nei cookie (estratto e file HAR).
@@ -138,7 +140,7 @@ Scookie registra la pagina che ospita la richiesta ma non lo script che l'ha avv
 Per ricavarlo: strumenti per sviluppatori → Network → colonna «Initiator» della richiesta indicata. 4.
 Dove Momento / scenario Siti Pagine Sessioni scenario nessuna-azione, rifiuta, accetta www.x.test https://www.x.test/ S010, S011, S012, S020, S021, S022 e altre 3 Sessioni indicate con il codice breve (S001…): il nome completo dei file è in sessioni.csv e negli allegati. 5.
 Forza della prova e ripetibilità Forza della prova non determinata.
-Ripetibilità. non determinata. 6.
+Ripetibilità: non determinata (ogni scenario è stato eseguito una sola volta). 6.
 Prove cookie "_zz" — scenari: nessuna-azione terza parte unknown.test — scenari: nessuna-azione 7.
 Riferimenti normativi Nessun riferimento normativo collegato a questa scheda. ↑ Parte A R-003 · Struttura del banner 1.
 Fatto Il banner presenta un fatto Priorità di verifica: informativa 2.
@@ -154,7 +156,7 @@ Scookie registra la pagina che ospita la richiesta ma non lo script che l'ha avv
 Per ricavarlo: strumenti per sviluppatori → Network → colonna «Initiator» della richiesta indicata. 4.
 Dove Momento / scenario Siti Pagine Sessioni scenario nessuna-azione www.x.test https://www.x.test/ S010, S020, S030 Sessioni indicate con il codice breve (S001…): il nome completo dei file è in sessioni.csv e negli allegati. 5.
 Forza della prova e ripetibilità Forza della prova non determinata.
-Ripetibilità. non determinata. 6.
+Ripetibilità: non determinata (ogni scenario è stato eseguito una sola volta). 6.
 Prove 7.
 Riferimenti normativi Nessun riferimento normativo collegato a questa scheda.
 Appendice 1 — Inventario e confronto con l'elenco dichiarato Tutti i cookie e le terze parti osservati nelle sessioni valide, con il confronto con l'elenco dichiarato dal sito (appendice 2).

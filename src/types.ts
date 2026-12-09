@@ -325,6 +325,8 @@ export interface DeclaredItem {
   category: Category;
   alwaysActive: boolean;
   source: string; // "cmp:onetrust", "file:dichiarati.csv"
+  /** Testo con cui il sito descrive la categoria (es. descrizione del gruppo nel centro preferenze), se letto. */
+  categoryText?: string;
 }
 
 export interface DeclaredSet {
@@ -414,6 +416,8 @@ export interface Finding {
   headline?: string;
   /** Fornitori o piattaforme di cui parla la scheda. */
   subjects?: string[];
+  /** Sessioni in cui il fatto è stato osservato, quando non sono tutte quelle del sito e dello scenario. */
+  sessionIds?: string[];
   /** Siti a cui si riferisce la scheda (più di uno se raggruppata tra sottodomini). */
   sites: string[];
   /** Chiave stabile tra esecuzioni (regola, oggetto, dominio): serve al confronto tra due esecuzioni. */
