@@ -156,11 +156,21 @@ export const EVIDENCE_LABEL: Record<EvidenceLevel, string> = {
 };
 
 /**
+ * Telemetria dello script di un fornitore, verso un host dedicato al funzionamento dello script e non alla raccolta
+ * (es. metrics.hotjar.io: errori e prestazioni dello script di Hotjar; i dati delle sessioni vanno a content.hotjar.io).
+ * Elenco chiuso: un host "metrics." di un altro fornitore può essere una raccolta vera (es. Adobe Analytics su dominio proprio).
+ */
+const SCRIPT_TELEMETRY = [/^metrics\.hotjar\.io$/];
+export const isScriptTelemetry = (r: RequestRecord) => SCRIPT_TELEMETRY.some((re) => re.test(r.host));
+
+/**
  * Forza della prova di un gruppo di richieste: scaricare uno script è meno di inviare una raccolta di dati.
  * Raccolta = richiesta POST, oppure richiesta di tipo pixel/beacon/xhr/fetch con parametri nell'URL.
  */
 export function requestEvidenceLevel(reqs: RequestRecord[]): EvidenceLevel {
   const isCollect = (r: RequestRecord) => {
+    // telemetria dello script del fornitore (funzionamento dello script, non navigazione dell'utente): come una risorsa
+    if (isScriptTelemetry(r)) return false;
     if (r.method !== 'GET' && r.method !== 'HEAD') return true;
     const hasQuery = r.url.includes('?') && r.url.split('?')[1].length > 0;
     return ['image', 'ping', 'xhr', 'fetch', 'beacon', 'eventsource', 'websocket', 'other'].includes(r.resourceType) && hasQuery;
