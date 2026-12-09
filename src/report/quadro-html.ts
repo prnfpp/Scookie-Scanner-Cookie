@@ -17,7 +17,7 @@ export const SYMBOL: Record<CellState, { sym: string; label: string }> = {
 function repeatsOf(c: MatrixCell): string {
   if (c.state === 'non-verificabile') return '';
   if (c.manual) return 'sessione manuale';
-  if (c.manualSeen) return `${c.seen}/${c.of}, solo manuale`;
+  if (c.manualSeen) return `${c.seen}/${c.of}, solo manuale${c.auto ? `; in automatico ${SYMBOL[c.auto.state].sym} ${c.auto.seen}/${c.auto.of}` : ''}`;
   return c.of && c.of > 1 ? `${c.seen}/${c.of}` : 'sessione automatica';
 }
 

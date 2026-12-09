@@ -395,6 +395,15 @@ export interface Repeats {
   seen: number;
   of: number;
   manual?: boolean;
+  /**
+   * Livello di prova a cui si riferisce il conteggio (calcolato con repeatsFor per le regole di tracciamento): una
+   * ripetizione conta solo se vi compare questo livello o uno più forte.
+   */
+  level?: 'risorsa' | 'raccolta' | 'identificativo';
+  /** Dati inviati solo come ping di Consent Mode con ad_storage negato (gcs G10x), senza cookie pubblicitari. */
+  consentModeOnly?: boolean;
+  /** Solo manuale al livello dichiarato, ma nelle ripetizioni automatiche lo strumento compare con una prova più debole. */
+  auto?: { level: 'risorsa' | 'raccolta' | 'identificativo'; seen: number; of: number };
 }
 
 export interface Finding {

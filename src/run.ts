@@ -34,6 +34,7 @@ import { keepAwake } from './util/awake.js';
 import { hasSecretStep, recordedFills, undeclaredFills, type RecordedPath } from './browser/replay.js';
 import { findingScore } from './report/summary.js';
 import { consolidateByVendor } from './report/consolidate.js';
+import { applyTrackingRepeats } from './report/repeats.js';
 import { attributeByHost, checkDeclared } from './report/attribution.js';
 import { attributeToEmbeds, enrichRequests, reclassify } from './classify/enrich.js';
 import { COOKIE_STATE_LABEL, isMatomo, matomoCookieMode, probesFromHar } from './classify/firstparty.js';
@@ -1000,6 +1001,8 @@ async function finishRun(
         else if (best && reps > 1) f.repeats = { seen: best.seen, of: reps, perSite };
         else if (best && perSite.some((p) => p.manual)) f.repeats = { seen: 1, of: 1, perSite };
       }
+      // rilievi di tracciamento: stessa fonte della Mappa e dei fatti (repeatsFor), al livello di prova dichiarato
+      applyTrackingRepeats(findings, validSessions, reps);
     } catch (e) {
       for (const f of findings) delete f.repeats;
       log(`Ripetibilità non calcolata (${(e as Error).message}): il rapporto è completo, senza l'indicazione "osservato in k su N".`);

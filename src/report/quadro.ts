@@ -1,4 +1,4 @@
-import { CATEGORY_LABEL, cookieActivity, cookieVendor, executedScenario, groupBy, isConsentModeDeniedPing, requestEvidenceLevel, requestVendor } from '../rules/helpers.js';
+import { CATEGORY_LABEL, cookieVendor, executedScenario, groupBy, maxLevel, momentSessions, repeatsFor, toolActivity, type EvidenceLevel } from '../rules/helpers.js';
 import type { ComparisonRow, Finding, SessionResult } from '../types.js';
 import { NON_TECHNICAL } from '../types.js';
 import { firstLayerOf } from './banner-layer.js';
@@ -15,6 +15,7 @@ export type Audience = 'DPO' | 'Marketing' | 'Sviluppo';
 export type CellState = 'attivo' | 'risorse' | 'non-osservato' | 'non-verificabile';
 
 export const MOMENTS = [
+  // prima della scelta: fase precedente alla scelta di tutte le sessioni (come nelle schede), non solo "nessuna azione"
   { id: 'prima', scenario: 'nessuna-azione', label: 'Prima della scelta' },
   { id: 'rifiuta', scenario: 'rifiuta', label: 'Dopo il rifiuto' },
   { id: 'accetta', scenario: 'accetta', label: "Dopo l'accettazione" },
@@ -33,6 +34,10 @@ export interface MatrixCell {
   manualSeen?: boolean;
   /** Revoca simulata con l'API del gestore: la cella ha prova più debole. */
   simulated?: boolean;
+  /** Livello di prova più forte osservato nella cella. */
+  level?: EvidenceLevel;
+  /** Stato solo manuale: cosa si vede nelle ripetizioni automatiche (es. solo risorse in 3 su 3). */
+  auto?: { state: CellState; seen: number; of: number };
 }
 export interface MatrixRow {
   vendor: string;
@@ -100,43 +105,40 @@ const PLAIN: [RegExp, string][] = [
 ];
 export const plain = (t: string) => PLAIN.reduce((x, [re, w]) => x.replace(re, w), t);
 
-const isAuto = (s: SessionResult) => !s.manual && !s.replay;
 const valid = (s: SessionResult) => !s.blocked && !s.unreachable;
 
-/** Per ogni azienda: strumenti e livello di attività osservati in una sessione, nel momento dato. */
+/** Per ogni azienda: strumenti e livello di attività osservati in una sessione, nel momento dato (come repeatsFor). */
 function activity(s: SessionResult, moment: MomentId): Map<string, { tools: Set<string>; active: boolean }> {
   const out = new Map<string, { tools: Set<string>; active: boolean }>();
-  const add = (tool: string, active: boolean) => {
+  for (const [tool, a] of toolActivity(s, moment)) {
     const k = companyKey(tool);
     const e = out.get(k) ?? { tools: new Set<string>(), active: false };
     e.tools.add(tool);
-    e.active ||= active;
+    e.active ||= a.level !== 'risorsa';
     out.set(k, e);
-  };
-  const cookies = s.cookies.filter((c) => (moment === 'prima' ? c.phase === 'prima' && NON_TECHNICAL.has(c.classification.category) : cookieActivity(c, moment === 'revoca' ? 'revoca' : 'scelta')));
-  for (const c of cookies) add(cookieVendor(c), true);
-  const reqs = s.requests.filter(
-    (r) => r.tracker && NON_TECHNICAL.has(r.tracker.category) && !isConsentModeDeniedPing(r) && (moment === 'prima' ? r.phase === 'prima' : moment === 'revoca' ? r.stage === 'revoca' : r.phase === 'dopo'),
-  );
-  for (const [v, rs] of groupBy(reqs, requestVendor)) add(v, requestEvidenceLevel(rs) === 'raccolta');
+  }
   return out;
 }
 
-function cellFor(sessions: SessionResult[], site: string, moment: (typeof MOMENTS)[number], vendor: string, reps: number): MatrixCell {
-  const here = sessions.filter((s) => s.site === site && s.scenario === moment.scenario && executedScenario(s) && (moment.id !== 'revoca' || s.revocation?.outcome === 'eseguita'));
+/**
+ * Cella della Mappa: azienda × sito × momento, con la stessa funzione delle schede e dei fatti (repeatsFor). Lo stato
+ * è il livello più forte osservato (anche in una sessione manuale); le ripetizioni contano solo se vi compare quel
+ * livello. Se il livello è solo nelle sessioni manuali, la cella dice anche cosa si vede nelle ripetizioni automatiche.
+ */
+export function cellFor(sessions: SessionResult[], site: string, moment: (typeof MOMENTS)[number], vendor: string, reps: number): MatrixCell {
   const name = host(site);
-  if (!here.length) return { site: name, state: 'non-verificabile' };
-  const perSession = here.map((s) => ({ s, a: activity(s, moment.id).get(vendor) }));
-  const state: CellState = perSession.some((x) => x.a?.active) ? 'attivo' : perSession.some((x) => x.a) ? 'risorse' : 'non-osservato';
-  const simulated = moment.id === 'revoca' && here.some((s) => s.revocation?.via === 'api');
-  const auto = perSession.filter((x) => isAuto(x.s));
-  const manualSeen = perSession.some((x) => !isAuto(x.s) && (state === 'attivo' ? x.a?.active : !!x.a));
-  if (!auto.length) return { site: name, state, manual: true, ...(simulated ? { simulated } : {}) };
-  if (state === 'non-osservato') return { site: name, state, of: Math.max(reps, new Set(auto.map((x) => x.s.repeat ?? 1)).size), seen: 0, ...(simulated ? { simulated } : {}) };
-  // una ripetizione conta se in una sua sessione compare lo stesso livello di attività
-  const repeats = new Set(auto.map((x) => x.s.repeat ?? 1));
-  const seenIn = new Set(auto.filter((x) => (state === 'attivo' ? x.a?.active : !!x.a)).map((x) => x.s.repeat ?? 1));
-  return { site: name, state, seen: seenIn.size, of: Math.max(repeats.size, 1), ...(manualSeen && seenIn.size === 0 ? { manualSeen } : {}), ...(simulated ? { simulated } : {}) };
+  const match = (t: string) => companyKey(t) === vendor;
+  const any = repeatsFor(sessions, site, match, moment.id, { repetitions: reps });
+  if (any.unverifiable) return { site: name, state: 'non-verificabile' };
+  const top = maxLevel(any.autoLevel, any.manualLevel);
+  const state: CellState = !top ? 'non-osservato' : top === 'risorsa' ? 'risorse' : 'attivo';
+  const simulated = moment.id === 'revoca' && momentSessions(sessions, site, 'revoca').some((s) => s.revocation?.via === 'api');
+  const sim = simulated ? { simulated } : {};
+  if (!any.of) return { site: name, state, manual: true, ...(top ? { level: top } : {}), ...sim };
+  if (!top) return { site: name, state, seen: 0, of: any.of, ...sim };
+  const r = repeatsFor(sessions, site, match, moment.id, { atLeast: state === 'attivo' ? 'raccolta' : 'risorsa', repetitions: reps });
+  const auto = r.manualOnly && r.autoLevel ? { auto: { state: (r.autoLevel === 'risorsa' ? 'risorse' : 'attivo') as CellState, seen: r.autoSeen, of: r.of } } : {};
+  return { site: name, state, seen: r.seen, of: r.of, level: top, ...(r.manualOnly ? { manualSeen: true } : {}), ...auto, ...sim };
 }
 
 /** Come ripetibilità in parole semplici, per i fatti principali. */
@@ -254,7 +256,7 @@ export function buildQuadro(i: QuadroInput): Quadro {
   // 2. Matrice: aziende × momenti
   const vendors = new Map<string, Set<string>>();
   for (const m of MOMENTS)
-    for (const s of sessions.filter((x) => x.scenario === m.scenario)) for (const [v, a] of activity(s, m.id)) vendors.set(v, new Set([...(vendors.get(v) ?? []), ...a.tools]));
+    for (const site of sites) for (const s of momentSessions(sessions, site, m.id)) for (const [v, a] of activity(s, m.id)) vendors.set(v, new Set([...(vendors.get(v) ?? []), ...a.tools]));
   const cookieNamesOf = (v: string) => new Set(sessions.flatMap((s) => s.cookies).filter((c) => companyKey(cookieVendor(c)) === v).map((c) => c.name));
   const rows: MatrixRow[] = [...vendors].map(([vendor, tools]) => {
     const names = cookieNamesOf(vendor);
