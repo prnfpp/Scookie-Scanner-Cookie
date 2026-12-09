@@ -38,21 +38,77 @@ export function applyTrackingRepeats(findings: Finding[], sessions: SessionResul
   }
 }
 
-const one = (r: Repeats) => (r.manual ? 'sessione manuale singola, non ripetuta' : r.of > 1 ? `osservato in ${r.seen} su ${r.of} esecuzioni` : 'sessione automatica');
+/** Livello di prova in parole: forma breve (osservato, solidità) e per esteso (schede). */
+export function levelWords(level: EvidenceLevel | undefined, consentModeOnly?: boolean): string {
+  if (level === 'identificativo') return 'identificativi';
+  if (level === 'raccolta') return consentModeOnly ? 'dati inviati senza cookie pubblicitari (Consent Mode)' : 'dati inviati';
+  if (level === 'risorsa') return 'solo risorse scaricate';
+  return '';
+}
+
+/** Cosa si vede nelle ripetizioni automatiche quando il livello dichiarato è solo nella sessione manuale. */
+const autoNote = (r: Repeats, long: boolean) =>
+  r.auto ? (long ? `; nelle ripetizioni automatiche si osservano ${levelWords(r.auto.level)} (${r.auto.seen} su ${r.auto.of})` : ` (in automatico: ${levelWords(r.auto.level)}, ${r.auto.seen} su ${r.auto.of})`) : '';
+
+const one = (r: Repeats) => (r.manual ? `sessione manuale singola, non ripetuta${autoNote(r, true)}` : r.of > 1 ? `osservato in ${r.seen} su ${r.of} esecuzioni` : 'sessione automatica');
+/** I siti dicono livelli di prova diversi (es. identificativo su uno, solo dati inviati sull'altro). */
+const levelsDiffer = (sites: Repeats[]) => new Set(sites.map((p) => `${p.level ?? ''}|${p.consentModeOnly ?? ''}`)).size > 1;
+const withLevel = (p: Repeats, text: string, on: boolean) => (on && p.level ? `${text}, ${levelWords(p.level, p.consentModeOnly)}` : text);
 
 /** Ripetibilità per esteso; per sito se i siti della scheda differiscono (es. ripetuto su uno, manuale su un altro). */
 export function repeatsText(r: NonNullable<Finding['repeats']>): string {
   const sites = r.perSite ?? [];
-  const labels = new Set(sites.map(one));
-  if (sites.length > 1 && labels.size > 1) return `${sites.map((p) => `${p.host}: ${one(p)}`).join('; ')}.`;
-  if (r.manual) return 'Sessione manuale singola, non ripetuta: il fatto non è stato osservato nelle sessioni automatiche.';
+  const lv = levelsDiffer(sites);
+  const labels = new Set(sites.map((p) => withLevel(p, one(p), lv)));
+  if (sites.length > 1 && labels.size > 1) return `${sites.map((p) => `${p.host}: ${withLevel(p, one(p), lv)}`).join('; ')}.`;
+  if (r.manual) return `Sessione manuale singola, non ripetuta: il fatto non è stato osservato nelle sessioni automatiche${autoNote(sites[0] ?? r, true)}.`;
   return `Osservato in ${r.seen} su ${r.of} esecuzioni di ciascuno scenario.`;
 }
 
 /** Versione breve, per la sintesi e i CSV. */
 export function repeatsShort(r: NonNullable<Finding['repeats']>): string {
   const sites = r.perSite ?? [];
-  const short = (p: Repeats) => (p.manual ? 'manuale singola' : p.of > 1 ? `${p.seen} su ${p.of}` : 'automatica');
-  if (sites.length > 1 && new Set(sites.map(short)).size > 1) return sites.map((p) => `${p.host.split('.')[0]}: ${short(p)}`).join(', ');
-  return short(r);
+  const lv = levelsDiffer(sites);
+  const short = (p: Repeats) => withLevel(p, p.manual ? `manuale singola${autoNote(p, false)}` : p.of > 1 ? `${p.seen} su ${p.of}` : 'automatica', lv);
+  // livelli diversi tra i siti: la virgola è già nel testo di ciascun sito, i siti si separano con « / »
+  if (sites.length > 1 && new Set(sites.map(short)).size > 1) return sites.map((p) => `${p.host.split('.')[0]}: ${short(p)}`).join(lv ? ' / ' : ', ');
+  return sites.length === 1 ? short(sites[0]) : short(r);
+}
+
+/** Momento di un rilievo di tracciamento, in parole, per l'osservato delle schede per fornitore. */
+const MOMENT_WORDS: Record<string, string> = {
+  prima: 'prima della scelta',
+  rifiuta: 'dopo il rifiuto',
+  chiudi: 'dopo la chiusura con la X',
+  personalizza: 'con il consenso alle sole statistiche',
+  accetta: "dopo l'accettazione",
+  revoca: 'dopo la revoca',
+};
+export const momentWords = (f: Finding) => (f.noBanner && RULE_MOMENT[f.ruleId] === 'prima' ? 'in assenza di banner' : (MOMENT_WORDS[RULE_MOMENT[f.ruleId] ?? ''] ?? f.ruleTitle));
+
+/**
+ * Colonna "osservato" di una scheda. Una scheda per fornitore riunisce momenti e strumenti con ripetibilità diverse:
+ * se non coincidono si dice momento per momento (e strumento per strumento), mai un "3 su 3" unico che non vale per tutti.
+ */
+export function findingRepeatsShort(f: Finding): string {
+  if (!f.parts?.length) return f.repeats ? repeatsShort(f.repeats) : '';
+  const parts = f.parts.filter((p) => p.repeats);
+  const shorts = parts.map((p) => repeatsShort(p.repeats!));
+  if (new Set(shorts).size <= 1) return shorts[0] ?? '';
+  const multiTool = new Set(parts.map((p) => p.subjects?.[0])).size > 1;
+  const byMoment = new Map<string, Map<string, string[]>>();
+  parts.forEach((p, i) => {
+    const m = byMoment.get(momentWords(p)) ?? new Map<string, string[]>();
+    m.set(shorts[i], [...new Set([...(m.get(shorts[i]) ?? []), p.subjects?.[0] ?? ''])]);
+    byMoment.set(momentWords(p), m);
+  });
+  return [...byMoment]
+    .map(([moment, m]) => `${moment}: ${[...m].map(([sh, tools]) => (multiTool && m.size > 1 ? `${tools.join(', ')} ${sh}` : sh)).join('; ')}`)
+    .join(' · ');
+}
+
+/** Ripetibilità più bassa tra le sezioni di una scheda per fornitore (manuale prima di tutto). */
+export function lowestRepeats(parts: Finding[]): Finding['repeats'] {
+  const rs = parts.map((p) => p.repeats).filter((r): r is NonNullable<Finding['repeats']> => !!r);
+  return [...rs].sort((a, b) => (a.manual ? -1 : a.seen / a.of) - (b.manual ? -1 : b.seen / b.of))[0];
 }

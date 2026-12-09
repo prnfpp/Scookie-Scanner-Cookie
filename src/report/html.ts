@@ -6,7 +6,7 @@ import type { ComparisonRow, DeclaredSet, Finding, SessionResult, Severity } fro
 import { manualIncomplete, NON_TECHNICAL } from '../types.js';
 import { identitaDiProva } from '../util/identita-prova.js';
 import { firstLayerOf } from './banner-layer.js';
-import { repeatsText } from './repeats.js';
+import { repeatsShort, repeatsText } from './repeats.js';
 import { pageviewCoherence } from './coherence.js';
 import { COOKIE_STATE_LABEL, isMatomo, matomoCookieMode } from '../classify/firstparty.js';
 import { CLAIM_LABEL, compareTextual } from '../declared/textual.js';
@@ -475,7 +475,7 @@ ${findings.some((f) => (f.sites?.length ?? 1) > 1) ? `<p class="muted">Una sched
     // 1 Fatto
     const fatto = `<p class="fatto"><strong>${esc(firstSentence(f.headline ?? f.description))}</strong></p>
 <p class="muted">Priorità di verifica: ${sevBadge(f.severity)}${isVendor ? ' (la più alta tra i momenti)' : ''}</p>
-${isVendor ? `<p>${esc(f.description)}</p><table><tr>${multiTool ? '<th>Strumento</th>' : ''}<th>Momento</th><th>Sito</th><th>Priorità</th><th>Fatto osservato</th></tr>${ps.map((p) => `<tr>${multiTool ? `<td>${esc(toolOf(p))}</td>` : ''}<td>${esc(momentLabel(p))}</td><td>${esc(partHosts(p))}</td><td>${sevBadge(p.severity)}</td><td>${esc(p.headline ?? p.ruleTitle)}</td></tr>`).join('')}</table>` : firstSentence(f.description) === f.description.trim() ? '' : `<p>${esc(f.description)}</p>`}${review}${unverifiable}`;
+${isVendor ? `<p>${esc(f.description)}</p><table><tr>${multiTool ? '<th>Strumento</th>' : ''}<th>Momento</th><th>Sito</th><th>Priorità</th><th>Fatto osservato</th><th>Osservato in</th></tr>${ps.map((p) => `<tr>${multiTool ? `<td>${esc(toolOf(p))}</td>` : ''}<td>${esc(momentLabel(p))}</td><td>${esc(partHosts(p))}</td><td>${sevBadge(p.severity)}</td><td>${esc(p.headline ?? p.ruleTitle)}</td><td>${p.repeats ? esc(repeatsShort(p.repeats)) : '—'}</td></tr>`).join('')}</table>` : firstSentence(f.description) === f.description.trim() ? '' : `<p>${esc(f.description)}</p>`}${review}${unverifiable}`;
     // 2 Come riprodurlo: i passi comuni una volta, poi i passi di ogni momento e sito, con ciò che si osserva per strumento
     const repro = ps.map((p) => ({ p, r: reproduction(p, ctx) }));
     const groups = groupBy(repro, (x) => `${host(x.p.site)}|${scenarioToReproduce(x.p) ?? ''}`);

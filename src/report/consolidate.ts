@@ -1,6 +1,7 @@
 import type { Finding, NormRef, Severity } from '../types.js';
 import { registrableDomain } from '../util/domains.js';
 import { companyKey, findingScore } from './summary.js';
+import { lowestRepeats } from './repeats.js';
 
 /** Regole che descrivono lo stesso fornitore in momenti diversi rispetto alla scelta sul banner. */
 const MOMENTS: [string, string][] = [
@@ -95,7 +96,8 @@ export function consolidateByVendor(findings: Finding[]): Finding[] {
       // prima l'azienda (titolo della scheda), poi i singoli strumenti
       subjects: [vendor, ...new Set(parts.flatMap((p) => p.subjects ?? []))],
       key: `${VENDOR_RULE}|${vendor}|${domain}`,
-      ...(best.repeats ? { repeats: best.repeats } : {}),
+      // la ripetibilità della scheda è la più bassa tra le sezioni: ogni sezione conserva la propria
+      ...(lowestRepeats(parts) ? { repeats: lowestRepeats(parts) } : {}),
       norms,
       ...(parts.every((p) => p.noBanner) ? { noBanner: true } : {}),
       ...(parts.some((p) => p.unverifiable?.length) ? { unverifiable: [...new Set(parts.flatMap((p) => p.unverifiable ?? []))] } : {}),

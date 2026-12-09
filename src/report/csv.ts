@@ -4,7 +4,7 @@ import type { ComparisonRow, DeclaredSet, Finding, SessionResult } from '../type
 import { compareTextual } from '../declared/textual.js';
 import { toCsv } from '../util/csv.js';
 import { maskTypedText, maskValue, personalNameTerm } from '../util/pii.js';
-import { repeatsShort } from './repeats.js';
+import { findingRepeatsShort } from './repeats.js';
 
 /** Anteprima del valore: se il nome richiama un dato personale il valore è sempre mascherato (anche nelle rilevazioni precedenti). */
 const previewOf = (name: string, preview: string) => (personalNameTerm(name) && preview && !preview.includes('•') ? maskValue(preview) : preview);
@@ -118,7 +118,7 @@ export function writeCsvs(dir: string, sessions: SessionResult[], comparison: Co
       toCsv(
         ['id', 'regola', 'titolo', 'gravita', 'sito', 'scenario', 'pagina', 'osservato', 'descrizione', 'dettagli', 'evidenze', 'norme'],
         findings.map((f) => [
-          f.id, f.ruleId, f.ruleTitle, f.severity, f.site, f.scenario, f.pageUrl, f.repeats ? repeatsShort(f.repeats) : '', f.description, f.details.join(' | '),
+          f.id, f.ruleId, f.ruleTitle, f.severity, f.site, f.scenario, f.pageUrl, findingRepeatsShort(f), f.description, f.details.join(' | '),
           f.evidence.map((e) => e.file), f.norms.map((n) => n.title),
         ]),
       ),

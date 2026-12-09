@@ -219,7 +219,7 @@ export function runChecks(i: ControlliInput): ControlliResult {
   for (const f of i.quadro.fatti) {
     eseguiti++;
     if (!/(prima|dopo|all'arrivo|assenza di banner|con il consenso|confronto tra tutte le sessioni|tentativo di revoca)/i.test(f.what)) err('sintesi', `Fatto ${f.n} ("${f.title}"): il testo non dice in quale momento avviene.`);
-    if (!/(osservato in|sessione manuale|ripetizion|una sola sessione|sessione automatica|non determinata)/i.test(f.solidity)) err('sintesi', `Fatto ${f.n} ("${f.title}"): la solidità non dice la ripetibilità.`);
+    if (!/(osservato in|sessione manuale|ripetizion|una sola sessione|sessione automatica|non determinata|\b\d+\/\d+\b)/i.test(f.solidity)) err('sintesi', `Fatto ${f.n} ("${f.title}"): la solidità non dice la ripetibilità.`);
     if (!f.findings.length) err('sintesi', `Fatto ${f.n}: nessuna scheda collegata.`);
     // il momento nominato nel titolo deve essere anche in "Cosa succede": titolo e testo non possono dire momenti diversi
     for (const m of f.title.toLowerCase().match(/prima della scelta|dopo il rifiuto|dopo la revoca|dopo la chiusura/g) ?? []) {
