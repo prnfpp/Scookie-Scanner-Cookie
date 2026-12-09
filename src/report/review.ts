@@ -1,4 +1,5 @@
-import type { TestEntry } from '../util/pii.js';
+import { registerTypedEntry, setRevealTypedData, setTestData, type TestEntry } from '../util/pii.js';
+import { identitaDiProva } from '../util/identita-prova.js';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { parse } from 'yaml';
@@ -183,6 +184,17 @@ export async function applyReview(runDir: string, opts: { pdf?: boolean } = {}):
   };
   const m = JSON.parse(readFileSync(join(runDir, 'manifest.json'), 'utf8')) as Manifest;
   const config = configSchema.parse(parse(m.configurazione.contenuto));
+  // dati di prova di questa rilevazione (non dell'ultima eseguita in questo processo): il rapporto rivisto maschera i
+  // valori digitati come il rapporto originale
+  let defaultIdentity = false;
+  try {
+    defaultIdentity = !!(JSON.parse(readFileSync(join(runDir, 'raccolta.json'), 'utf8')) as { identitaPredefinita?: boolean }).identitaPredefinita;
+  } catch {
+    // raccolta.json assente o illeggibile (rilevazioni vecchie): valgono i dati di prova della configurazione
+  }
+  setTestData(defaultIdentity ? identitaDiProva() : config.datiDiProva);
+  setRevealTypedData(config.report.mostraDatiDigitati);
+  for (const e of dati.datiDigitati ?? []) registerTypedEntry(e);
   const reportInput: ReportInput = {
     config,
     configFile: m.configurazione.file,

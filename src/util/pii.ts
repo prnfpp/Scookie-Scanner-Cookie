@@ -286,8 +286,7 @@ function cfPart(word: string, isName: boolean): string {
  * Codici fiscali compatibili con i dati di prova (nome, cognome, data di nascita): le prime 11 posizioni (cognome,
  * nome, anno, mese, giorno; anche per il sesso femminile). Il sito calcola spesso il codice fiscale dai dati inseriti.
  */
-function cfPrefixesFromTestData(visibleOnly = false): string[] {
-  const data = visibleOnly ? testData.filter(visible) : testData;
+function cfPrefixesFromTestData(visibleOnly = false, data = visibleOnly ? testData.filter(visible) : testData): string[] {
   const words = data.filter((t) => t.tipo === 'nome').flatMap((t) => t.value.split(/\s+/)).filter((w) => w.length >= 2);
   const dates = data.filter((t) => isDate(t.tipo)).map((t) => canon(t.tipo, t.value)).filter((c) => /^\d{8}$/.test(c));
   const out: string[] = [];
@@ -376,10 +375,26 @@ export function scrubTypedValues(text: string): string {
     for (const e of t.encoded) out = out.replace(new RegExp(esc(e.needle), e.ci ? 'gi' : 'g'), mask);
     for (const f of new Set(t.forms)) {
       for (const form of new Set([f, encodeURIComponent(f), encodeURIComponent(encodeURIComponent(f)), f.replace(/ /g, '+')])) {
-        const re = isText(t.tipo) ? new RegExp(`(?<![\\p{L}\\p{N}])${esc(form)}(?![\\p{L}\\p{N}])`, 'giu') : new RegExp(esc(form), 'gi');
+        // date, telefoni, targhe: non dentro altre cifre (es. un tempo dell'HAR 0.198503121…), che diventerebbero JSON
+        // non valido; il telefono anche con il prefisso internazionale davanti
+        const re = isText(t.tipo)
+          ? new RegExp(`(?<![\\p{L}\\p{N}])${esc(form)}(?![\\p{L}\\p{N}])`, 'giu')
+          : new RegExp(`(?<!\\d)${t.tipo === 'telefono' ? '(?:(?:\\+|00)?39)?' : ''}${esc(form)}(?!\\d)`, 'gi');
         out = out.replace(re, mask);
       }
     }
+  }
+  // codice fiscale che il sito calcola da nome, cognome e data digitati (non dai soli dati dichiarati): non è tra i
+  // valori digitati ma viaggia nelle richieste. Si guarda solo a cosa è dichiarato, anche con `report.mostraDatiDigitati`.
+  const all = cfPrefixesFromTestData();
+  if (all.length) {
+    const declared = cfPrefixesFromTestData(false, testData.filter((t) => !t.typed));
+    const O = '[0-9LMNPQRSTUV]';
+    const cf = new RegExp(`(?<![A-Za-z0-9])[A-Z]{6}${O}{2}[A-Z]${O}{2}[A-Z]${O}{3}[A-Z](?![A-Za-z0-9])`, 'gi');
+    out = out.replace(cf, (m) => {
+      const c = m.toUpperCase();
+      return all.some((p) => c.startsWith(p)) && !declared.some((p) => c.startsWith(p)) ? CF_TYPED : m;
+    });
   }
   return out;
 }

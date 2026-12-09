@@ -127,3 +127,48 @@ test('errata: riga «Scenari» e titolo del fatto «sempre attivi» dicono solo 
   assert.equal(kindsText([ga]), 'di statistica');
   assert.equal(kindsText([ga, finding({ description: 'Hotjar: registrazione delle sessioni' })]), 'di statistica o registrazione delle sessioni');
 });
+
+test('consegna: tolto anche il codice fiscale che il sito calcola dai dati digitati, non quello dei dati dichiarati', async () => {
+  const { codiceFiscale } = await import('../src/util/identita-prova.js');
+  const cf = codiceFiscale('Rossi', 'Mario', '1985-03-12', 'M', 'H501');
+  const text = `{"cf":"${cf}","lower":"${cf.toLowerCase()}","t":0.1985031234,"altro":"BNCLRA90A41F205X"}`;
+  setTestData([]);
+  setRevealTypedData(true);
+  registerTypedEntry({ tipo: 'nome', valore: 'Mario Rossi' });
+  registerTypedEntry({ tipo: 'data', valore: '1985-03-12' });
+  const clean = scrubTypedValues(text);
+  assert.ok(!clean.toUpperCase().includes(cf), clean);
+  assert.match(clean, /\[codice fiscale calcolato dai dati digitati\]/);
+  assert.match(clean, /BNCLRA90A41F205X/, 'codici fiscali di altri restano');
+  // dati dichiarati tra i dati di prova: il codice fiscale resta
+  setTestData([{ tipo: 'nome', valore: 'Mario Rossi' }, { tipo: 'data', valore: '1985-03-12' }]);
+  assert.ok(scrubTypedValues(text).includes(cf));
+  setTestData([]);
+  setRevealTypedData(false);
+});
+
+test('controllo 8: le prove di una parte attribuita a un altro sito (file con il nome della sessione di partenza) non sono errori', () => {
+  const start = baseSession('S010_www.x.test_rifiuta', 'https://www.x.test', 'rifiuta');
+  const part = { ...baseSession('S010_app.y.test_rifiuta', 'https://app.y.test', 'rifiuta'), attributedFrom: { session: start.id, site: start.site } } as SessionResult;
+  const f = finding({ site: 'https://app.y.test', sites: ['https://app.y.test'], evidence: [{ label: 'HAR', file: `evidenze/har/${start.id}.har.gz` }] });
+  const r = runChecks({ findings: [f], quadro: emptyQuadro, sessions: [start, part], files: [{ path: `evidenze/har/${start.id}.har.gz` }], html: '' });
+  assert.deepEqual(r.errori.filter((e) => e.id === 'prove'), []);
+  // una prova di un sito estraneo resta un errore
+  const g = finding({ site: 'https://z.test', sites: ['https://z.test'], evidence: [{ label: 'HAR', file: `evidenze/har/${start.id}.har.gz` }] });
+  assert.equal(runChecks({ findings: [g], quadro: emptyQuadro, sessions: [start, part], files: [{ path: `evidenze/har/${start.id}.har.gz` }], html: '' }).errori.filter((e) => e.id === 'prove').length, 1);
+});
+
+
+test('consegna: la pulizia non tocca le cifre dentro altri numeri (il JSON resta valido) e toglie il telefono anche con il prefisso', () => {
+  setTestData([]);
+  registerTypedEntry({ tipo: 'data', valore: '12/03/1985' });
+  registerTypedEntry({ tipo: 'telefono', valore: '333 1234567' });
+  const har = JSON.stringify({ t: 0.1985031234, d: 'nascita=19850312&x=1985-03-12', p: ['+393331234567', '00393331234567', 'tel=3331234567', 'n=13331234567'] });
+  const clean = scrubTypedValues(har);
+  const o = JSON.parse(clean) as { t: number; d: string; p: string[] };
+  assert.equal(o.t, 0.1985031234);
+  assert.doesNotMatch(o.d, /1985/);
+  assert.deepEqual(o.p.slice(0, 3).map((x) => /3331234567/.test(x)), [false, false, false]);
+  assert.equal(o.p[3], 'n=13331234567', 'numero diverso che contiene le stesse cifre');
+  setTestData([]);
+});
