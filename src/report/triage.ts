@@ -18,11 +18,26 @@ export const AUTO_NOTE = 'Confermato automaticamente';
 
 /** Regole in cui il tool riconosce un valore o una forma che va controllato a vista, anche se ripetuto. */
 const LOOK: Record<string, string> = {
-  'dati-personali-a-terzi': 'dato personale riconosciuto automaticamente in una richiesta: controllare nelle prove che sia un dato reale e non un valore tecnico',
-  'cookie-dati-personali': 'dato personale riconosciuto automaticamente nel valore di un cookie o di una chiave di storage: controllare nelle prove',
+  'cookie-dati-personali': 'valore riconosciuto come dato personale solo per la forma (non coincide con i dati inseriti durante la navigazione): controllare nelle prove che non sia un identificativo tecnico',
   'elementi-non-classificati': 'elementi senza categoria nelle fonti: la natura (tecnica o di tracciamento) va stabilita a mano',
   'evidenza-asimmetrica': 'confronto della forma dei comandi del banner: guardare lo screenshot',
 };
+
+/**
+ * Dati personali inviati a terzi: se i valori coincidono con quelli inseriti durante la navigazione il fatto è certo
+ * (conta il comportamento del sito, non di chi siano i dati); da guardare solo i valori riconosciuti per nome del
+ * parametro o per forma, che possono essere identificativi tecnici.
+ */
+function lookOf(f: Finding): string | undefined {
+  if (f.ruleId === 'dati-personali-a-terzi' && /\|(parametro|forma)\|/.test(f.key ?? ''))
+    return 'valori riconosciuti come dati personali solo per il nome del parametro o per la forma (non coincidono con i dati inseriti durante la navigazione): controllare nelle prove che non siano identificativi tecnici';
+  // cookie o chiavi con il valore inserito durante la navigazione ("dato di prova"): il fatto è certo
+  if (f.ruleId === 'cookie-dati-personali') {
+    const found = f.details.filter((d) => /riconosciuto: /.test(d));
+    if (found.length && found.every((d) => /riconosciuto: [^;]*\(dato di prova\)/.test(d) && !/riconosciuto: [^;]*,\s*(?![^;,]*\(dato di prova\))[^;,]+;/.test(d))) return undefined;
+  }
+  return LOOK[f.ruleId];
+}
 
 export function triage(f: Finding): Triage {
   const parts = f.parts?.length ? f.parts : [f];
@@ -37,7 +52,8 @@ export function triage(f: Finding): Triage {
   for (const p of parts) {
     const tool = p.subjects?.[0];
     const at = (site?: string) => (multi ? [tool, momentWords(p), site].filter(Boolean).join(', ') : site && (p.repeats?.perSite?.length ?? 0) > 1 ? site : undefined);
-    if (LOOK[p.ruleId]) add(LOOK[p.ruleId], at());
+    const look = lookOf(p);
+    if (look) add(look, at());
     const r = p.repeats;
     if (!r) {
       add('ripetibilità non determinata (una sola esecuzione)', at());

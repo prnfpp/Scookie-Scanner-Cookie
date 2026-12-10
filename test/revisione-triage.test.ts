@@ -17,7 +17,10 @@ const f = (id: string, ruleId: string, repeats: Finding['repeats'], o: Partial<F
 
 const solid = f('R-001', 'consent-mode-predefinito-concesso', { seen: 3, of: 3, perSite: [{ host: 'www.a.test', seen: 3, of: 3 }] });
 const rare = f('R-002', 'consent-mode-predefinito-concesso', { seen: 1, of: 3, perSite: [{ host: 'www.a.test', seen: 1, of: 3 }] });
-const pii = f('R-003', 'dati-personali-a-terzi', { seen: 3, of: 3 });
+// dati personali: certi se coincidono con quelli inseriti durante la navigazione, da guardare se riconosciuti per forma
+const piiTyped = f('R-003', 'dati-personali-a-terzi', { seen: 3, of: 3 }, { key: 'dati-personali-a-terzi|Google Ads|prova|targa|a.test' });
+const pii = f('R-007', 'dati-personali-a-terzi', { seen: 3, of: 3 }, { key: 'dati-personali-a-terzi|Google Ads|forma|targa|a.test' });
+const cookieTyped = f('R-008', 'cookie-dati-personali', { seen: 3, of: 3 }, { details: ['cookie "PLATE_NUMBER" (a.test) — prima parte, dopo la scelta, riconosciuto: targa (dato di prova); valore (mascherato): [t••o]'] });
 const caveat = f('R-004', 'attivazione-dopo-revoca', { seen: 3, of: 3 }, { evidenceCaveat: 'osservato dopo una revoca simulata via API' });
 // scheda per fornitore: Stonly 3/3 prima della scelta, solo manuale dopo il rifiuto su app
 const vendor = f('R-005', 'tracciamenti-fornitore', { seen: 1, of: 1, manual: true }, {
@@ -32,8 +35,10 @@ test('triage: confermata solo con prova ripetuta in tutte le ripetizioni e senza
   assert.deepEqual(triage(solid), { verifica: 'automatica', motivo: 'osservato in tutte le 3 ripetizioni automatiche, senza cautele sulla prova' });
   assert.equal(triage(rare).verifica, 'da guardare');
   assert.match(triage(rare).motivo, /alcune ripetizioni \(1 su 3\)/);
-  // dati personali: riconoscimento automatico di un valore, da guardare anche se ripetuto
-  assert.match(triage(pii).motivo, /dato personale riconosciuto automaticamente/);
+  // dati personali: conta il comportamento del sito; i valori inseriti durante la navigazione sono certi
+  assert.equal(triage(piiTyped).verifica, 'automatica');
+  assert.equal(triage(cookieTyped).verifica, 'automatica');
+  assert.match(triage(pii).motivo, /solo per il nome del parametro o per la forma/);
   assert.match(triage(caveat).motivo, /cautela: osservato dopo una revoca simulata via API/);
   assert.equal(triage(once).verifica, 'da guardare');
   // scheda per fornitore: solo la sezione debole, con strumento, momento e sito
