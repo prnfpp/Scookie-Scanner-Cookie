@@ -191,3 +191,55 @@ test('errori di ripetibilità: bloccano consegna e codice di uscita; gli altri e
   assert.deepEqual(blockingErrors({ eseguiti: 2, errori: [prove, ripet], avvisi: [] }), [ripet.messaggio]);
   assert.deepEqual(blockingErrors(undefined), []);
 });
+
+test('storage dopo il rifiuto: chiave nuova o riscritta = identificativo (priorità come i cookie); chiave rimasta = priorità bassa', () => {
+  const ss = sessions();
+  const rej = ss.filter((s) => s.scenario === 'rifiuta' && s.repeat);
+  // Stonly: chiave scritta dopo il rifiuto in tutte le ripetizioni
+  for (const s of rej) s.storage.push({ ...storage('stonlySession', 'Stonly', 'statistica'), phase: 'dopo', stage: 'scelta' });
+  // Mixpanel: chiave scritta prima della scelta, ancora presente e riscritta dopo; Clarity: solo rimasta
+  for (const s of rej) {
+    s.storage.push({ ...storage('mp_id', 'Mixpanel', 'statistica'), presentAfterChoice: true, renewals: [{ stage: 'scelta', at: '', url: SITE + '/b' }] });
+    s.storage.push({ ...storage('_clck', 'Clarity', 'statistica'), presentAfterChoice: true });
+  }
+  const { findings, quadro } = pipeline(ss);
+  const parts = findings.flatMap((f) => f.parts ?? [f]).filter((p) => p.ruleId === 'attivazione-dopo-rifiuto');
+  const of = (tool: string) => parts.filter((p) => p.subjects?.[0] === tool);
+  const stonly = of('Stonly');
+  assert.equal(stonly.length, 1);
+  assert.equal(stonly[0].evidenceLevel, 'identificativo');
+  assert.match(stonly[0].description, /viene scritta 1 chiave di storage \(localStorage stonlySession\)/);
+  assert.match(stonly[0].headline ?? '', /scrivere identificativi nel browser e ricevere dati/);
+  assert.notEqual(stonly[0].severity, 'bassa');
+  const mp = of('Mixpanel');
+  assert.equal(mp.length, 1);
+  assert.match(mp[0].description, /viene riscritta 1 chiave di storage già presente/);
+  assert.notEqual(mp[0].severity, 'bassa');
+  const clarity = of('Clarity');
+  assert.equal(clarity.length, 1);
+  assert.equal(clarity[0].severity, 'bassa');
+  assert.match(clarity[0].description, /restano nel browser elementi non tecnici di Clarity .*: 1 chiave di storage \(localStorage _clck\)/);
+  // Mappa: Stonly e Mixpanel attivi 3/3 dopo il rifiuto con identificativi; schede, Mappa e fatti coerenti
+  assert.equal(cell(quadro, 'Stonly', 'rifiuta').level, 'identificativo');
+  assert.equal(cell(quadro, 'Mixpanel', 'rifiuta').seen, 3);
+  assert.deepEqual(repErrors(findings, quadro, ss).map((e) => e.messaggio), []);
+});
+
+test('storage dopo la revoca e nella scelta per categoria: chiavi con gli stessi criteri dei cookie', () => {
+  const rev = session('S050_www.x.test_revoca-r1', 'revoca', 1, {
+    revocation: { outcome: 'eseguita', via: 'link', how: 'link', remaining: [] },
+    storage: [{ ...storage('hjid', 'Hotjar', 'registrazione-sessioni'), phase: 'dopo', stage: 'revoca' }],
+  });
+  const pers = session('S060_www.x.test_personalizza-r1', 'personalizza', 1, {
+    interaction: { ...ok, verification: 'verificato', via: 'click', bannerVisibleAfter: false } as never,
+    storage: [{ ...storage('fbq', 'Facebook', 'marketing'), phase: 'dopo', stage: 'scelta' }, { ...storage('_ga_x', 'Google Analytics', 'statistica'), phase: 'dopo', stage: 'scelta' }],
+  });
+  const config = configSchema.parse({ cliente: 'Prova', siti: [{ url: SITE }] });
+  const raw = evaluateRules({ config, sessions: [rev, pers], blocked: [], declared: [], comparison: [], exit: {} as never }, loadNorms());
+  const r = raw.find((f) => f.ruleId === 'attivazione-dopo-revoca' && f.subjects?.[0] === 'Hotjar')!;
+  assert.equal(r.evidenceLevel, 'identificativo');
+  assert.match(r.description, /viene scritta 1 chiave di storage \(localStorage hjid\)/);
+  const p = raw.filter((f) => f.ruleId === 'personalizzazione-non-rispettata');
+  assert.deepEqual(p.map((f) => f.subjects?.[0]), ['Facebook'], 'la statistica scelta non conta');
+  assert.match(p[0].description, /chiave di storage localStorage fbq/);
+});
