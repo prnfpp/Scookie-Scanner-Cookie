@@ -156,6 +156,8 @@ export interface SolidityItem {
   manual?: boolean;
   consentModeOnly?: boolean;
   auto?: { level: EvidenceLevel; seen: number; of: number };
+  /** Dati inviati in più ripetizioni dell'identificativo (es. cookie 1/3, invii 3/3). */
+  also?: { level: 'raccolta'; seen: number; of: number; consentModeOnly?: boolean };
   /** Ripetibilità calcolata per livello (repeatsFor): solo queste voci si confrontano con la Mappa nei controlli. */
   byLevel?: boolean;
 }
@@ -176,6 +178,7 @@ export function solidityItems(fs: Finding[]): SolidityItem[] {
         ...(p.manual ? { manual: true } : {}),
         ...(p.consentModeOnly ? { consentModeOnly: true } : {}),
         ...(p.auto ? { auto: p.auto } : {}),
+        ...(p.also ? { also: p.also } : {}),
         ...(p.level ? { byLevel: true } : {}),
       })),
     );
@@ -188,7 +191,8 @@ const repWords = (x: { seen: number; of: number; manual?: boolean; auto?: Solidi
       ? `${x.seen}/${x.of}`
       : 'una sessione automatica';
 /** Voce in forma breve: «identificativi, 3/3», «dati inviati senza cookie pubblicitari (Consent Mode), 3/3». */
-export const itemPhrase = (x: SolidityItem) => [levelWords(x.level, x.consentModeOnly), repWords(x)].filter(Boolean).join(', ');
+export const itemPhrase = (x: SolidityItem) =>
+  [levelWords(x.level, x.consentModeOnly), repWords(x)].filter(Boolean).join(', ') + (x.also ? `; ${levelWords(x.also.level, x.also.consentModeOnly)}, ${x.also.seen}/${x.also.of}` : '');
 
 /**
  * Solidità della prova di un fatto, strumento per strumento: livello di prova e ripetibilità di ciascuno, come nella
@@ -203,7 +207,8 @@ function solidityText(fs: Finding[]): string {
   if (items.length) {
     const tools = [...new Set(items.map((x) => x.tool))];
     const phrases = new Set(items.map(itemPhrase));
-    if (tools.length === 1 && phrases.size === 1) {
+    // una frase sola solo se dice tutto: con dati inviati più ripetuti dell'identificativo si usa l'elenco
+    if (tools.length === 1 && phrases.size === 1 && !items[0].also) {
       const x = items[0];
       const rep = x.manual ? `osservato ${repWords(x)}` : x.of > 1 ? `osservato in ${x.seen === x.of ? `tutte e ${x.of} le ripetizioni` : `${x.seen} delle ${x.of} ripetizioni`}` : 'osservato in una sessione automatica';
       const lvl = x.level === 'identificativo' ? 'identificativi scritti nel browser' : x.level === 'raccolta' ? (x.consentModeOnly ? 'dati inviati al fornitore senza cookie pubblicitari (Consent Mode)' : 'dati inviati al fornitore') : x.level === 'risorsa' ? 'solo risorse scaricate, senza dati inviati' : '';

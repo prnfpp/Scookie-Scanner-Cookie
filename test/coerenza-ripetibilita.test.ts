@@ -151,3 +151,16 @@ test('disaccordo forzato mappa ↔ scheda ↔ fatto: runChecks lo ferma come err
   assert.match(msgs, /una frase unica/);
   assert.match(msgs, /«prova: identificativi» ma .* senza identificativi/);
 });
+
+test('identificativo 1/3 con dati inviati 3/3: la scheda e il fatto dicono entrambe le ripetibilità', () => {
+  // come Google Ads prima della scelta su conte.it: cookie FPAU in una ripetizione, ccm/collect G101 in tutte
+  const ss = sessions();
+  ss.find((s) => s.id.startsWith('S010_'))!.cookies.push(cookie('FPAU', 'Google Ads', 'marketing', 'prima'));
+  const { findings, quadro } = pipeline(ss);
+  const part = findings.flatMap((f) => f.parts ?? [f]).find((p) => p.subjects?.[0] === 'Google Ads' && p.ruleId === 'cookie-prima-del-consenso')!;
+  assert.deepEqual(part.repeats?.perSite?.[0].also, { level: 'raccolta', seen: 3, of: 3, consentModeOnly: true });
+  assert.match(findingRepeatsShort(part), /^1 su 3 identificativi; dati inviati senza cookie pubblicitari \(Consent Mode\) 3 su 3$/);
+  const fact = quadro.fatti.find((f) => f.solidityItems.some((x) => x.tool === 'Google Ads' && x.momentId === 'prima'))!;
+  assert.match(fact.solidity, /Google Ads: identificativi, 1\/3; dati inviati senza cookie pubblicitari \(Consent Mode\), 3\/3/);
+  assert.deepEqual(repErrors(findings, quadro, ss).map((e) => e.messaggio), []);
+});

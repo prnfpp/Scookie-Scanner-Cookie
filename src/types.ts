@@ -404,6 +404,11 @@ export interface Repeats {
   consentModeOnly?: boolean;
   /** Solo manuale al livello dichiarato, ma nelle ripetizioni automatiche lo strumento compare con una prova più debole. */
   auto?: { level: 'risorsa' | 'raccolta' | 'identificativo'; seen: number; of: number };
+  /**
+   * Identificativo ripetuto meno volte dei dati inviati (es. cookie in 1 su 3, invii in 3 su 3): ripetibilità dei
+   * dati inviati, detta accanto a quella dell'identificativo.
+   */
+  also?: { level: 'raccolta'; seen: number; of: number; consentModeOnly?: boolean };
 }
 
 export interface Finding {

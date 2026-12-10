@@ -30,7 +30,9 @@ export function applyTrackingRepeats(findings: Finding[], sessions: SessionResul
       const r = repeatsFor(sessions, site, tool, moment, { atLeast: level, repetitions, residual });
       const cm = r.consentModeOnly ? { consentModeOnly: true } : {};
       if (r.manualOnly) return { host, seen: 1, of: 1, manual: true, level, ...cm, ...(r.autoLevel && r.of ? { auto: { level: r.autoLevel, seen: r.autoSeen, of: r.of } } : {}) };
-      return { host, seen: r.seen, of: Math.max(1, r.of), level, ...cm };
+      // identificativo meno ripetuto dei dati inviati: si dicono entrambi (es. cookie 1/3, invii Consent Mode 3/3)
+      const also = level === 'identificativo' && r.dataSeen > r.seen ? { also: { level: 'raccolta' as const, seen: r.dataSeen, of: r.of, ...(r.dataConsentModeOnly ? { consentModeOnly: true } : {}) } } : {};
+      return { host, seen: r.seen, of: Math.max(1, r.of), level, ...cm, ...also };
     });
     const best = [...perSite].filter((p) => !p.manual).sort((a, b) => b.seen / b.of - a.seen / a.of)[0];
     const cm = perSite.every((p) => p.consentModeOnly) ? { consentModeOnly: true } : {};
@@ -50,7 +52,11 @@ export function levelWords(level: EvidenceLevel | undefined, consentModeOnly?: b
 const autoNote = (r: Repeats, long: boolean) =>
   r.auto ? (long ? `; nelle ripetizioni automatiche si osservano ${levelWords(r.auto.level)} (${r.auto.seen} su ${r.auto.of})` : ` (in automatico: ${levelWords(r.auto.level)}, ${r.auto.seen} su ${r.auto.of})`) : '';
 
-const one = (r: Repeats) => (r.manual ? `sessione manuale singola, non ripetuta${autoNote(r, true)}` : r.of > 1 ? `osservato in ${r.seen} su ${r.of} esecuzioni` : 'sessione automatica');
+/** Dati inviati più ripetuti dell'identificativo, detti accanto. */
+const alsoNote = (r: Repeats, long: boolean) =>
+  r.also ? (long ? `; ${levelWords(r.also.level, r.also.consentModeOnly)} in ${r.also.seen} su ${r.also.of}` : `; ${levelWords(r.also.level, r.also.consentModeOnly)} ${r.also.seen} su ${r.also.of}`) : '';
+const one = (r: Repeats) =>
+  r.manual ? `sessione manuale singola, non ripetuta${autoNote(r, true)}` : r.of > 1 ? `osservato in ${r.seen} su ${r.of} esecuzioni${r.also ? ' (identificativi)' : ''}${alsoNote(r, true)}` : 'sessione automatica';
 /** I siti dicono livelli di prova diversi (es. identificativo su uno, solo dati inviati sull'altro). */
 const levelsDiffer = (sites: Repeats[]) => new Set(sites.map((p) => `${p.level ?? ''}|${p.consentModeOnly ?? ''}`)).size > 1;
 const withLevel = (p: Repeats, text: string, on: boolean) => (on && p.level ? `${text}, ${levelWords(p.level, p.consentModeOnly)}` : text);
@@ -62,17 +68,19 @@ export function repeatsText(r: NonNullable<Finding['repeats']>): string {
   const labels = new Set(sites.map((p) => withLevel(p, one(p), lv)));
   if (sites.length > 1 && labels.size > 1) return `${sites.map((p) => `${p.host}: ${withLevel(p, one(p), lv)}`).join('; ')}.`;
   if (r.manual) return `Sessione manuale singola, non ripetuta: il fatto non è stato osservato nelle sessioni automatiche${autoNote(sites[0] ?? r, true)}.`;
-  return `Osservato in ${r.seen} su ${r.of} esecuzioni di ciascuno scenario.`;
+  const also = (sites.length ? sites : [r]).find((p) => p.also);
+  return `Osservato in ${r.seen} su ${r.of} esecuzioni di ciascuno scenario${also ? ` (identificativi)${alsoNote(also, true)}` : ''}.`;
 }
 
 /** Versione breve, per la sintesi e i CSV. */
 export function repeatsShort(r: NonNullable<Finding['repeats']>): string {
   const sites = r.perSite ?? [];
   const lv = levelsDiffer(sites);
-  const short = (p: Repeats) => withLevel(p, p.manual ? `manuale singola${autoNote(p, false)}` : p.of > 1 ? `${p.seen} su ${p.of}` : 'automatica', lv);
+  const short = (p: Repeats) => withLevel(p, p.manual ? `manuale singola${autoNote(p, false)}` : p.of > 1 ? `${p.seen} su ${p.of}${p.also ? ` identificativi${alsoNote(p, false)}` : ''}` : 'automatica', lv);
   // livelli diversi tra i siti: la virgola è già nel testo di ciascun sito, i siti si separano con « / »
   if (sites.length > 1 && new Set(sites.map(short)).size > 1) return sites.map((p) => `${p.host.split('.')[0]}: ${short(p)}`).join(lv ? ' / ' : ', ');
-  return sites.length === 1 ? short(sites[0]) : short(r);
+  // siti uguali: vale quello di un sito (con l'eventuale ripetibilità dei dati inviati, che la scheda non riporta)
+  return sites.length ? short(sites[0]) : short(r);
 }
 
 /** Momento di un rilievo di tracciamento, in parole, per l'osservato delle schede per fornitore. */

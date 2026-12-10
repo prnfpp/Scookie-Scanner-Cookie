@@ -530,6 +530,10 @@ export interface ToolActivity {
   level: EvidenceLevel;
   /** Dati inviati solo come ping di Consent Mode con ad_storage negato, senza identificativi. */
   consentModeOnly: boolean;
+  /** Richieste di raccolta dati, anche insieme a un identificativo (es. cookie scritto e dati inviati). */
+  dataSent: boolean;
+  /** Le richieste di raccolta sono tutte ping di Consent Mode con ad_storage negato. */
+  dataConsentModeOnly: boolean;
 }
 
 /**
@@ -538,10 +542,10 @@ export interface ToolActivity {
  * ping di Consent Mode con consenso negato. `residual`: dopo la scelta, solo i cookie scritti prima e non riscritti.
  */
 export function toolActivity(s: SessionResult, moment: RepeatMoment, o: { residual?: boolean } = {}): Map<string, ToolActivity> {
-  const out = new Map<string, ToolActivity & { cm: boolean[] }>();
+  const out = new Map<string, { level: EvidenceLevel; cm: boolean[] }>();
   const allowed = (c: Category) => NON_TECHNICAL.has(c) && (moment !== 'personalizza' || c !== 'statistica');
   const add = (tool: string, level: EvidenceLevel, cm?: boolean) => {
-    const e = out.get(tool) ?? { level, consentModeOnly: false, cm: [] };
+    const e = out.get(tool) ?? { level, cm: [] as boolean[] };
     e.level = maxLevel(e.level, level)!;
     if (cm != null) e.cm.push(cm);
     out.set(tool, e);
@@ -560,7 +564,13 @@ export function toolActivity(s: SessionResult, moment: RepeatMoment, o: { residu
       add(tool, level, level === 'raccolta' ? rs.filter((r) => requestEvidenceLevel([r]) === 'raccolta').every(isAdStorageDenied) : undefined);
     }
   }
-  return new Map([...out].map(([k, e]) => [k, { level: e.level, consentModeOnly: e.level === 'raccolta' && e.cm.length > 0 && e.cm.every(Boolean) }]));
+  return new Map(
+    [...out].map(([k, e]) => {
+      const dataSent = e.cm.length > 0;
+      const dataConsentModeOnly = dataSent && e.cm.every(Boolean);
+      return [k, { level: e.level, consentModeOnly: e.level === 'raccolta' && dataConsentModeOnly, dataSent, dataConsentModeOnly }];
+    }),
+  );
 }
 
 export interface RepeatsInfo {
@@ -582,6 +592,13 @@ export interface RepeatsInfo {
   consentModeOnly: boolean;
   /** Nessuna sessione in cui il momento sia osservabile. */
   unverifiable: boolean;
+  /**
+   * Ripetizioni automatiche in cui lo strumento invia dati (richieste di raccolta), anche quando l'identificativo
+   * non c'è: un identificativo visto in 1 su 3 può accompagnare dati inviati in 3 su 3.
+   */
+  dataSeen: number;
+  /** I dati inviati nelle ripetizioni sono tutti ping di Consent Mode con ad_storage negato. */
+  dataConsentModeOnly: boolean;
 }
 
 /**
@@ -599,7 +616,8 @@ export function repeatsFor(
   const list = momentSessions(sessions, site, moment).map((s) => {
     const mine = [...toolActivity(s, moment, { residual: o.residual })].filter(([tool]) => match(tool)).map(([, a]) => a);
     const level = mine.reduce<EvidenceLevel | null>((a, x) => maxLevel(a, x.level), null);
-    return { s, level, cm: level === 'raccolta' && mine.filter((a) => a.level === 'raccolta').every((a) => a.consentModeOnly) };
+    const data = mine.filter((a) => a.dataSent);
+    return { s, level, cm: level === 'raccolta' && mine.filter((a) => a.level === 'raccolta').every((a) => a.consentModeOnly), data: data.length > 0, dataCm: data.length > 0 && data.every((a) => a.dataConsentModeOnly) };
   });
   const auto = list.filter((x) => isRepeatedSession(x.s));
   const manual = list.filter((x) => !isRepeatedSession(x.s));
@@ -623,5 +641,7 @@ export function repeatsFor(
     manualOnly: seen === 0 && reach(manualLevel, level),
     consentModeOnly: level === 'raccolta' && atLevel.length > 0 && atLevel.every((x) => x.level === 'raccolta' && x.cm),
     unverifiable: !list.length,
+    dataSeen: new Set(auto.filter((x) => x.data).map((x) => rep(x.s))).size,
+    dataConsentModeOnly: auto.some((x) => x.data) && auto.filter((x) => x.data).every((x) => x.dataCm),
   };
 }
