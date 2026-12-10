@@ -45,7 +45,7 @@ export const INTERACTIVE_CSS = `
 .f-hide{display:none!important}
 table.sortable th{cursor:pointer;user-select:none;position:relative;padding-right:16px}table.sortable th::after{content:"↕";position:absolute;right:4px;color:var(--muted);font-size:11px}table.sortable th[aria-sort=ascending]::after{content:"▲"}table.sortable th[aria-sort=descending]::after{content:"▼"}
 details.sec>summary{cursor:pointer;list-style:none}details.sec>summary::-webkit-details-marker{display:none}details.sec>summary h4{display:inline}details.sec>summary::after{content:" ▸ mostra";color:var(--muted);font-size:12px}details.sec[open]>summary::after{content:" ▾ nascondi"}
-.card:target,.fact:target{outline:2px solid var(--bassa);outline-offset:2px}
+.card:target,.fact:target,.fact-line:target{outline:2px solid var(--bassa);outline-offset:2px}
 @media print{.toolbar{display:none}}`;
 
 export const INTERACTIVE_JS = `(function(){

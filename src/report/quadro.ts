@@ -73,6 +73,8 @@ export interface Quadro {
   scenari: ScenarioRow[];
   matrice: { moments: { id: MomentId; label: string }[]; rows: MatrixRow[]; omitted: number };
   fatti: Fact[];
+  /** Fatti oltre gli 8 principali: nessuno esce dalla Parte A, questi si stampano su una riga ciascuno. */
+  altriFatti: Fact[];
   limiti: string[];
   /** Elementi dichiarati in una categoria e osservati in un'altra, per la tabella "dichiarato come / osservato come". */
   discrepanze: { name: string; site: string; declared: string; observed: string }[];
@@ -360,8 +362,10 @@ export function buildQuadro(i: QuadroInput): Quadro {
   const MAX_ROWS = 14;
 
   // 4. Fatti principali: i punti della sintesi per causa, con lo stesso schema
-  const items = summaryItems(i.findings).slice(0, 8);
-  const fatti: Fact[] = items.map((it, k) => {
+  // i primi 8 per esteso, gli altri su una riga (titolo, solidità, schede): la Parte A resta entro le cinque pagine
+  const MAX_FACTS = 8;
+  const items = summaryItems(i.findings);
+  const allFacts: Fact[] = items.map((it, k) => {
     // solo le sezioni dei momenti del fatto: la scheda di un fornitore può contenerne di altri momenti
     // solo i rilievi scelti per il punto: non le altre sezioni (strumenti, momenti) della scheda che li contiene
     const flat = it.parts.filter((p) => momentsOf([p]).every((m) => it.moments.includes(m)));
@@ -384,6 +388,8 @@ export function buildQuadro(i: QuadroInput): Quadro {
       moments,
     };
   });
+  const fatti = allFacts.slice(0, MAX_FACTS);
+  const altriFatti = allFacts.slice(MAX_FACTS);
 
   // 3. Discrepanze dichiarato / osservato
   const disc = i.comparison.filter((r) => (r.categoryIssue === 'incoerente' || r.status === 'non-dichiarato') && r.observedCategory && NON_TECHNICAL.has(r.observedCategory));
@@ -423,5 +429,5 @@ export function buildQuadro(i: QuadroInput): Quadro {
       : 'Aree riservate e tracciamento lato server: le pagine dietro accesso non sono visitate e i destinatari di eventuali invii lato server non sono visibili dal browser.',
   );
 
-  return { scenari, matrice: { moments: MOMENTS.map((m) => ({ id: m.id, label: m.label })), rows: rows.slice(0, MAX_ROWS), omitted: Math.max(0, rows.length - MAX_ROWS) }, fatti, limiti: limiti.slice(0, 8), discrepanze, discrepanzeAltre: Math.max(0, discAll.length - 6) };
+  return { scenari, matrice: { moments: MOMENTS.map((m) => ({ id: m.id, label: m.label })), rows: rows.slice(0, MAX_ROWS), omitted: Math.max(0, rows.length - MAX_ROWS) }, fatti, limiti: limiti.slice(0, 8), discrepanze, discrepanzeAltre: Math.max(0, discAll.length - 6), altriFatti };
 }

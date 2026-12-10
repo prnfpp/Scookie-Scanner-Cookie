@@ -216,8 +216,8 @@ export function runChecks(i: ControlliInput): ControlliResult {
     }
   }
 
-  // 3. Ogni riga della sintesi ha scenario e ripetibilità
-  for (const f of i.quadro.fatti) {
+  // 3. Ogni riga della sintesi ha scenario e ripetibilità (anche gli altri fatti, su una riga)
+  for (const f of [...i.quadro.fatti, ...(i.quadro.altriFatti ?? [])]) {
     eseguiti++;
     if (!/(prima|dopo|all'arrivo|assenza di banner|con il consenso|confronto tra tutte le sessioni|tentativo di revoca)/i.test(f.what)) err('sintesi', `Fatto ${f.n} ("${f.title}"): il testo non dice in quale momento avviene.`);
     if (!/(osservato in|sessione manuale|ripetizion|una sola sessione|sessione automatica|non determinata|\b\d+\/\d+\b)/i.test(f.solidity)) err('sintesi', `Fatto ${f.n} ("${f.title}"): la solidità non dice la ripetibilità.`);
@@ -378,7 +378,7 @@ function repeatabilityChecks(i: ControlliInput, all: Finding[]): (string | null)
     }
   }
   // b) fatti ↔ schede ↔ Mappa
-  for (const fact of i.quadro.fatti ?? []) {
+  for (const fact of [...(i.quadro.fatti ?? []), ...(i.quadro.altriFatti ?? [])]) {
     // le voci senza ripetibilità per livello (rilievi di versioni precedenti) non si confrontano
     const items: SolidityItem[] = (fact.solidityItems ?? []).filter((x) => x.byLevel);
     if (!items.length) continue;

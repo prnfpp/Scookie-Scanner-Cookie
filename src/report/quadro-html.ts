@@ -166,7 +166,18 @@ ${q.fatti
 <dt>Chi deve guardarlo</dt><dd>${f.audience.map((a) => `<span class="aud">${esc(a)}</span>`).join(' ')} <span class="muted">· schede tecniche:</span> ${f.findings.map((id) => `<a href="#${esc(id)}">${esc(id)}</a>`).join(', ')}</dd></dl></div>`;
     },
   )
-  .join('')}`);
+  .join('')}${
+  q.altriFatti?.length
+    ? `<h4 id="altri-fatti">Altri fatti (${q.altriFatti.length})</h4><p class="muted">Gli altri punti della sintesi, nello stesso ordine, una riga ciascuno; il dettaglio è nelle schede indicate.</p><ul class="other-facts">${q.altriFatti
+        .map((f) => {
+          const fx = f.findings.map((id) => c.facets?.[id]).filter((x): x is Facet => !!x);
+          const u = (xs: string[]) => [...new Set(xs)];
+          const extra = fx.length ? ` data-companies="${esc(tokens(u(fx.flatMap((x) => x.companies))))}" data-scenarios="${esc(tokens(u(fx.flatMap((x) => x.scenarios))))}"` : '';
+          return `<li class="fact-line fact-${esc(f.severity)}" id="fatto-${f.n}" data-sites="${esc(tokens(f.sites))}" data-audience="${esc(tokens(f.audience))}" data-severity="${esc(tokens([f.severity]))}"${extra}><strong>${f.n}. ${esc(f.title)}</strong> <span class="sev sev-${esc(f.severity)}">${esc(f.severity)}</span> — ${esc(f.what)} <span class="muted">Solidità:</span> ${esc(f.solidity)} <span class="muted">· schede:</span> ${f.findings.map((id) => `<a href="#${esc(id)}">${esc(id)}</a>`).join(', ')}</li>`;
+        })
+        .join('')}</ul>`
+    : ''
+}`);
 
   // A5: percorsi di lettura
   out.push(`<a id="qa-5" class="anchor"></a><h3>5. Percorsi di lettura</h3><div class="roles">${(['DPO', 'Marketing', 'Sviluppo'] as Audience[])
@@ -182,6 +193,7 @@ ${q.fatti
 }
 
 export const QUADRO_CSS = `
+.other-facts{padding-left:1.1em}.other-facts li{font-size:10.5px;line-height:1.3;margin:2px 0;break-inside:avoid}
 .matrix td,.matrix th{font-size:11px;padding:2px 5px}.matrix td .muted{font-size:10px;line-height:1.25}.matrix .cell{line-height:1.3}.matrix th:nth-child(1){width:21%}.matrix th:nth-child(2){width:15%}.matrix th:nth-child(n+3){width:16%}.matrix{break-inside:avoid}a.cell-link{color:inherit;text-decoration:none}a.cell-link:hover .cell{background:#e8f0fe}.scen td,.scen th{padding:2px 5px;font-size:11.5px}.scen th:nth-child(1){width:19%}.scen th:nth-child(2){width:33%}.roles div{break-inside:avoid}.glossary dt{break-after:avoid}.sym{font-weight:700;display:inline-block;min-width:1em;text-align:center}.s-attivo .sym{color:var(--alta)}.s-risorse .sym{color:var(--media)}.legend{line-height:1.8}
 .scen td.na{color:var(--muted)}.fact{border:1px solid var(--line);border-left:5px solid var(--info);border-radius:6px;padding:6px 12px;margin:8px 0;page-break-inside:avoid}.fact-alta{border-left-color:var(--alta)}.fact-media{border-left-color:var(--media)}.fact h4{margin:2px 0 6px;font-size:14.5px}.fact dl{margin:0;display:grid;grid-template-columns:150px 1fr;gap:2px 10px}.fact dt{font-weight:600;color:var(--muted);font-size:12px}.fact dd{margin:0}
 .aud{display:inline-block;border:1px solid var(--fg);border-radius:10px;padding:0 8px;font-size:11.5px;font-weight:600}.roles div{border:1px solid var(--line);border-radius:6px;padding:6px 10px;margin:6px 0}.glossary{font-size:13px;line-height:1.4}.glossary dt{font-weight:600;margin-top:4px}.glossary dd{margin:0 0 0 0}.banner-fig .shots figure{width:calc(40% - 4px)}
