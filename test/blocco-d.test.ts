@@ -239,7 +239,8 @@ test('D: PDF — indice con i numeri di pagina reali, copertina, Parte A entro 5
   assert.ok(pdf.pageOf['parte-a'] >= 3);
   // le parti cominciano su una pagina nuova: nessuna scheda condivide la pagina con la fine della parte precedente
   assert.ok(pdf.pageOf['parte-b'] > pdf.pageOf['qa-7'], 'la Parte A finisce prima che cominci la Parte B');
-  assert.ok(pdf.partAPages !== null && pdf.partAPages <= 5, `Parte A: ${pdf.partAPages} pagine`);
+  // nessun limite di pagine: la Parte A è completa; si misura soltanto
+  assert.ok(pdf.partAPages !== null && pdf.partAPages >= 1, `Parte A: ${pdf.partAPages} pagine`);
   // il PDF ha il titolo del documento e l'outline (segnalibri)
   assert.match(buf.toString('latin1'), /\/Outlines/);
 });

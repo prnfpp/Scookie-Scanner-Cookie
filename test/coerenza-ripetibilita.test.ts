@@ -168,25 +168,20 @@ test('identificativo 1/3 con dati inviati 3/3: la scheda e il fatto dicono entra
   assert.deepEqual(repErrors(findings, quadro, ss).map((e) => e.messaggio), []);
 });
 
-test('fatti oltre gli 8 principali: restano nella Parte A su una riga, con solidità e schede, e passano dai controlli', () => {
+test('Parte A completa: tutti i punti della sintesi sono fatti per esteso, con i controlli di ripetibilità', () => {
   const { findings, quadro } = pipeline();
-  // nessun punto della sintesi esce dalla Parte A
-  assert.equal(quadro.fatti.length + quadro.altriFatti.length, summaryItems(findings).length);
-  assert.ok(quadro.fatti.length <= 8);
-  // con più di 8 fatti: i primi 8 per esteso, gli altri in elenco con numerazione continua e ancora propria
+  assert.equal(quadro.fatti.length, summaryItems(findings).length);
+  // con più di 8 fatti: tutti per esteso, numerazione continua
   const base = quadro.fatti[0];
   const many = Array.from({ length: 11 }, (_, k) => ({ ...base, n: k + 1 }));
-  const q: Quadro = { ...quadro, fatti: many.slice(0, 8), altriFatti: many.slice(8) };
-  const html = renderQuadroHtml(q, { sites: ['www.x.test'], repetitions: 3, validSessions: 7, banners: [], vendorCard: new Map(), roleLinks: { DPO: [], Marketing: [], Sviluppo: [] } });
-  assert.match(html, /<h4 id="altri-fatti">Altri fatti \(3\)<\/h4>/);
-  for (const n of [9, 10, 11]) assert.match(html, new RegExp(`<li class="fact-line[^"]*" id="fatto-${n}"`));
-  assert.equal((html.match(/<div class="fact /g) ?? []).length, 8);
-  assert.ok(html.includes(base.solidity.replace(/&/g, '&amp;')), 'la riga riporta la solidità');
-  // i controlli di ripetibilità valgono anche per gli altri fatti
-  const wrong = { ...quadro.fatti.find((f) => new Set(f.solidityItems.map((x) => x.level)).size > 1)!, n: 9 };
+  const html = renderQuadroHtml({ ...quadro, fatti: many }, { sites: ['www.x.test'], repetitions: 3, validSessions: 7, banners: [], vendorCard: new Map(), roleLinks: { DPO: [], Marketing: [], Sviluppo: [] } });
+  assert.equal((html.match(/<div class="fact /g) ?? []).length, 11);
+  assert.match(html, /id="fatto-11"/);
+  // i controlli valgono per ogni fatto, anche oltre l'ottavo
+  const wrong = { ...quadro.fatti.find((f) => new Set(f.solidityItems.map((x) => x.level)).size > 1)!, n: 12 };
   wrong.solidity = 'Osservato in tutte e 3 le ripetizioni; prova: identificativi scritti nel browser.';
-  const bad = repErrors(findings, { ...quadro, altriFatti: [wrong] });
-  assert.ok(bad.some((e) => /^Fatto 9\b/.test(e.messaggio)), bad.map((e) => e.messaggio).join('\n'));
+  const bad = repErrors(findings, { ...quadro, fatti: [...quadro.fatti, wrong] });
+  assert.ok(bad.some((e) => /^Fatto 12\b/.test(e.messaggio)), bad.map((e) => e.messaggio).join('\n'));
 });
 
 test('errori di ripetibilità: bloccano consegna e codice di uscita; gli altri errori no', () => {
