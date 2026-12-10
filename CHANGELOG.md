@@ -19,6 +19,11 @@
     le ripetizioni automatiche e senza cautele arrivano confermate automaticamente (distinte nel rapporto rivisto), le
     altre restano da guardare con il motivo e, nelle schede per fornitore, strumento, momento e sito.
   - Telemetria degli script (metrics.hotjar.io) non conta come raccolta di dati.
+  - **Navigazione manuale ripetibile dal primo audit**: il percorso registrato si rigioca già nella stessa esecuzione,
+    in ogni ripetizione, e i percorsi rigiocati contano come ripetizioni automatiche (prima valevano come «sessione
+    singola»). Il percorso si salva e si rigioca anche con valori personali non dichiarati (scelta dell'operatore:
+    segnaposto nel rapporto, tolti dalla consegna). Triage: i dati personali che coincidono con quelli inseriti durante
+    la navigazione sono certi e non vanno guardati.
 
 - **Correzioni dalla revisione del rapporto conte.it (08/12/2026).**
   - **Dati di prova e consegna**: i valori digitati dall'operatore e non dichiarati non compaiono più nel rapporto,

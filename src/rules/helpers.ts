@@ -527,8 +527,11 @@ export const RULE_MOMENT: Readonly<Record<string, RepeatMoment>> = {
 export const LEVEL_RANK: Readonly<Record<EvidenceLevel, number>> = { risorsa: 1, raccolta: 2, identificativo: 3 };
 export const maxLevel = (a: EvidenceLevel | null, b: EvidenceLevel | null): EvidenceLevel | null => (!a ? b : !b ? a : LEVEL_RANK[a] >= LEVEL_RANK[b] ? a : b);
 
-/** Sessione automatica ripetuta: né navigazione manuale né percorso registrato rigiocato (eseguiti una volta). */
-export const isRepeatedSession = (s: SessionResult) => !s.manual && !s.replay;
+/**
+ * Sessione automatica ripetuta: tutte tranne la navigazione manuale (fatta una volta, da una persona). Il percorso
+ * registrato si rigioca in automatico in ogni ripetizione e conta come le altre sessioni automatiche.
+ */
+export const isRepeatedSession = (s: SessionResult) => !s.manual;
 
 /** Sessioni di un sito in cui il momento è osservabile. */
 export function momentSessions(sessions: SessionResult[], site: string, moment: RepeatMoment): SessionResult[] {
@@ -606,7 +609,7 @@ export interface RepeatsInfo {
   /** Livello più forte nelle sessioni automatiche e in quante ripetizioni compare. */
   autoLevel: EvidenceLevel | null;
   autoSeen: number;
-  /** Livello più forte nelle sessioni manuali (o nei percorsi rigiocati, eseguiti una volta). */
+  /** Livello più forte nelle navigazioni manuali. */
   manualLevel: EvidenceLevel | null;
   /** Il livello compare solo nelle sessioni manuali, in nessuna ripetizione automatica. */
   manualOnly: boolean;

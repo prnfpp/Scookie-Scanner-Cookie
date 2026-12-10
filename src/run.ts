@@ -193,20 +193,7 @@ export function planSessions(cfg: AuditConfig, discovery: DiscoveryResult, siteI
     const start = manualStart(m.partenza, discovery.site, sample[0].url);
     // Percorso già registrato in un audit precedente: si rigioca in automatico, in ogni ripetizione
     if (recording?.steps.length) {
-      for (let r = 1; r <= reps; r++) {
-        for (const scenario of m.scenari) {
-          plans.push({
-            id: `${id(scenario)}-percorso${reps > 1 ? `-r${r}` : ''}`,
-            site: discovery.site,
-            siteConfig: site,
-            scenario,
-            pageType: 'percorso registrato',
-            pages: [recording.start],
-            replay: recording,
-            repeat: reps > 1 ? r : undefined,
-          });
-        }
-      }
+      plans.push(...replayPlans(cfg, discovery, siteIndex, n, recording));
       return plans;
     }
     for (const scenario of m.scenari) {
@@ -218,6 +205,35 @@ export function planSessions(cfg: AuditConfig, discovery: DiscoveryResult, siteI
         pageType: 'navigazione manuale',
         pages: [start],
         manual: { instructions: m.istruzioni, maxMs: m.maxMinuti * 60000, siteHost: host },
+      });
+    }
+  }
+  return plans;
+}
+
+/**
+ * Sessioni che rigiocano il percorso registrato di un sito: una per scenario della navigazione manuale, in ogni
+ * ripetizione. Contano come ripetizioni automatiche: i fatti visti nel percorso diventano ripetibili.
+ */
+export function replayPlans(cfg: AuditConfig, discovery: DiscoveryResult, siteIndex: number, startId: number, recording: RecordedPath): SessionPlan[] {
+  const site = cfg.siti[siteIndex];
+  const m = site.navigazioneManuale;
+  if (!m || !recording.steps.length) return [];
+  const host = new URL(discovery.site).hostname;
+  const reps = cfg.scenari.ripetizioni;
+  let n = startId;
+  const plans: SessionPlan[] = [];
+  for (let r = 1; r <= reps; r++) {
+    for (const scenario of m.scenari) {
+      plans.push({
+        id: `S${String(n++).padStart(3, '0')}_${slug(host, 40)}_${scenario}-percorso${reps > 1 ? `-r${r}` : ''}`,
+        site: discovery.site,
+        siteConfig: site,
+        scenario,
+        pageType: 'percorso registrato',
+        pages: [recording.start],
+        replay: recording,
+        repeat: reps > 1 ? r : undefined,
       });
     }
   }
@@ -517,13 +533,11 @@ async function runAuditInner(loaded: LoadedConfig, opts: RunOptions, config: Aud
       }
       // Percorso con valori che sembrano dati personali non dichiarati (es. una targa vera): rigiocarlo li ripeterebbe
       // in ogni sessione, nei file di traffico e nei dati. Si torna alla navigazione manuale, con i dati di prova.
+      // I dati inseriti sono una scelta dell'operatore: il rapporto descrive che cosa fa il sito con quei dati. Il
+      // percorso si rigioca comunque; i valori non dichiarati sono sostituiti da segnaposto nel rapporto e tolti dai
+      // file grezzi con il comando "consegna".
       const undeclared = recording ? undeclaredFills(recording.steps, recording.site) : [];
-      if (undeclared.length) {
-        const msg = `Percorso registrato ignorato: contiene valori che sembrano dati personali e non sono tra i dati di prova dichiarati (${undeclared.join('; ')}). Va rifatta la navigazione manuale digitando solo i dati di prova (datiDiProva o identità fittizia predefinita).`;
-        log(`  ${msg}`);
-        d.notes.push(msg);
-        recording = null;
-      }
+      if (undeclared.length) log(`  percorso registrato con valori che sembrano dati personali non dichiarati tra i dati di prova (${undeclared.join('; ')}): si rigioca; nel rapporto compaiono come segnaposto, nei file grezzi restano (comando "consegna" per toglierli)`);
       // I valori del percorso registrato sono i dati di prova di questa esecuzione: vanno riconosciuti nelle richieste
       // già durante la raccolta, come quelli digitati in una navigazione manuale
       if (recording) for (const f of recordedFills(recording.steps, recording.site)) registerTypedValue(f.value, f.hint);
@@ -625,17 +639,19 @@ async function runAuditInner(loaded: LoadedConfig, opts: RunOptions, config: Aud
           continue;
         }
         const undeclared = undeclaredFills(best.manual!.steps!, j.site.url);
-        if (undeclared.length) {
-          const msg = `Percorso della navigazione manuale non salvato per le esecuzioni successive: contiene valori che sembrano dati personali e non sono tra i dati di prova dichiarati (${undeclared.join('; ')}). Rigiocato, li ripeterebbe in ogni sessione. Rifare la navigazione digitando solo i dati di prova (datiDiProva o identità fittizia predefinita).`;
-          log(`ATTENZIONE: ${msg}`);
-          j.d.notes.push(msg);
-          continue;
-        }
+        if (undeclared.length) log(`Il percorso di ${new URL(j.site.url).hostname} contiene valori che sembrano dati personali non dichiarati tra i dati di prova (${undeclared.join('; ')}): si salva e si rigioca; nel rapporto compaiono come segnaposto, nei file grezzi restano (comando "consegna" per toglierli).`);
         const rec: RecordedPath = { site: j.site.url, start: j.plans.find((p) => p.manual)!.pages[0], savedAt: new Date().toISOString(), fromSession: best.id, steps: best.manual!.steps! };
         const path = recordingPath(loaded, j.site.url);
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, JSON.stringify(rec, null, 2));
-        log(`Percorso registrato (${rec.steps.length} passi) salvato in ${path}: dalla prossima esecuzione si rigioca in automatico.`);
+        // Rigiocato già in questa esecuzione, in ogni ripetizione: i fatti della navigazione manuale diventano ripetibili
+        // senza un secondo audit
+        const extra = replayPlans(config, j.d, j.i, nextId, rec);
+        nextId += extra.length;
+        j.plans.push(...extra);
+        extra.forEach(() => progress.extra(j.d.site));
+        for (const f of recordedFills(rec.steps, rec.site)) registerTypedValue(f.value, f.hint);
+        log(`Percorso registrato (${rec.steps.length} passi) salvato in ${path}: si rigioca in automatico ${nWords(extra.length, 'volta', 'volte')} in questa esecuzione (${config.scenari.ripetizioni > 1 ? 'una per scenario in ogni ripetizione' : 'una per scenario'}) e nelle prossime.`);
       }
     }
     const manualAtStart = jobs.filter((j) => j.site.navigazioneManuale?.momento !== 'al-sito');
