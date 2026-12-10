@@ -6,7 +6,7 @@ import type { ComparisonRow, DeclaredSet, Finding, SessionResult, Severity } fro
 import { manualIncomplete, NON_TECHNICAL } from '../types.js';
 import { identitaDiProva } from '../util/identita-prova.js';
 import { firstLayerOf } from './banner-layer.js';
-import { repeatsText } from './repeats.js';
+import { repeatsShort, repeatsText } from './repeats.js';
 import { pageviewCoherence } from './coherence.js';
 import { COOKIE_STATE_LABEL, isMatomo, matomoCookieMode } from '../classify/firstparty.js';
 import { CLAIM_LABEL, compareTextual } from '../declared/textual.js';
@@ -20,6 +20,7 @@ import { QUADRO_CSS, renderQuadroHtml, type QuadroContext } from './quadro-html.
 import { origin, placeOf, reproduction, scenarioToReproduce, trunc, type SchedaCtx } from './schede.js';
 import type { Audience } from './quadro.js';
 import type { ControlliResult } from './controlli.js';
+import { AUTO_NOTE } from './triage.js';
 import { FINGERPRINT_RULE } from './impronta.js';
 import { cellCards, facetsOf, knownCompanies, token, tokens, type Facet } from './filtri.js';
 import { INTERACTIVE_CSS, INTERACTIVE_JS, toolbarHtml, type FacetGroup } from './interattivo.js';
@@ -193,7 +194,7 @@ export function renderHtml(r: ReportInput): string {
 ${config.report.sottotitolo ? `<p class="subtitle">${esc(config.report.sottotitolo)}</p>` : ''}
 <p class="muted">${config.committente ? `Committente: ${esc(config.committente)} · ` : ''}Titolare dei siti verificati: ${esc(config.cliente)} · rilevazione del ${esc(fmt(r.startedAt))} · siti: ${esc(sites.map(host).join(', '))} · strumento Scookie ${esc(r.toolVersion)}</p>
 ${r.regeneratedAt ? `<p class="muted"><strong>Rapporto rigenerato</strong> il ${esc(fmt(r.regeneratedAt))} con Scookie ${esc(r.toolVersion)}, dai dati raccolti nella rilevazione del ${esc(fmt(r.startedAt))}: le sessioni, le prove e i file di traffico sono quelli originali.</p>` : ''}
-${r.review ? `<p class="warn"><strong>Rapporto rivisto.</strong> È stata applicata la revisione manuale dei rilievi (file <code>revisione.csv</code>): ${nWords(r.findings.filter((f) => reviewOf(f)?.esito === 'confermato').length, 'confermato', 'confermati')}, ${nWords(excluded.length, 'escluso', 'esclusi')} come falso positivo (elencati in fondo alla Parte B), ${nWords(r.findings.filter((f) => !reviewOf(f)?.esito).length, 'non revisionato', 'non revisionati')}. I dati raccolti e le prove non cambiano.</p>` : ''}
+${r.review ? `<p class="warn"><strong>Rapporto rivisto.</strong> È stata applicata la revisione dei rilievi (file <code>revisione.csv</code>): ${nWords(r.findings.filter((f) => reviewOf(f)?.esito === 'confermato' && !reviewOf(f)!.nota.startsWith(AUTO_NOTE)).length, 'confermato da una persona', 'confermati da una persona')}, ${nWords(r.findings.filter((f) => reviewOf(f)?.esito === 'confermato' && reviewOf(f)!.nota.startsWith(AUTO_NOTE)).length, 'confermato automaticamente', 'confermati automaticamente')} (prova ripetuta in tutte le ripetizioni automatiche, senza cautele: non guardati da una persona), ${nWords(excluded.length, 'escluso', 'esclusi')} come falso positivo (elencati in fondo alla Parte B), ${nWords(r.findings.filter((f) => !reviewOf(f)?.esito).length, 'non revisionato', 'non revisionati')}. I dati raccolti e le prove non cambiano.</p>` : ''}
 ${r.controlli?.errori.length ? `<p class="warn"><strong>Controlli di coerenza.</strong> ${nWords(r.controlli.errori.length, 'verifica non è riuscita', 'verifiche non sono riuscite')} alla generazione di questo rapporto: ${r.controlli.errori.slice(0, 3).map((e) => esc(e.messaggio)).join(' · ')}${r.controlli.errori.length > 3 ? ` · e altre ${r.controlli.errori.length - 3}` : ''}. Elenco completo nell'appendice 3: i numeri e i rimandi indicati vanno riletti con i dati (<code>dati.json</code>).</p>` : ''}
 ${!r.exit.matches ? `<p class="warn"><strong>Paese di uscita.</strong> ${esc(r.exit.note)}</p>` : ''}
 ${briefHtml}
@@ -221,7 +222,7 @@ ${briefHtml}
   const vendorCard = new Map<string, string>();
   for (const f of [...findings.filter((x) => x.parts?.length), ...findings]) if (f.subjects?.[0] && !vendorCard.has(companyKey(f.subjects[0]))) vendorCard.set(companyKey(f.subjects[0]), f.id);
   const cellCard = cellCards(findings, known);
-  const roleLinks = Object.fromEntries((['DPO', 'Marketing', 'Sviluppo'] as Audience[]).map((a) => [a, [...new Set(quadro.fatti.filter((x) => x.audience.includes(a)).flatMap((x) => x.findings))].slice(0, 8)])) as Record<Audience, string[]>;
+  const roleLinks = Object.fromEntries((['DPO', 'Marketing', 'Sviluppo'] as Audience[]).map((a) => [a, [...new Set(quadro.fatti.filter((x) => x.audience.includes(a)).flatMap((x) => x.findings))]])) as Record<Audience, string[]>;
   const bannerless = noBannerSites(sessions.filter((x) => !x.blocked && !x.unreachable));
   const banners: QuadroContext['banners'] = sites.map((site) => {
     const ss = sessions.filter((x) => x.site === site && !x.blocked && !x.unreachable);
@@ -462,7 +463,12 @@ ${findings.some((f) => (f.sites?.length ?? 1) > 1) ? `<p class="muted">Una sched
     r.interactive && n === 6 ? `<details class="sec"><summary><h4>${n}. ${title}</h4></summary>${body}</details>` : `<div class="sec"><h4>${n}. ${title}</h4>${body}</div>`;
   for (const f of findings) {
     shown = new Set<string>();
-    const review = reviewOf(f)?.esito ? `<p><strong>Revisione manuale.</strong> ${esc(reviewOf(f)!.esito)}${reviewOf(f)!.nota ? ` — ${esc(reviewOf(f)!.nota)}` : ''}</p>` : '';
+    const rv = reviewOf(f);
+    const review = rv?.esito
+      ? rv.nota.startsWith(AUTO_NOTE)
+        ? `<p><strong>Revisione.</strong> ${esc(rv.nota)} Non è stato guardato da una persona.</p>`
+        : `<p><strong>Revisione manuale.</strong> ${esc(rv.esito)}${rv.nota ? ` — ${esc(rv.nota)}` : ''}</p>`
+      : '';
     const norms = f.norms.length ? `<ul>${f.norms.map((n) => `<li>${n.url ? `<a href="${esc(n.url)}">${esc(n.title)}</a>` : esc(n.title)} — ${esc(n.reference)}</li>`).join('')}</ul>` : '<p class="muted">Nessun riferimento normativo collegato a questa scheda.</p>';
     const unverifiable = f.unverifiable?.length ? `<p><strong>Condizioni rilevanti non verificabili dal browser.</strong></p><ul>${f.unverifiable.map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` : '';
     const isVendor = !!f.parts?.length;
@@ -475,7 +481,7 @@ ${findings.some((f) => (f.sites?.length ?? 1) > 1) ? `<p class="muted">Una sched
     // 1 Fatto
     const fatto = `<p class="fatto"><strong>${esc(firstSentence(f.headline ?? f.description))}</strong></p>
 <p class="muted">Priorità di verifica: ${sevBadge(f.severity)}${isVendor ? ' (la più alta tra i momenti)' : ''}</p>
-${isVendor ? `<p>${esc(f.description)}</p><table><tr>${multiTool ? '<th>Strumento</th>' : ''}<th>Momento</th><th>Sito</th><th>Priorità</th><th>Fatto osservato</th></tr>${ps.map((p) => `<tr>${multiTool ? `<td>${esc(toolOf(p))}</td>` : ''}<td>${esc(momentLabel(p))}</td><td>${esc(partHosts(p))}</td><td>${sevBadge(p.severity)}</td><td>${esc(p.headline ?? p.ruleTitle)}</td></tr>`).join('')}</table>` : firstSentence(f.description) === f.description.trim() ? '' : `<p>${esc(f.description)}</p>`}${review}${unverifiable}`;
+${isVendor ? `<p>${esc(f.description)}</p><table><tr>${multiTool ? '<th>Strumento</th>' : ''}<th>Momento</th><th>Sito</th><th>Priorità</th><th>Fatto osservato</th><th>Osservato in</th></tr>${ps.map((p) => `<tr>${multiTool ? `<td>${esc(toolOf(p))}</td>` : ''}<td>${esc(momentLabel(p))}</td><td>${esc(partHosts(p))}</td><td>${sevBadge(p.severity)}</td><td>${esc(p.headline ?? p.ruleTitle)}</td><td>${p.repeats ? esc(repeatsShort(p.repeats)) : '—'}</td></tr>`).join('')}</table>` : firstSentence(f.description) === f.description.trim() ? '' : `<p>${esc(f.description)}</p>`}${review}${unverifiable}`;
     // 2 Come riprodurlo: i passi comuni una volta, poi i passi di ogni momento e sito, con ciò che si osserva per strumento
     const repro = ps.map((p) => ({ p, r: reproduction(p, ctx) }));
     const groups = groupBy(repro, (x) => `${host(x.p.site)}|${scenarioToReproduce(x.p) ?? ''}`);

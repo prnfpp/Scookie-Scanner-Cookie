@@ -1,10 +1,10 @@
-import { CATEGORY_LABEL, cookieActivity, cookieVendor, executedScenario, groupBy, isConsentModeDeniedPing, requestEvidenceLevel, requestVendor } from '../rules/helpers.js';
+import { CATEGORY_LABEL, cookieVendor, executedScenario, groupBy, maxLevel, momentSessions, repeatsFor, RULE_MOMENT, toolActivity, type EvidenceLevel, type RepeatMoment } from '../rules/helpers.js';
+import { levelWords, momentWords } from './repeats.js';
 import type { ComparisonRow, Finding, SessionResult } from '../types.js';
 import { NON_TECHNICAL } from '../types.js';
 import { firstLayerOf } from './banner-layer.js';
 import { NO_STATS_CATEGORY } from '../rules/regole/struttura-banner.js';
 import { companyKey, momentsOf, summaryItems, vendorKey } from './summary.js';
-import { expandFindings } from './parts.js';
 
 /**
  * Dati della Parte A del rapporto ("Il quadro"): scenari, matrice fornitori × momenti, fatti principali, limiti.
@@ -15,6 +15,7 @@ export type Audience = 'DPO' | 'Marketing' | 'Sviluppo';
 export type CellState = 'attivo' | 'risorse' | 'non-osservato' | 'non-verificabile';
 
 export const MOMENTS = [
+  // prima della scelta: fase precedente alla scelta di tutte le sessioni (come nelle schede), non solo "nessuna azione"
   { id: 'prima', scenario: 'nessuna-azione', label: 'Prima della scelta' },
   { id: 'rifiuta', scenario: 'rifiuta', label: 'Dopo il rifiuto' },
   { id: 'accetta', scenario: 'accetta', label: "Dopo l'accettazione" },
@@ -33,6 +34,10 @@ export interface MatrixCell {
   manualSeen?: boolean;
   /** Revoca simulata con l'API del gestore: la cella ha prova più debole. */
   simulated?: boolean;
+  /** Livello di prova più forte osservato nella cella. */
+  level?: EvidenceLevel;
+  /** Stato solo manuale: cosa si vede nelle ripetizioni automatiche (es. solo risorse in 3 su 3). */
+  auto?: { state: CellState; seen: number; of: number };
 }
 export interface MatrixRow {
   vendor: string;
@@ -54,6 +59,8 @@ export interface Fact {
   what: string;
   why: string;
   solidity: string;
+  /** Voci della solidità (strumento × momento × sito), per i controlli di coerenza con Mappa e schede. */
+  solidityItems: SolidityItem[];
   audience: Audience[];
   findings: string[];
   severity: Finding['severity'];
@@ -64,12 +71,11 @@ export interface Fact {
 
 export interface Quadro {
   scenari: ScenarioRow[];
-  matrice: { moments: { id: MomentId; label: string }[]; rows: MatrixRow[]; omitted: number };
+  matrice: { moments: { id: MomentId; label: string }[]; rows: MatrixRow[] };
   fatti: Fact[];
   limiti: string[];
   /** Elementi dichiarati in una categoria e osservati in un'altra, per la tabella "dichiarato come / osservato come". */
   discrepanze: { name: string; site: string; declared: string; observed: string }[];
-  discrepanzeAltre: number;
 }
 
 const host = (s: string) => {
@@ -100,63 +106,148 @@ const PLAIN: [RegExp, string][] = [
 ];
 export const plain = (t: string) => PLAIN.reduce((x, [re, w]) => x.replace(re, w), t);
 
-const isAuto = (s: SessionResult) => !s.manual && !s.replay;
 const valid = (s: SessionResult) => !s.blocked && !s.unreachable;
 
-/** Per ogni azienda: strumenti e livello di attività osservati in una sessione, nel momento dato. */
+/** Per ogni azienda: strumenti e livello di attività osservati in una sessione, nel momento dato (come repeatsFor). */
 function activity(s: SessionResult, moment: MomentId): Map<string, { tools: Set<string>; active: boolean }> {
   const out = new Map<string, { tools: Set<string>; active: boolean }>();
-  const add = (tool: string, active: boolean) => {
+  for (const [tool, a] of toolActivity(s, moment)) {
     const k = companyKey(tool);
     const e = out.get(k) ?? { tools: new Set<string>(), active: false };
     e.tools.add(tool);
-    e.active ||= active;
+    e.active ||= a.level !== 'risorsa';
     out.set(k, e);
-  };
-  const cookies = s.cookies.filter((c) => (moment === 'prima' ? c.phase === 'prima' && NON_TECHNICAL.has(c.classification.category) : cookieActivity(c, moment === 'revoca' ? 'revoca' : 'scelta')));
-  for (const c of cookies) add(cookieVendor(c), true);
-  const reqs = s.requests.filter(
-    (r) => r.tracker && NON_TECHNICAL.has(r.tracker.category) && !isConsentModeDeniedPing(r) && (moment === 'prima' ? r.phase === 'prima' : moment === 'revoca' ? r.stage === 'revoca' : r.phase === 'dopo'),
-  );
-  for (const [v, rs] of groupBy(reqs, requestVendor)) add(v, requestEvidenceLevel(rs) === 'raccolta');
+  }
   return out;
 }
 
-function cellFor(sessions: SessionResult[], site: string, moment: (typeof MOMENTS)[number], vendor: string, reps: number): MatrixCell {
-  const here = sessions.filter((s) => s.site === site && s.scenario === moment.scenario && executedScenario(s) && (moment.id !== 'revoca' || s.revocation?.outcome === 'eseguita'));
+/**
+ * Cella della Mappa: azienda × sito × momento, con la stessa funzione delle schede e dei fatti (repeatsFor). Lo stato
+ * è il livello più forte osservato (anche in una sessione manuale); le ripetizioni contano solo se vi compare quel
+ * livello. Se il livello è solo nelle sessioni manuali, la cella dice anche cosa si vede nelle ripetizioni automatiche.
+ */
+export function cellFor(sessions: SessionResult[], site: string, moment: (typeof MOMENTS)[number], vendor: string, reps: number): MatrixCell {
   const name = host(site);
-  if (!here.length) return { site: name, state: 'non-verificabile' };
-  const perSession = here.map((s) => ({ s, a: activity(s, moment.id).get(vendor) }));
-  const state: CellState = perSession.some((x) => x.a?.active) ? 'attivo' : perSession.some((x) => x.a) ? 'risorse' : 'non-osservato';
-  const simulated = moment.id === 'revoca' && here.some((s) => s.revocation?.via === 'api');
-  const auto = perSession.filter((x) => isAuto(x.s));
-  const manualSeen = perSession.some((x) => !isAuto(x.s) && (state === 'attivo' ? x.a?.active : !!x.a));
-  if (!auto.length) return { site: name, state, manual: true, ...(simulated ? { simulated } : {}) };
-  if (state === 'non-osservato') return { site: name, state, of: Math.max(reps, new Set(auto.map((x) => x.s.repeat ?? 1)).size), seen: 0, ...(simulated ? { simulated } : {}) };
-  // una ripetizione conta se in una sua sessione compare lo stesso livello di attività
-  const repeats = new Set(auto.map((x) => x.s.repeat ?? 1));
-  const seenIn = new Set(auto.filter((x) => (state === 'attivo' ? x.a?.active : !!x.a)).map((x) => x.s.repeat ?? 1));
-  return { site: name, state, seen: seenIn.size, of: Math.max(repeats.size, 1), ...(manualSeen && seenIn.size === 0 ? { manualSeen } : {}), ...(simulated ? { simulated } : {}) };
+  const match = (t: string) => companyKey(t) === vendor;
+  const any = repeatsFor(sessions, site, match, moment.id, { repetitions: reps });
+  if (any.unverifiable) return { site: name, state: 'non-verificabile' };
+  const top = maxLevel(any.autoLevel, any.manualLevel);
+  const state: CellState = !top ? 'non-osservato' : top === 'risorsa' ? 'risorse' : 'attivo';
+  const simulated = moment.id === 'revoca' && momentSessions(sessions, site, 'revoca').some((s) => s.revocation?.via === 'api');
+  const sim = simulated ? { simulated } : {};
+  if (!any.of) return { site: name, state, manual: true, ...(top ? { level: top } : {}), ...sim };
+  if (!top) return { site: name, state, seen: 0, of: any.of, ...sim };
+  const r = repeatsFor(sessions, site, match, moment.id, { atLeast: state === 'attivo' ? 'raccolta' : 'risorsa', repetitions: reps });
+  const auto = r.manualOnly && r.autoLevel ? { auto: { state: (r.autoLevel === 'risorsa' ? 'risorse' : 'attivo') as CellState, seen: r.autoSeen, of: r.of } } : {};
+  return { site: name, state, seen: r.seen, of: r.of, level: top, ...(r.manualOnly ? { manualSeen: true } : {}), ...auto, ...sim };
 }
 
-/** Come ripetibilità in parole semplici, per i fatti principali. */
+/** Una voce della solidità di un fatto: strumento × momento × sito, con livello e ripetibilità (dalla scheda). */
+export interface SolidityItem {
+  tool: string;
+  /** Momento del rilievo (come in repeatsFor) e in parole. */
+  momentId: RepeatMoment;
+  moment: string;
+  site: string;
+  level?: EvidenceLevel;
+  seen: number;
+  of: number;
+  manual?: boolean;
+  consentModeOnly?: boolean;
+  auto?: { level: EvidenceLevel; seen: number; of: number };
+  /** Dati inviati in più ripetizioni dell'identificativo (es. cookie 1/3, invii 3/3). */
+  also?: { level: 'raccolta'; seen: number; of: number; consentModeOnly?: boolean };
+  /** Ripetibilità calcolata per livello (repeatsFor): solo queste voci si confrontano con la Mappa nei controlli. */
+  byLevel?: boolean;
+  /** Identificativi rimasti nel browser (scritti prima della scelta, non riscritti): non sono attività, la Mappa non li conta. */
+  residual?: boolean;
+}
+
+/** Voci di solidità dei rilievi di tracciamento di un fatto: una per strumento, momento e sito. */
+export function solidityItems(fs: Finding[]): SolidityItem[] {
+  return fs
+    .filter((f) => RULE_MOMENT[f.ruleId] && f.subjects?.[0] && f.repeats)
+    .flatMap((f) =>
+      (f.repeats!.perSite?.length ? f.repeats!.perSite : [{ ...f.repeats!, host: host(f.site) }]).map((p) => ({
+        tool: vendorKey(f.subjects![0]),
+        momentId: RULE_MOMENT[f.ruleId],
+        moment: momentWords(f),
+        site: p.host,
+        level: p.level ?? f.evidenceLevel,
+        seen: p.seen,
+        of: p.of,
+        ...(p.manual ? { manual: true } : {}),
+        ...(p.consentModeOnly ? { consentModeOnly: true } : {}),
+        ...(p.auto ? { auto: p.auto } : {}),
+        ...(p.also ? { also: p.also } : {}),
+        ...(p.level ? { byLevel: true } : {}),
+        ...((f.key ?? '').includes('|residui|') ? { residual: true } : {}),
+      })),
+    );
+}
+
+const repWords = (x: { seen: number; of: number; manual?: boolean; auto?: SolidityItem['auto'] }) =>
+  x.manual
+    ? `solo in una sessione manuale, da confermare${x.auto ? ` (nelle ripetizioni automatiche: ${levelWords(x.auto.level)}, ${x.auto.seen}/${x.auto.of})` : ''}`
+    : x.of > 1
+      ? `${x.seen}/${x.of}`
+      : 'una sessione automatica';
+/** Voce in forma breve: «identificativi, 3/3», «dati inviati senza cookie pubblicitari (Consent Mode), 3/3». */
+export const itemPhrase = (x: SolidityItem) =>
+  [x.residual ? 'identificativi rimasti nel browser, non riscritti' : levelWords(x.level, x.consentModeOnly), repWords(x)].filter(Boolean).join(', ') + (x.also ? `; ${levelWords(x.also.level, x.also.consentModeOnly)}, ${x.also.seen}/${x.also.of}` : '');
+
+/**
+ * Solidità della prova di un fatto, strumento per strumento: livello di prova e ripetibilità di ciascuno, come nella
+ * scheda e nella Mappa. Un solo strumento con un solo livello e una sola ripetibilità: la frase di sempre; altrimenti
+ * un elenco («Google Analytics: identificativi, 3/3 · Google Ads: dati inviati senza cookie pubblicitari (Consent
+ * Mode), 3/3»), per momento e per sito solo dove differiscono.
+ */
 function solidityText(fs: Finding[]): string {
-  const withR = fs.find((f) => f.repeats);
-  const r = withR?.repeats;
-  const parts: string[] = [];
+  const items = solidityItems(fs);
+  const caveat = fs.some((f) => f.evidenceCaveat) ? 'in parte osservato dopo una revoca simulata via API: prova più debole' : '';
+  const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1) + '.';
+  if (items.length) {
+    const tools = [...new Set(items.map((x) => x.tool))];
+    const phrases = new Set(items.map(itemPhrase));
+    // una frase sola solo se dice tutto: con dati inviati più ripetuti dell'identificativo si usa l'elenco
+    if (tools.length === 1 && phrases.size === 1 && !items[0].also) {
+      const x = items[0];
+      const rep = x.manual ? `osservato ${repWords(x)}` : x.of > 1 ? `osservato in ${x.seen === x.of ? `tutte e ${x.of} le ripetizioni` : `${x.seen} delle ${x.of} ripetizioni`}` : 'osservato in una sessione automatica';
+      const lvl = x.level === 'identificativo' ? 'identificativi scritti nel browser' : x.level === 'raccolta' ? (x.consentModeOnly ? 'dati inviati al fornitore senza cookie pubblicitari (Consent Mode)' : 'dati inviati al fornitore') : x.level === 'risorsa' ? 'solo risorse scaricate, senza dati inviati' : '';
+      return cap([rep, lvl ? `prova: ${lvl}` : '', caveat].filter(Boolean).join('; '));
+    }
+    const perTool = tools.map((tool) => {
+      const mine = items.filter((x) => x.tool === tool);
+      if (new Set(mine.map(itemPhrase)).size === 1) return `${tool}: ${itemPhrase(mine[0])}`;
+      const moments = [...new Set(mine.map((x) => x.moment))];
+      const bySite = (at: SolidityItem[]) => `(${at.map((x) => `${x.site}: ${itemPhrase(x)}`).join('; ')})`;
+      // un solo momento (lo dice già il fatto): i siti tra parentesi; più momenti: momento per momento
+      if (moments.length === 1) return `${tool} ${bySite(mine)}`;
+      return `${tool}: ${moments
+        .map((m) => {
+          const at = mine.filter((x) => x.moment === m);
+          return new Set(at.map(itemPhrase)).size === 1 ? `${m} ${itemPhrase(at[0])}` : `${m} ${bySite(at)}`;
+        })
+        .join('; ')}`;
+    });
+    return `${perTool.join(' · ')}${caveat ? ` · ${caveat}` : ''}.`;
+  }
+  // fatti senza rilievi di tracciamento (dati personali, segnali di consenso, banner): ripetibilità delle schede
   const one = (p: { seen: number; of: number; manual?: boolean }) =>
     p.manual ? 'una sola sessione manuale, non ripetuta: da confermare' : p.of > 1 ? (p.seen === p.of ? `tutte e ${p.of} le ripetizioni` : `${p.seen} delle ${p.of} ripetizioni`) : 'una sessione automatica';
-  if (r) {
+  const text = (r: NonNullable<Finding['repeats']>) => {
     const sites = r.perSite ?? [];
-    const labels = new Set(sites.map(one));
-    parts.push(sites.length > 1 && labels.size > 1 ? `osservato ${sites.map((p) => `su ${p.host}: ${one(p)}`).join('; ')}` : `osservato in ${one(r)}`);
-  } else parts.push('ripetibilità non determinata');
+    return sites.length > 1 && new Set(sites.map(one)).size > 1 ? sites.map((p) => `su ${p.host}: ${one(p)}`).join('; ') : one(r);
+  };
+  const reps = [...new Set(fs.filter((f) => f.repeats).map((f) => text(f.repeats!)))];
+  const parts: string[] = [reps.length ? `osservato ${reps.length === 1 && !reps[0].startsWith('su ') ? `in ${reps[0]}` : reps.join(' · ')}` : 'ripetibilità non determinata'];
   const levels = fs.map((f) => f.evidenceLevel).filter(Boolean);
-  const best = levels.includes('identificativo') ? 'identificativi scritti nel browser' : levels.includes('raccolta') ? 'dati inviati al fornitore' : levels.includes('risorsa') ? 'solo risorse scaricate, senza dati inviati' : '';
+  const kinds = new Set(levels);
+  // livelli diversi tra le schede: non si dichiara il più forte per tutte
+  const best = kinds.size > 1 ? '' : levels.includes('identificativo') ? 'identificativi scritti nel browser' : levels.includes('raccolta') ? 'dati inviati al fornitore' : levels.includes('risorsa') ? 'solo risorse scaricate, senza dati inviati' : '';
   if (best) parts.push(`prova: ${best}`);
-  if (fs.some((f) => f.evidenceCaveat)) parts.push('in parte osservato dopo una revoca simulata via API: prova più debole');
-  const text = parts.join('; ');
-  return text.charAt(0).toUpperCase() + text.slice(1) + '.';
+  if (caveat) parts.push(caveat);
+  return cap(parts.join('; '));
 }
 
 const AUDIENCE_BY_RULE: Record<string, Audience[]> = {
@@ -184,7 +275,7 @@ function normsText(fs: Finding[]): string {
   for (const f of fs) for (const nr of f.norms) count.set(nr.key, { title: nr.title, n: (count.get(nr.key)?.n ?? 0) + 1 });
   const list = [...count.values()].sort((a, b) => b.n - a.n);
   if (!list.length) return 'Nessun riferimento normativo collegato a questo fatto.';
-  return `Il fatto è collegato a: ${list.slice(0, 3).map((x) => x.title).join('; ')}${list.length > 3 ? (list.length === 4 ? ' e un altro riferimento' : ` e altri ${list.length - 3} riferimenti`) : ''}.`;
+  return `Il fatto è collegato a: ${list.map((x) => x.title).join('; ')}.`;
 }
 
 export interface QuadroInput {
@@ -254,7 +345,7 @@ export function buildQuadro(i: QuadroInput): Quadro {
   // 2. Matrice: aziende × momenti
   const vendors = new Map<string, Set<string>>();
   for (const m of MOMENTS)
-    for (const s of sessions.filter((x) => x.scenario === m.scenario)) for (const [v, a] of activity(s, m.id)) vendors.set(v, new Set([...(vendors.get(v) ?? []), ...a.tools]));
+    for (const site of sites) for (const s of momentSessions(sessions, site, m.id)) for (const [v, a] of activity(s, m.id)) vendors.set(v, new Set([...(vendors.get(v) ?? []), ...a.tools]));
   const cookieNamesOf = (v: string) => new Set(sessions.flatMap((s) => s.cookies).filter((c) => companyKey(cookieVendor(c)) === v).map((c) => c.name));
   const rows: MatrixRow[] = [...vendors].map(([vendor, tools]) => {
     const names = cookieNamesOf(vendor);
@@ -268,13 +359,14 @@ export function buildQuadro(i: QuadroInput): Quadro {
   const unexpected = (r: MatrixRow) => (['prima', 'rifiuta', 'revoca'] as MomentId[]).some((m) => r.cells[m].some((c) => c.state === 'attivo'));
   const rank = (r: MatrixRow) => (unexpected(r) ? 0 : 1);
   rows.sort((a, b) => rank(a) - rank(b) || a.vendor.localeCompare(b.vendor));
-  const MAX_ROWS = 14;
 
   // 4. Fatti principali: i punti della sintesi per causa, con lo stesso schema
-  const items = summaryItems(i.findings).slice(0, 8);
+  // tutti i punti della sintesi, per esteso: il rapporto è completo, nessun fatto resta fuori dalla Parte A
+  const items = summaryItems(i.findings);
   const fatti: Fact[] = items.map((it, k) => {
     // solo le sezioni dei momenti del fatto: la scheda di un fornitore può contenerne di altri momenti
-    const flat = expandFindings(it.findings).filter((p) => momentsOf([p]).every((m) => it.moments.includes(m)));
+    // solo i rilievi scelti per il punto: non le altre sezioni (strumenti, momenti) della scheda che li contiene
+    const flat = it.parts.filter((p) => momentsOf([p]).every((m) => it.moments.includes(m)));
     const moments = it.moments.filter((m) => !/confronto tra tutte/.test(m)).map((m) => (m === 'arrivo senza scelta' ? "all'arrivo sul sito, senza alcuna scelta" : m));
     // gli strumenti già nominati nel titolo non si ripetono; gli altri si aggiungono, così titolo e testo dicono lo stesso
     const extra = [...new Set(flat.flatMap((p) => (p.subjects ?? []).slice(0, 1)).map(vendorKey))].filter((t) => !it.title.includes(t));
@@ -286,6 +378,7 @@ export function buildQuadro(i: QuadroInput): Quadro {
       what: `Si osserva ${moments.length ? listIt(moments) : 'nel confronto tra tutte le sessioni'}, su ${listIt(it.hosts)}.${extra.length ? ` ${extra.length === 1 ? 'Altro strumento interessato' : 'Altri strumenti interessati'}: ${listIt(extra)}.` : ''}`,
       why: normsText(flat),
       solidity: solidityText(flat),
+      solidityItems: solidityItems(flat),
       audience: audienceOf(flat),
       findings: [...new Set(it.findings.map((f) => f.id))],
       severity: it.severity,
@@ -302,7 +395,7 @@ export function buildQuadro(i: QuadroInput): Quadro {
     declared: rs[0].status === 'non-dichiarato' ? 'non presente nell\'elenco' : rs[0].declaredCategories.join('; '),
     observed: rs[0].observedCategory ? (CATEGORY_LABEL[rs[0].observedCategory] ?? rs[0].observedCategory) : '',
   }));
-  const discrepanze = discAll.slice(0, 6);
+  const discrepanze = discAll;
 
   // 6. Limiti che cambiano la lettura, scelti in base ai dati
   const limiti: string[] = [];
@@ -332,5 +425,5 @@ export function buildQuadro(i: QuadroInput): Quadro {
       : 'Aree riservate e tracciamento lato server: le pagine dietro accesso non sono visitate e i destinatari di eventuali invii lato server non sono visibili dal browser.',
   );
 
-  return { scenari, matrice: { moments: MOMENTS.map((m) => ({ id: m.id, label: m.label })), rows: rows.slice(0, MAX_ROWS), omitted: Math.max(0, rows.length - MAX_ROWS) }, fatti, limiti: limiti.slice(0, 8), discrepanze, discrepanzeAltre: Math.max(0, discAll.length - 6) };
+  return { scenari, matrice: { moments: MOMENTS.map((m) => ({ id: m.id, label: m.label })), rows }, fatti, limiti, discrepanze };
 }

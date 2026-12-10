@@ -13,13 +13,20 @@ const STRENGTH: Record<string, number> = { identificativo: 2, raccolta: 1.5, ris
  */
 export function findingScore(f: Finding): number {
   const directProof = f.ruleId === 'dati-personali-a-terzi' && f.severity === 'alta';
-  const rep = directProof ? 1 : !f.repeats ? 1 : f.repeats.manual ? 0.2 : f.repeats.seen / f.repeats.of;
+  // scheda per fornitore: la ripetibilità della sezione più ripetuta (quella della scheda è la minima, per i testi)
+  const repOf = (r: Finding['repeats']) => (!r ? 1 : r.manual ? 0.2 : r.seen / r.of);
+  const rep = directProof ? 1 : f.parts?.length ? Math.max(...f.parts.map((p) => repOf(p.repeats))) : repOf(f.repeats);
   return SEV[f.severity] * 10 + (STRENGTH[f.evidenceLevel ?? ''] ?? 1) * 2 + rep * 4 + (directProof ? 5 : 0);
 }
 
 export interface SummaryItem {
   title: string;
   findings: Finding[];
+  /**
+   * Rilievi (sezioni delle schede per fornitore) da cui nasce il punto: solo quelli scelti, non tutte le sezioni della
+   * scheda che li contiene. La solidità della prova del punto si legge su questi.
+   */
+  parts: Finding[];
   severity: Severity;
   score: number;
   /** Ripetibilità della scheda più forte del gruppo. */
@@ -102,6 +109,7 @@ function item(title: string, fs: Finding[]): SummaryItem {
   return {
     title,
     findings: [...fs].sort((a, b) => a.id.localeCompare(b.id)),
+    parts: [...fs],
     severity: best.severity,
     score: findingScore(best),
     repeats: best.repeats ? repeatsShort(best.repeats) : undefined,
@@ -148,6 +156,11 @@ export function companyKey(subject: string): string {
 const weak = (f: Finding) => f.evidenceLevel === 'risorsa';
 /** Fatto osservato in meno della metà delle ripetizioni automatiche. */
 const rare = (f: Finding) => !!f.repeats && !f.repeats.manual && f.repeats.of > 1 && f.repeats.seen / f.repeats.of < 0.5;
+/**
+ * Fatto di tracciamento osservato solo nella navigazione manuale (in nessuna ripetizione automatica, su nessun sito):
+ * non entra nei punti con fatti ripetuti, ma in un punto proprio "da confermare".
+ */
+const manualOnly = (f: Finding) => TRACKING.includes(f.ruleId) && !!f.repeats?.manual;
 
 /** Segnale di consenso riportato nel titolo della scheda (es. "con ad_storage negato…"), se c'è. */
 const consentNote = (f: Finding) => /, (con (?:ad_storage|consenso|segnali)[^,]*(?:, cioè [^,]*)?)$/.exec(f.headline ?? '')?.[1];
@@ -232,7 +245,7 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
   const declaredTech = new Set(findings.filter((f) => DECLARED_TECH.includes(f.ruleId)).flatMap((f) => (f.subjects ?? []).map(vendorKey)));
   if (declaredTech.size) {
     const WITHOUT_CONSENT = new Set(['prima della scelta', 'dopo il rifiuto', 'dopo la chiusura con la X']);
-    const isTrackingOf = (f: Finding) => TRACKING.includes(f.ruleId) && f.ruleId !== 'tecnico-solo-dopo-consenso' && !weak(f) && !rare(f) && (f.subjects ?? []).some((x) => declaredTech.has(vendorKey(x)));
+    const isTrackingOf = (f: Finding) => TRACKING.includes(f.ruleId) && f.ruleId !== 'tecnico-solo-dopo-consenso' && !weak(f) && !rare(f) && !manualOnly(f) && (f.subjects ?? []).some((x) => declaredTech.has(vendorKey(x)));
     const vendorOf = (f: Finding) => vendorKey((f.subjects ?? [])[0] ?? '');
     const tracking = findings.filter((f) => free(f) && isTrackingOf(f));
     const withoutConsentVendors = new Set(tracking.filter((f) => WITHOUT_CONSENT.has(PHASE[f.ruleId] ?? '')).map(vendorOf));
@@ -260,12 +273,14 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
     if (after.length) {
       const names = [...new Set(onlyAfter.map(vendorOf))];
       const persists = after.some((f) => f.ruleId === 'attivazione-dopo-revoca') || onlyAfter.some((f) => /restano dopo la revoca|anche nella sessione con revoca/i.test(`${f.headline ?? ''} ${f.description}`));
-      items.push(item(`Elementi dichiarati tecnici e "sempre attivi" che compaiono solo dopo l'accettazione del consenso (${listIt(names)})${persists ? ' e restano dopo la revoca' : ''}`, after));
+      const afterItem = item(`Elementi dichiarati tecnici e "sempre attivi" che compaiono solo dopo l'accettazione del consenso (${listIt(names)})${persists ? ' e restano dopo la revoca' : ''}`, after);
+      // il titolo dice "restano dopo la revoca": il momento entra anche nel testo del fatto (lo dice la scheda, non la regola)
+      items.push(persists && !afterItem.moments.includes('dopo la revoca') ? { ...afterItem, moments: [...afterItem.moments, 'dopo la revoca'] } : afterItem);
       take(after);
     }
   }
 
-  const before = findings.filter((f) => free(f) && ['cookie-prima-del-consenso', 'richiesta-tracker-prima-del-consenso'].includes(f.ruleId) && !weak(f) && !rare(f));
+  const before = findings.filter((f) => free(f) && ['cookie-prima-del-consenso', 'richiesta-tracker-prima-del-consenso'].includes(f.ruleId) && !weak(f) && !rare(f) && !manualOnly(f));
   const isMkt = (f: Finding) => MARKETING.test(f.description) && !/\((statistica|registrazione sessioni)/.test(f.description);
   const mkt = before.filter(isMkt);
   if (mkt.length) {
@@ -290,7 +305,7 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
     ['attivazione-dopo-revoca', 'Dopo la revoca del consenso restano attivi', 'Dopo la revoca del consenso restano attivi strumenti non tecnici'],
     ['personalizzazione-non-rispettata', 'Con il consenso alle sole statistiche sono attivi anche', 'Con il consenso alle sole statistiche sono attivi anche strumenti di altre categorie'],
   ] as const) {
-    const fs = findings.filter((f) => free(f) && f.ruleId === rule && !weak(f) && !rare(f));
+    const fs = findings.filter((f) => free(f) && f.ruleId === rule && !weak(f) && !rare(f) && !manualOnly(f));
     if (!fs.length) continue;
     items.push(item(labelled(label, vendors(fs), empty), fs));
     take(fs);
@@ -300,6 +315,13 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
   if (banner.length) {
     items.push(item(`Banner: ${banner.map((f) => stripHosts(f)).filter((t, i, a) => a.indexOf(t) === i).slice(0, 3).join('; ')}`, banner));
     take(banner);
+  }
+
+  // Fatti osservati solo nella navigazione manuale: un punto a sé, da confermare, invece di abbassare i fatti ripetuti
+  const manualOnes = findings.filter((f) => free(f) && f.ruleId !== 'tecnico-solo-dopo-consenso' && manualOnly(f));
+  if (manualOnes.length) {
+    items.push(boost(item(labelled(`Osservato solo nella navigazione manuale, ${whenOf(manualOnes)}, da confermare`, vendors(manualOnes)), manualOnes), -10));
+    take(manualOnes);
   }
 
   // Prove più deboli o fatti poco ripetuti: restano in sintesi ma in coda, separati dagli altri

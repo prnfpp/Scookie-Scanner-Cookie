@@ -2,6 +2,29 @@
 
 ## Non rilasciato
 
+- **Ripetibilità coerente, Parte A completa, storage dopo la scelta, revisione con triage (rilevazione conte.it 09/12/2026).**
+  - **Una sola fonte di ripetibilità** (`repeatsFor`) per Mappa, fatti principali, schede e colonna «osservato» di
+    `rilievi.csv`: una ripetizione conta solo se ha il livello di prova dichiarato; «prima della scelta» in tutte le
+    sessioni automatiche; i pezzi visti solo nella navigazione manuale escono dai fatti «3/3» e hanno un punto proprio.
+    Solidità della prova strumento per strumento; identificativo meno ripetuto dei dati inviati: si dicono entrambe.
+  - **Controlli di ripetibilità** (errori): Mappa, fatti e schede devono dire la stessa cosa; «identificativi» solo con
+    un cookie o una chiave nei dati. Un loro errore è un difetto dello strumento: `run` e `rigenera` escono con codice 2,
+    `consegna` non produce la copia (`…_NON-CONSEGNARE`).
+  - **Parte A completa**: tutti i fatti per esteso (non più 8), tutte le aziende nella Mappa (non più 14), tutte le
+    discrepanze, i limiti, le norme di ogni fatto e le schede per ruolo; nessun limite di pagine.
+  - **Storage dopo la scelta**: dopo rifiuto, chiusura con la X, revoca e scelta per categoria le chiavi di storage
+    contano come i cookie (nuove o riscritte: identificativo; solo rimaste: priorità bassa). La raccolta registra per lo
+    storage presenza dopo la scelta e riscrittura (colonna `dopo_la_scelta` di `storage.csv`).
+  - **Revisione con triage**: `revisione.csv` ha le colonne `verifica` e `motivo`; le schede con prova ripetuta in tutte
+    le ripetizioni automatiche e senza cautele arrivano confermate automaticamente (distinte nel rapporto rivisto), le
+    altre restano da guardare con il motivo e, nelle schede per fornitore, strumento, momento e sito.
+  - Telemetria degli script (metrics.hotjar.io) non conta come raccolta di dati.
+  - **Navigazione manuale ripetibile dal primo audit**: il percorso registrato si rigioca già nella stessa esecuzione,
+    in ogni ripetizione, e i percorsi rigiocati contano come ripetizioni automatiche (prima valevano come «sessione
+    singola»). Il percorso si salva e si rigioca anche con valori personali non dichiarati (scelta dell'operatore:
+    segnaposto nel rapporto, tolti dalla consegna). Triage: i dati personali che coincidono con quelli inseriti durante
+    la navigazione sono certi e non vanno guardati.
+
 - **Correzioni dalla revisione del rapporto conte.it (08/12/2026).**
   - **Dati di prova e consegna**: i valori digitati dall'operatore e non dichiarati non compaiono più nel rapporto,
     nemmeno mascherati in parte (segnaposto «[targa digitato]»), e la riga «Dati di prova» non li elenca. Nuovo comando

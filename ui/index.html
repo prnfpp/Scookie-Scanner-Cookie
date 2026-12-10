@@ -437,7 +437,7 @@ dialog p { color: var(--ink-2); white-space: pre-wrap; }
     <nav class="crumbs" aria-label="Percorso"><button class="link" id="rev-back">Rapporti</button><span aria-hidden="true">›</span><span aria-current="page">Revisione</span></nav>
     <div class="stack" style="gap:4px"><span class="eyebrow">Revisione dei rilievi</span><h1 id="rev-title">Esecuzione</h1></div>
     <div class="card stack">
-      <p class="small">Per ogni rilievo scegli un esito: <b>Confermato</b> se hai verificato il fatto, <b>Falso positivo</b> se il fatto non sussiste (esce dal corpo del rapporto rivisto e va in coda), <b>Da verificare</b> se serve un approfondimento. Aggiungi una nota per motivare. Il rapporto originale e le prove non cambiano.</p>
+      <p class="small">Le schede con la prova ripetuta in tutte le ripetizioni automatiche e senza cautele arrivano già <b>confermate automaticamente</b> (restano modificabili e nel rapporto rivisto sono distinte da quelle confermate da te). Restano da guardare le altre, ognuna con il motivo. Per ogni rilievo scegli un esito: <b>Confermato</b> se hai verificato il fatto, <b>Falso positivo</b> se il fatto non sussiste (esce dal corpo del rapporto rivisto e va in coda), <b>Da verificare</b> se serve un approfondimento. Aggiungi una nota per motivare. Il rapporto originale e le prove non cambiano.</p>
       <div class="stack" style="gap:6px"><div class="row spread"><span class="small" id="rev-count"></span><label class="small row" style="gap:6px;cursor:pointer"><input type="checkbox" id="rev-only-open"> Mostra solo i rilievi ancora da valutare</label></div><div class="bar ok" id="rev-bar"><i style="width:0"></i></div></div>
       <div class="tbl"><table class="rev"><thead><tr><th>Rilievo</th><th>Priorità</th><th>Fatto osservato</th><th>Esito</th><th>Nota</th></tr></thead><tbody id="rev-rows"></tbody></table></div>
       <div class="foot"><span class="dirty hidden" id="rev-dirty">● Modifiche non salvate</span><div class="row" style="margin-left:auto"><button class="btn" id="rev-save">Salva la bozza</button><button class="btn primary" id="rev-apply">Salva e genera il rapporto rivisto</button></div></div>
@@ -1470,10 +1470,11 @@ async function openReview(run) {
     $('#rev-rows').innerHTML = rows.map((x, i) => `<tr data-row="${i}">
       <td><a href="/esecuzioni/${encodeURIComponent(run)}/report.html#${esc(x.scheda)}" target="_blank" rel="noopener" title="Apri il rilievo nel rapporto, con le prove">${esc(x.scheda)}</a></td>
       <td><span class="chip ${SEV_CHIP[x.gravita] ?? ''}">${esc(x.gravita)}</span></td>
-      <td><b>${esc(x.titolo)}</b><div class="muted small">${esc(x.regola)} · ${esc(host(x.sito))}</div></td>
+      <td><b>${esc(x.titolo)}</b><div class="muted small">${esc(x.regola)} · ${esc(host(x.sito))}</div>${x.verifica === 'da guardare' ? `<div class="small"><span class="chip warn">Da guardare</span> ${esc(x.motivo)}</div>` : x.verifica === 'automatica' ? '<div class="small"><span class="chip ok">Confermato automaticamente</span></div>' : ''}</td>
       <td><select data-i="${i}" class="rev-esito" aria-label="Esito del rilievo ${esc(x.scheda)}">${OUTCOMES.map(([v, l]) => `<option value="${v}" ${x.esito === v ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
       <td><input type="text" data-i="${i}" class="rev-nota" value="${esc(x.nota)}" placeholder="Motivo o verifica fatta" aria-label="Nota sul rilievo ${esc(x.scheda)}"></td></tr>`).join('');
-    $('#rev-only-open').checked = false;
+    // le schede confermate automaticamente non vanno guardate: si parte mostrando solo le altre
+    $('#rev-only-open').checked = rows.some((x) => x.verifica);
     setRevDirty(false);
     reviewCount();
     show('revisione');

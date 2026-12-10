@@ -74,7 +74,7 @@ test('errata: lo stesso elenco pubblicato nel gestore e nella cookie policy non 
   assert.equal(out2.filter((f) => /doppia-dichiarazione/.test(f.groupKey ?? '')).length, 1);
 });
 
-const emptyQuadro = { scenari: [], matrice: { moments: [], rows: [], omitted: 0 }, fatti: [], limiti: [], discrepanze: [], discrepanzeAltre: 0 } as unknown as Quadro;
+const emptyQuadro = { scenari: [], matrice: { moments: [], rows: [] }, fatti: [], limiti: [], discrepanze: [] } as unknown as Quadro;
 const baseSession = (id: string, site: string, scenario: string, outcome = 'eseguito'): SessionResult =>
   ({ id, site, scenario, interaction: { outcome, detectedCmps: ['OneTrust'], bannerVisibleBefore: true, detail: '' }, cookies: [], storage: [], requests: [], screenshots: [], pages: [site], har: null }) as unknown as SessionResult;
 const finding = (over: Partial<Finding>): Finding => ({ id: 'R-001', ruleId: 'x', ruleTitle: 'x', severity: 'media', site: 'https://www.x.test', scenario: null, pageUrl: null, description: '', details: [], evidence: [], sites: ['https://www.x.test'], norms: [], ...over });

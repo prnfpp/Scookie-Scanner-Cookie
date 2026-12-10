@@ -93,6 +93,13 @@ export interface StorageRecord {
   classification: Classification;
   /** Tipi di dato personale riconosciuti nel valore; il valore resta sempre mascherato. */
   piiKinds?: string[];
+  /**
+   * Chiave già presente prima della scelta e ancora presente in una fotografia successiva. Assente nelle rilevazioni
+   * fatte con versioni precedenti (dato non raccolto: non si può dire se la chiave sia rimasta).
+   */
+  presentAfterChoice?: boolean;
+  /** Chiave già presente prima della scelta (o, nella revoca, prima della revoca) e riscritta dopo con un valore diverso. */
+  renewals?: { stage: Stage; at: string; url: string }[];
 }
 
 export interface RequestRecord {
@@ -395,6 +402,20 @@ export interface Repeats {
   seen: number;
   of: number;
   manual?: boolean;
+  /**
+   * Livello di prova a cui si riferisce il conteggio (calcolato con repeatsFor per le regole di tracciamento): una
+   * ripetizione conta solo se vi compare questo livello o uno più forte.
+   */
+  level?: 'risorsa' | 'raccolta' | 'identificativo';
+  /** Dati inviati solo come ping di Consent Mode con ad_storage negato (gcs G10x), senza cookie pubblicitari. */
+  consentModeOnly?: boolean;
+  /** Solo manuale al livello dichiarato, ma nelle ripetizioni automatiche lo strumento compare con una prova più debole. */
+  auto?: { level: 'risorsa' | 'raccolta' | 'identificativo'; seen: number; of: number };
+  /**
+   * Identificativo ripetuto meno volte dei dati inviati (es. cookie in 1 su 3, invii in 3 su 3): ripetibilità dei
+   * dati inviati, detta accanto a quella dell'identificativo.
+   */
+  also?: { level: 'raccolta'; seen: number; of: number; consentModeOnly?: boolean };
 }
 
 export interface Finding {

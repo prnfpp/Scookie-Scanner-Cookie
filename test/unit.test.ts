@@ -288,12 +288,12 @@ test('revisione manuale: modulo, precompilazione dalla revisione precedente, rep
   const a = run('2026-10-24_0900_cliente');
   writeReviewTemplate(a, findings, 'Cliente');
   // l'utente compila il modulo: C-001 falso positivo, C-002 confermata
-  const csv = readFileSync(join(a, 'revisione.csv'), 'utf8').replace(/(C-001;[^\r]*?;alta;titolo C-001;);/, '$1falso positivo;challenge Cloudflare, non Vimeo').replace(/(C-002;[^\r]*?;alta;titolo C-002;);/, '$1confermato;');
+  const csv = readFileSync(join(a, 'revisione.csv'), 'utf8').replace(/(C-001;[^\r]*?;alta;titolo C-001;[^;]*;[^;]*;);/, '$1falso positivo;challenge Cloudflare, non Vimeo').replace(/(C-002;[^\r]*?;alta;titolo C-002;[^;]*;[^;]*;);/, '$1confermato;');
   writeFileSync(join(a, 'revisione.csv'), csv);
   assert.equal(readReview(a)!.get('r1|vimeo|a.test')!.esito, 'falso positivo');
   const r = await applyReview(a, { pdf: false });
   const html = readFileSync(r.html, 'utf8');
-  assert.match(html, /Rapporto rivisto\.<\/strong>.*1 confermato, 1 escluso come falso positivo/);
+  assert.match(html, /Rapporto rivisto\.<\/strong>.*1 confermato da una persona, 0 confermati automaticamente .*, 1 escluso come falso positivo/);
   assert.match(html, /Rilievi esclusi dopo la revisione manuale/);
   assert.match(html, /challenge Cloudflare, non Vimeo/);
   assert.ok(existsSync(join(a, 'revisione-applicata.json')));
@@ -376,11 +376,14 @@ test('sintesi per causa: un punto per fatto, ordinata per gravità, prova e ripe
   ]);
   assert.equal(items.length, 4);
   assert.match(items[0].title, /^Dati inseriti nei moduli arrivano a Meta, anche dopo il rifiuto/);
+  const titles = items.map((i) => i.title);
   assert.match(items[1].title, /dichiarati tecnici .*\(Hotjar\): attivi prima della scelta e dopo il rifiuto/);
   assert.deepEqual(items[1].findings.map((f) => f.id), ['C-001', 'C-002', 'C-003']);
-  // per causa: i tracciamenti dopo il rifiuto di altri fornitori in un punto solo, con l'elenco dei fornitori
-  assert.match(items[2].title, /^Dopo il rifiuto restano attivi: TikTok/);
-  assert.match(items[3].title, /^Banner/);
+  // un tracciamento visto solo nella navigazione manuale non entra nei punti dei fatti ripetuti: ha un punto proprio,
+  // da confermare, dopo quelli ripetuti
+  assert.ok(!titles.some((t) => /^Dopo il rifiuto restano attivi/.test(t)), titles.join('\n'));
+  assert.match(items[3].title, /^Osservato solo nella navigazione manuale, dopo il rifiuto, da confermare: TikTok/);
+  assert.match(items[2].title, /^Banner/);
 });
 
 test('sintesi: niente doppioni di fornitore, prove deboli e fatti rari in coda', () => {

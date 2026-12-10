@@ -217,7 +217,6 @@ export async function renderPdf(o: { htmlPath: string; pdfPath: string; meta: Pd
     const a = info.dests.get('parte-a');
     const b = info.dests.get('parte-b');
     const result: PdfResult = { pages: info.pages, pageOf: Object.fromEntries([...info.dests].filter(([k]) => ids.includes(k))), partAPages: a && b ? b - a : null, indexOk: ok, notes };
-    if (result.partAPages !== null && result.partAPages > 5) notes.push(`La Parte A occupa ${result.partAPages} pagine stampate (l'obiettivo è 5 al massimo).`);
     for (const n of notes) log(`PDF: ${n}`);
     return result;
   } finally {

@@ -4,7 +4,7 @@ import type { ComparisonRow, DeclaredSet, Finding, SessionResult } from '../type
 import { compareTextual } from '../declared/textual.js';
 import { toCsv } from '../util/csv.js';
 import { maskTypedText, maskValue, personalNameTerm } from '../util/pii.js';
-import { repeatsShort } from './repeats.js';
+import { findingRepeatsShort } from './repeats.js';
 
 /** Anteprima del valore: se il nome richiama un dato personale il valore è sempre mascherato (anche nelle rilevazioni precedenti). */
 const previewOf = (name: string, preview: string) => (personalNameTerm(name) && preview && !preview.includes('•') ? maskValue(preview) : preview);
@@ -71,11 +71,13 @@ export function writeCsvs(dir: string, sessions: SessionResult[], comparison: Co
     [
       'storage.csv',
       toCsv(
-        ['sessione', 'sito', 'scenario', 'origine', 'tipo', 'chiave', 'parte', 'fase', 'momento', 'categoria', 'fonte_categoria', 'piattaforma', 'prima_pagina', 'prima_osservazione', 'valore_anteprima'],
+        ['sessione', 'sito', 'scenario', 'origine', 'tipo', 'chiave', 'parte', 'fase', 'momento', 'categoria', 'fonte_categoria', 'piattaforma', 'prima_pagina', 'prima_osservazione', 'valore_anteprima', 'dopo_la_scelta'],
         sessions.flatMap((s) =>
           s.storage.map((st) => [
             s.id, s.site, s.scenario, st.origin, st.kind, st.key, st.party, st.phase, st.stage, st.classification.category, st.classification.source,
             st.classification.platform, st.firstSeenUrl, st.firstSeenAt, previewOf(st.key, st.valuePreview),
+            // solo per le chiavi scritte prima della scelta: riscritta, ancora presente (non riscritta) o non rilevato
+            st.phase !== 'prima' ? '' : st.renewals?.length ? `riscritta (${[...new Set(st.renewals.map((r) => r.stage))].join(', ')})` : st.presentAfterChoice ? 'ancora presente' : '',
           ]),
         ),
       ),
@@ -118,7 +120,7 @@ export function writeCsvs(dir: string, sessions: SessionResult[], comparison: Co
       toCsv(
         ['id', 'regola', 'titolo', 'gravita', 'sito', 'scenario', 'pagina', 'osservato', 'descrizione', 'dettagli', 'evidenze', 'norme'],
         findings.map((f) => [
-          f.id, f.ruleId, f.ruleTitle, f.severity, f.site, f.scenario, f.pageUrl, f.repeats ? repeatsShort(f.repeats) : '', f.description, f.details.join(' | '),
+          f.id, f.ruleId, f.ruleTitle, f.severity, f.site, f.scenario, f.pageUrl, findingRepeatsShort(f), f.description, f.details.join(' | '),
           f.evidence.map((e) => e.file), f.norms.map((n) => n.title),
         ]),
       ),

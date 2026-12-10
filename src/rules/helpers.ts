@@ -1,4 +1,4 @@
-import { NON_TECHNICAL, STAGE_LABEL, type Category, type CookieRecord, type RequestRecord as Req, type InteractionReport, type Evidence, type RequestRecord, type ScenarioName, type SessionResult, type Stage } from '../types.js';
+import { NON_TECHNICAL, STAGE_LABEL, type Category, type CookieRecord, type RequestRecord as Req, type InteractionReport, type Evidence, type RequestRecord, type ScenarioName, type SessionResult, type Stage, type StorageRecord } from '../types.js';
 
 export const CATEGORY_LABEL: Record<Category, string> = {
   tecnico: 'tecnico',
@@ -156,11 +156,21 @@ export const EVIDENCE_LABEL: Record<EvidenceLevel, string> = {
 };
 
 /**
+ * Telemetria dello script di un fornitore, verso un host dedicato al funzionamento dello script e non alla raccolta
+ * (es. metrics.hotjar.io: errori e prestazioni dello script di Hotjar; i dati delle sessioni vanno a content.hotjar.io).
+ * Elenco chiuso: un host "metrics." di un altro fornitore può essere una raccolta vera (es. Adobe Analytics su dominio proprio).
+ */
+const SCRIPT_TELEMETRY = [/^metrics\.hotjar\.io$/];
+export const isScriptTelemetry = (r: RequestRecord) => SCRIPT_TELEMETRY.some((re) => re.test(r.host));
+
+/**
  * Forza della prova di un gruppo di richieste: scaricare uno script è meno di inviare una raccolta di dati.
  * Raccolta = richiesta POST, oppure richiesta di tipo pixel/beacon/xhr/fetch con parametri nell'URL.
  */
 export function requestEvidenceLevel(reqs: RequestRecord[]): EvidenceLevel {
   const isCollect = (r: RequestRecord) => {
+    // telemetria dello script del fornitore (funzionamento dello script, non navigazione dell'utente): come una risorsa
+    if (isScriptTelemetry(r)) return false;
     if (r.method !== 'GET' && r.method !== 'HEAD') return true;
     const hasQuery = r.url.includes('?') && r.url.split('?')[1].length > 0;
     return ['image', 'ping', 'xhr', 'fetch', 'beacon', 'eventsource', 'websocket', 'other'].includes(r.resourceType) && hasQuery;
@@ -359,6 +369,7 @@ export function activeAfterReject(sessions: SessionResult[]): Map<string, Set<st
   for (const s of sessions.filter((x) => x.scenario === 'rifiuta' && x.interaction.outcome === 'eseguito')) {
     const set = out.get(s.site) ?? new Set<string>();
     for (const c of s.cookies) if (cookieActivity(c, 'scelta')) set.add(cookieVendor(c));
+    for (const st of s.storage ?? []) if (storageActivity(st, 'scelta')) set.add(storageVendor(st));
     for (const r of s.requests) if (r.phase === 'dopo' && r.tracker && NON_TECHNICAL.has(r.tracker.category) && !isConsentModeDeniedPing(r)) set.add(requestVendor(r));
     out.set(s.site, set);
   }
@@ -380,6 +391,22 @@ export function cookieActivity(c: CookieRecord, stage: 'scelta' | 'revoca'): 'nu
   if (stage === 'scelta' ? c.phase === 'dopo' : c.stage === 'revoca') return 'nuovo';
   return c.renewals?.some((r) => r.stage === stage) ? 'rinnovato' : null;
 }
+
+/**
+ * Chiave di storage attiva dopo la scelta (o dopo la revoca), con gli stessi criteri dei cookie: scritta per la prima
+ * volta in quel momento ('nuovo') o già presente e riscritta con un valore diverso ('rinnovato').
+ */
+export function storageActivity(st: StorageRecord, stage: 'scelta' | 'revoca'): 'nuovo' | 'rinnovato' | null {
+  if (!NON_TECHNICAL.has(st.classification.category)) return null;
+  if (stage === 'scelta' ? st.phase === 'dopo' : st.stage === 'revoca') return 'nuovo';
+  return st.renewals?.some((r) => r.stage === stage) ? 'rinnovato' : null;
+}
+
+/** Chiave di storage scritta prima della scelta, ancora presente dopo e non riscritta: rimasta nel browser. */
+export const storageResidual = (st: StorageRecord) => st.phase === 'prima' && !!st.presentAfterChoice && NON_TECHNICAL.has(st.classification.category) && !storageActivity(st, 'scelta');
+
+/** Descrizione breve di una chiave di storage: archivio e nome. */
+export const storageLabel = (st: StorageRecord) => `${st.kind} ${st.key}`;
 
 /**
  * Pagine di un gruppo di richieste: quelle che ospitano il contenuto che le ha inviate e, a parte, quelle da cui
@@ -405,6 +432,7 @@ export function canonicalVendor(name: string): string {
   return name;
 }
 export const cookieVendor = (c: CookieRecord) => canonicalVendor(c.classification.platform ?? c.domain);
+export const storageVendor = (st: StorageRecord) => canonicalVendor(st.classification.platform ?? st.origin);
 /**
  * Fornitore di una richiesta: il contenuto incorporato che riunisce tutto ciò che parte dal suo documento (es.
  * "Spotify (contenuto incorporato)", anche per Sentry caricato dal lettore); altrimenti quello del dominio, oppure il
@@ -476,3 +504,169 @@ export function requestBreakdown(rs: Req[]): string {
 
 /** Richieste di raccolta in un gruppo, per la forza della prova ("inoltre dati inviati"). */
 export const collectedCount = (rs: Req[]) => rs.filter((r) => requestEvidenceLevel([r]) === 'raccolta').length;
+
+/**
+ * Ripetibilità, una sola fonte. Momenti rispetto alla scelta sul banner, definiti come nelle regole di tracciamento:
+ * - prima: fase "prima" di tutte le sessioni del sito (qualsiasi scenario: la fase prima della scelta c'è in tutte);
+ * - rifiuta / chiudi / personalizza / accetta: fase "dopo" delle sessioni dello scenario in cui la scelta è stata eseguita;
+ * - revoca: fase "revoca" delle sessioni con revoca eseguita.
+ * La usano la Mappa (cellFor), le schede (ripetibilità dei rilievi) e i fatti principali (solidità della prova).
+ */
+export type RepeatMoment = 'prima' | 'rifiuta' | 'chiudi' | 'personalizza' | 'accetta' | 'revoca';
+
+/** Momento descritto da una regola di tracciamento. */
+export const RULE_MOMENT: Readonly<Record<string, RepeatMoment>> = {
+  'cookie-prima-del-consenso': 'prima',
+  'richiesta-tracker-prima-del-consenso': 'prima',
+  'attivazione-dopo-rifiuto': 'rifiuta',
+  'attivazione-dopo-chiusura': 'chiudi',
+  'personalizzazione-non-rispettata': 'personalizza',
+  'attivazione-dopo-revoca': 'revoca',
+};
+
+export const LEVEL_RANK: Readonly<Record<EvidenceLevel, number>> = { risorsa: 1, raccolta: 2, identificativo: 3 };
+export const maxLevel = (a: EvidenceLevel | null, b: EvidenceLevel | null): EvidenceLevel | null => (!a ? b : !b ? a : LEVEL_RANK[a] >= LEVEL_RANK[b] ? a : b);
+
+/**
+ * Sessione automatica ripetuta: tutte tranne la navigazione manuale (fatta una volta, da una persona). Il percorso
+ * registrato si rigioca in automatico in ogni ripetizione e conta come le altre sessioni automatiche.
+ */
+export const isRepeatedSession = (s: SessionResult) => !s.manual;
+
+/** Sessioni di un sito in cui il momento è osservabile. */
+export function momentSessions(sessions: SessionResult[], site: string, moment: RepeatMoment): SessionResult[] {
+  return sessions.filter(
+    (s) =>
+      s.site === site &&
+      !s.blocked &&
+      !s.unreachable &&
+      (moment === 'prima' ? true : moment === 'revoca' ? s.scenario === 'revoca' && s.revocation?.outcome === 'eseguita' : s.scenario === moment && s.interaction.outcome === 'eseguito'),
+  );
+}
+
+/** Ping di Google Consent Mode con ad_storage negato (gcs G10x): dati inviati senza cookie pubblicitari. */
+export const isAdStorageDenied = (r: RequestRecord) => /^G10[01-]$/.test(r.consentParams?.gcs ?? '');
+
+export interface ToolActivity {
+  level: EvidenceLevel;
+  /** Dati inviati solo come ping di Consent Mode con ad_storage negato, senza identificativi. */
+  consentModeOnly: boolean;
+  /** Richieste di raccolta dati, anche insieme a un identificativo (es. cookie scritto e dati inviati). */
+  dataSent: boolean;
+  /** Le richieste di raccolta sono tutte ping di Consent Mode con ad_storage negato. */
+  dataConsentModeOnly: boolean;
+}
+
+/**
+ * Attività di ogni strumento in una sessione e in un momento, con il livello di prova, con gli stessi criteri delle
+ * regole: cookie e chiavi di storage non tecnici; richieste a tracker non tecnici, esclusi i
+ * ping di Consent Mode con consenso negato. `residual`: dopo la scelta, solo i cookie e le chiavi di storage scritti prima e non riscritti.
+ */
+export function toolActivity(s: SessionResult, moment: RepeatMoment, o: { residual?: boolean } = {}): Map<string, ToolActivity> {
+  const out = new Map<string, { level: EvidenceLevel; cm: boolean[] }>();
+  const allowed = (c: Category) => NON_TECHNICAL.has(c) && (moment !== 'personalizza' || c !== 'statistica');
+  const add = (tool: string, level: EvidenceLevel, cm?: boolean) => {
+    const e = out.get(tool) ?? { level, cm: [] as boolean[] };
+    e.level = maxLevel(e.level, level)!;
+    if (cm != null) e.cm.push(cm);
+    out.set(tool, e);
+  };
+  if (o.residual) {
+    for (const c of s.cookies) if (c.phase === 'prima' && c.presentAfterChoice && allowed(c.classification.category) && !cookieActivity(c, 'scelta')) add(cookieVendor(c), 'identificativo');
+    for (const st of s.storage ?? []) if (storageResidual(st) && allowed(st.classification.category)) add(storageVendor(st), 'identificativo');
+  } else {
+    const cookieIn = (c: CookieRecord) =>
+      moment === 'prima' ? c.phase === 'prima' : moment === 'revoca' ? !!cookieActivity(c, 'revoca') : moment === 'personalizza' ? c.phase === 'dopo' : !!cookieActivity(c, 'scelta');
+    for (const c of s.cookies) if (allowed(c.classification.category) && cookieIn(c)) add(cookieVendor(c), 'identificativo');
+    // chiavi di storage con gli stessi criteri dei cookie
+    const storageIn = (st: StorageRecord) =>
+      moment === 'prima' ? st.phase === 'prima' : moment === 'revoca' ? !!storageActivity(st, 'revoca') : moment === 'personalizza' ? st.phase === 'dopo' : !!storageActivity(st, 'scelta');
+    for (const st of s.storage ?? []) if (allowed(st.classification.category) && storageIn(st)) add(storageVendor(st), 'identificativo');
+    const reqIn = (r: RequestRecord) => (moment === 'prima' ? r.phase === 'prima' : moment === 'revoca' ? r.stage === 'revoca' : r.phase === 'dopo');
+    const reqs = s.requests.filter((r) => r.tracker && allowed(r.tracker.category) && !isConsentModeDeniedPing(r) && reqIn(r));
+    for (const [tool, rs] of groupBy(reqs, requestVendor)) {
+      const level = requestEvidenceLevel(rs);
+      add(tool, level, level === 'raccolta' ? rs.filter((r) => requestEvidenceLevel([r]) === 'raccolta').every(isAdStorageDenied) : undefined);
+    }
+  }
+  return new Map(
+    [...out].map(([k, e]) => {
+      const dataSent = e.cm.length > 0;
+      const dataConsentModeOnly = dataSent && e.cm.every(Boolean);
+      return [k, { level: e.level, consentModeOnly: e.level === 'raccolta' && dataConsentModeOnly, dataSent, dataConsentModeOnly }];
+    }),
+  );
+}
+
+export interface RepeatsInfo {
+  /** Ripetizioni automatiche in cui compare il livello `level` (o più forte), su quelle eseguite. */
+  seen: number;
+  of: number;
+  /** Sessioni automatiche con il livello, su quelle del momento. */
+  sessions: { n: number; m: number };
+  /** Livello di prova a cui si riferisce il conteggio: quello richiesto o, senza richiesta, il più forte osservato. */
+  level: EvidenceLevel | null;
+  /** Livello più forte nelle sessioni automatiche e in quante ripetizioni compare. */
+  autoLevel: EvidenceLevel | null;
+  autoSeen: number;
+  /** Livello più forte nelle navigazioni manuali. */
+  manualLevel: EvidenceLevel | null;
+  /** Il livello compare solo nelle sessioni manuali, in nessuna ripetizione automatica. */
+  manualOnly: boolean;
+  /** Al livello indicato, i dati inviati sono solo ping di Consent Mode con ad_storage negato (gcs G10x). */
+  consentModeOnly: boolean;
+  /** Nessuna sessione in cui il momento sia osservabile. */
+  unverifiable: boolean;
+  /**
+   * Ripetizioni automatiche in cui lo strumento invia dati (richieste di raccolta), anche quando l'identificativo
+   * non c'è: un identificativo visto in 1 su 3 può accompagnare dati inviati in 3 su 3.
+   */
+  dataSeen: number;
+  /** I dati inviati nelle ripetizioni sono tutti ping di Consent Mode con ad_storage negato. */
+  dataConsentModeOnly: boolean;
+}
+
+/**
+ * Ripetibilità di uno strumento (o di un'azienda, con una funzione di confronto) su un sito in un momento. Una
+ * ripetizione conta solo se in una sua sessione compare il livello di prova richiesto (`atLeast`) o uno più forte.
+ */
+export function repeatsFor(
+  sessions: SessionResult[],
+  site: string,
+  vendor: string | ((tool: string) => boolean),
+  moment: RepeatMoment,
+  o: { atLeast?: EvidenceLevel; repetitions?: number; residual?: boolean } = {},
+): RepeatsInfo {
+  const match = typeof vendor === 'string' ? (t: string) => canonicalVendor(t) === canonicalVendor(vendor) : vendor;
+  const list = momentSessions(sessions, site, moment).map((s) => {
+    const mine = [...toolActivity(s, moment, { residual: o.residual })].filter(([tool]) => match(tool)).map(([, a]) => a);
+    const level = mine.reduce<EvidenceLevel | null>((a, x) => maxLevel(a, x.level), null);
+    const data = mine.filter((a) => a.dataSent);
+    return { s, level, cm: level === 'raccolta' && mine.filter((a) => a.level === 'raccolta').every((a) => a.consentModeOnly), data: data.length > 0, dataCm: data.length > 0 && data.every((a) => a.dataConsentModeOnly) };
+  });
+  const auto = list.filter((x) => isRepeatedSession(x.s));
+  const manual = list.filter((x) => !isRepeatedSession(x.s));
+  const rep = (s: SessionResult) => s.repeat ?? 1;
+  const autoLevel = auto.reduce<EvidenceLevel | null>((a, x) => maxLevel(a, x.level), null);
+  const manualLevel = manual.reduce<EvidenceLevel | null>((a, x) => maxLevel(a, x.level), null);
+  const level = o.atLeast ?? autoLevel ?? manualLevel;
+  const reach = (l: EvidenceLevel | null, min: EvidenceLevel | null) => !!l && !!min && LEVEL_RANK[l] >= LEVEL_RANK[min];
+  const hit = auto.filter((x) => reach(x.level, level));
+  const of = auto.length ? Math.max(o.repetitions ?? 0, new Set(auto.map((x) => rep(x.s))).size) : 0;
+  const seen = new Set(hit.map((x) => rep(x.s))).size;
+  const atLevel = [...hit, ...manual.filter((x) => reach(x.level, level))];
+  return {
+    seen,
+    of,
+    sessions: { n: hit.length, m: auto.length },
+    level,
+    autoLevel,
+    autoSeen: new Set(auto.filter((x) => reach(x.level, autoLevel)).map((x) => rep(x.s))).size,
+    manualLevel,
+    manualOnly: seen === 0 && reach(manualLevel, level),
+    consentModeOnly: level === 'raccolta' && atLevel.length > 0 && atLevel.every((x) => x.level === 'raccolta' && x.cm),
+    unverifiable: !list.length,
+    dataSeen: new Set(auto.filter((x) => x.data).map((x) => rep(x.s))).size,
+    dataConsentModeOnly: auto.some((x) => x.data) && auto.filter((x) => x.data).every((x) => x.dataCm),
+  };
+}

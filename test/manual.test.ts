@@ -75,6 +75,17 @@ test('navigazione manuale: registrata come una sessione, con le pagine percorse 
   assert.match(html, /Navigazione manuale<\/strong> — sessione .*-manuale, scenario "rifiuta", conclusa dall'operatore/);
 });
 
+test('percorso della navigazione manuale rigiocato già nella stessa esecuzione: i fatti diventano ripetibili', () => {
+  const replays = result.sessions.filter((x) => x.replay && x.site.includes('sito-a.test'));
+  assert.deepEqual(replays.map((x) => [x.scenario, x.repeat]).sort(), [['rifiuta', 1], ['rifiuta', 2]]);
+  for (const s of replays) assert.equal(s.replay!.stepsDone, 3, s.replay!.stoppedAt);
+  // il tracciamento dopo il rifiuto visto nella navigazione manuale è ripetuto dai percorsi: non più «solo manuale»
+  const f = expandFindings(result.findings).find((x) => x.ruleId === 'attivazione-dopo-rifiuto' && x.site.includes('sito-a.test'))!;
+  assert.ok(f.repeats && !f.repeats.manual, JSON.stringify(f.repeats));
+  assert.equal(f.repeats!.of, 2);
+  assert.ok(logs.some((l) => /Percorso registrato \(3 passi\) salvato .*si rigioca in automatico 2 volte in questa esecuzione/.test(l)), logs.join('\n'));
+});
+
 test('navigazioni manuali eseguite prima delle sessioni automatiche', () => {
   const iManual = logs.findIndex((l) => /Navigazioni manuali \(1\)/.test(l));
   const iAuto = logs.findIndex((l) => /sessioni automatiche/.test(l));

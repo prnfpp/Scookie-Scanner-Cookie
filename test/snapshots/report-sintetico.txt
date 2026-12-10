@@ -96,7 +96,7 @@ Schede per sito e priorità di verifica Sito / dominio alta media bassa informat
 Fatto Hotjar attivo prima della scelta e dopo il rifiuto Priorità di verifica: alta (la più alta tra i momenti)
 Hotjar è osservato in 2 momenti: prima della scelta e dopo il rifiuto.
 Ogni momento è descritto qui sotto con le sue prove e la sua priorità; la priorità della scheda è la più alta.
-Momento Sito Priorità Fatto osservato Prima della scelta www.x.test alta Hotjar presenta un fatto Dopo il rifiuto www.x.test alta Hotjar presenta un fatto 2.
+Momento Sito Priorità Fatto osservato Osservato in Prima della scelta www.x.test alta Hotjar presenta un fatto 3 su 3 Dopo il rifiuto www.x.test alta Hotjar presenta un fatto 1 su 3 2.
 Come riprodurlo Apri un profilo di browser nuovo e vuoto (finestra anonima o profilo temporaneo, senza estensioni; la rilevazione è stata fatta con Chromium 1, va bene un Chrome o Chromium recente), con uscita di rete nel paese IT.
 Apri gli strumenti per sviluppatori (F12):
 Network con «Preserve log» e cache disattivata; tieni aperta anche Application → Cookies.

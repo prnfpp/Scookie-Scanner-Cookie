@@ -8,7 +8,7 @@ import { loadConfig } from './config/load.js';
 import { discoverSite } from './discovery/discover.js';
 import { writeComparison } from './report/compare.js';
 import { applyReview } from './report/review.js';
-import { launchOptions, regenerateRun, resolveUserAgent, runAudit } from './run.js';
+import { blockingErrors, launchOptions, regenerateRun, resolveUserAgent, runAudit } from './run.js';
 import { openInBrowser, startUi } from './ui/server.js';
 import { TOOL_VERSION } from './version.js';
 
@@ -23,7 +23,8 @@ program
   .option('--no-pdf', 'non generare il PDF')
   .action(async (opts: { config: string; out?: string; pdf: boolean }) => {
     const loaded = loadConfig(opts.config);
-    await runAudit(loaded, { outDir: opts.out, pdf: opts.pdf ? undefined : false });
+    const r = await runAudit(loaded, { outDir: opts.out, pdf: opts.pdf ? undefined : false });
+    if (blockingErrors(r.controlli).length) process.exitCode = 2;
   });
 
 program
@@ -90,6 +91,7 @@ program
   .action(async (dir: string, opts: { copia?: boolean; pdf: boolean }) => {
     const r = await regenerateRun(dir, { copy: !!opts.copia, pdf: opts.pdf });
     console.log(`Rapporto: ${join(r.runDir, 'report.html')}`);
+    if (blockingErrors(r.controlli).length) process.exitCode = 2;
   });
 
 program

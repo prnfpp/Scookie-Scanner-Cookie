@@ -17,7 +17,7 @@ export const SYMBOL: Record<CellState, { sym: string; label: string }> = {
 function repeatsOf(c: MatrixCell): string {
   if (c.state === 'non-verificabile') return '';
   if (c.manual) return 'sessione manuale';
-  if (c.manualSeen) return `${c.seen}/${c.of}, solo manuale`;
+  if (c.manualSeen) return `${c.seen}/${c.of}, solo manuale${c.auto ? `; in automatico ${SYMBOL[c.auto.state].sym} ${c.auto.seen}/${c.auto.of}` : ''}`;
   return c.of && c.of > 1 ? `${c.seen}/${c.of}` : 'sessione automatica';
 }
 
@@ -119,7 +119,7 @@ ${q.matrice.rows
       .join('')}</tr>`;
   })
   .join('')}</table>
-<p class="muted legend">${legend}</p>${shortened ? `<p class="muted">${hosts.map((h) => `${esc(lbl(h))} = ${esc(h)}`).join('; ')}.</p>` : ''}${q.matrice.omitted ? `<p class="muted">Altre ${q.matrice.omitted} aziende con sola presenza di risorse o attività in un solo momento sono nell'inventario (appendice).</p>` : ''}`
+<p class="muted legend">${legend}</p>${shortened ? `<p class="muted">${hosts.map((h) => `${esc(lbl(h))} = ${esc(h)}`).join('; ')}.</p>` : ''}`
     : '<p>Nessuno strumento di statistica, pubblicità o registrazione osservato nei momenti verificati.</p>'
 }`);
 
@@ -146,7 +146,7 @@ ${figs.length ? `<div class="shots">${figs.map((f) => `<figure><img src="${esc(f
   }
   out.push(
     q.discrepanze.length
-      ? `<p>Elementi osservati in una categoria diversa da quella dichiarata:</p><table><tr><th>Elemento</th><th>Siti</th><th>Dichiarato come…</th><th>Osservato come…</th></tr>${q.discrepanze.map((d) => `<tr><td><code>${esc(d.name)}</code></td><td>${esc(d.site)}</td><td>${esc(d.declared)}</td><td>${esc(d.observed)}</td></tr>`).join('')}</table>${q.discrepanzeAltre ? `<p class="muted">Altri ${q.discrepanzeAltre} elementi con discrepanza sono nell'appendice "Inventario".</p>` : ''}`
+      ? `<p>Elementi osservati in una categoria diversa da quella dichiarata:</p><table><tr><th>Elemento</th><th>Siti</th><th>Dichiarato come…</th><th>Osservato come…</th></tr>${q.discrepanze.map((d) => `<tr><td><code>${esc(d.name)}</code></td><td>${esc(d.site)}</td><td>${esc(d.declared)}</td><td>${esc(d.observed)}</td></tr>`).join('')}</table>`
       : '<p>Non risultano elementi osservati in una categoria diversa da quella dichiarata, né elementi di tracciamento assenti dall\'elenco dichiarato.</p>',
   );
 

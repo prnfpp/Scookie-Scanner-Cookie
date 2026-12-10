@@ -1,5 +1,5 @@
 import { NON_TECHNICAL, type Category } from '../../types.js';
-import { activeAfterReject, collectedCount, originLines, cookieActivity, requestBreakdown, cookieVendor, pagesOf, requestVendor, CATEGORY_LABEL, googleConsentSummary, refTo, groupBy, hostsSummary, isConsentModeDeniedPing, nReq, requestEvidenceLevel, requestExcerpt, sessionEvidence, strongestRequest } from '../helpers.js';
+import { activeAfterReject, collectedCount, originLines, cookieActivity, storageActivity, storageLabel, storageVendor, requestBreakdown, cookieVendor, pagesOf, requestVendor, CATEGORY_LABEL, googleConsentSummary, refTo, groupBy, hostsSummary, isConsentModeDeniedPing, nReq, requestEvidenceLevel, requestExcerpt, sessionEvidence, strongestRequest } from '../helpers.js';
 import type { RawFinding, Rule } from '../types.js';
 import { nWords, plural } from '../../util/text.js';
 import { companyKey } from '../../report/summary.js';
@@ -19,7 +19,7 @@ function revocationHow(r: Revocation): string {
   return r.via === 'api' ? `revoca simulata via API, non eseguita da interfaccia: ${refTo('revoca-non-eseguibile', 'revoca')}` : r.how;
 }
 
-/** Dopo la revoca del consenso: nuovi cookie non tecnici o richieste a tracker. */
+/** Dopo la revoca del consenso: nuovi cookie o chiavi di storage non tecnici o richieste a tracker. */
 export const attivazioneDopoRevoca: Rule = {
   id: 'attivazione-dopo-revoca',
   title: 'Tracciamenti attivi dopo la revoca del consenso',
@@ -32,18 +32,24 @@ export const attivazioneDopoRevoca: Rule = {
     for (const s of sessions.filter((x) => x.scenario === 'revoca' && x.revocation?.outcome === 'eseguita')) {
       // scritti dopo la revoca, oppure già presenti e riscritti dopo la revoca
       const cookies = s.cookies.filter((c) => cookieActivity(c, 'revoca'));
+      // chiavi di storage con gli stessi criteri dei cookie
+      const stores = (s.storage ?? []).filter((st) => storageActivity(st, 'revoca'));
       const reqs = s.requests.filter((r) => r.stage === 'revoca' && r.tracker && NON_TECHNICAL.has(r.tracker.category) && !isConsentModeDeniedPing(r));
-      const keys = new Set([...cookies.map(cookieVendor), ...reqs.map(requestVendor)]);
+      const keys = new Set([...cookies.map(cookieVendor), ...stores.map(storageVendor), ...reqs.map(requestVendor)]);
       for (const key of keys) {
         const cs = cookies.filter((c) => cookieVendor(c) === key);
+        const ss = stores.filter((st) => storageVendor(st) === key);
+        const ssNew = ss.filter((st) => storageActivity(st, 'revoca') === 'nuovo');
+        const ssAgain = ss.filter((st) => storageActivity(st, 'revoca') === 'rinnovato');
+        const ids = cs.length + ss.length;
         const all = reqs.filter((r) => requestVendor(r) === key);
         // Invio residuo (sulla pagina in cui si revoca, es. dati già raccolti inviati alla chiusura della pagina)
         // e nuova raccolta (sulle pagine visitate dopo la revoca) sono fatti di peso diverso.
         const fresh = all.filter((r) => r.afterRevokeNav);
         const residual = all.filter((r) => !r.afterRevokeNav);
-        const onlyResidual = !cs.length && !fresh.length && residual.length > 0;
+        const onlyResidual = !ids && !fresh.length && residual.length > 0;
         const rs = fresh.length ? fresh : all;
-        const level = cs.length ? 'identificativo' : requestEvidenceLevel(rs);
+        const level = ids ? 'identificativo' : requestEvidenceLevel(rs);
         const sample = rs.length ? strongestRequest(rs) : undefined;
         const viaApi = s.revocation!.via === 'api';
         const sameAsReject = afterReject.get(s.site)?.has(key) ?? false;
@@ -53,6 +59,8 @@ export const attivazioneDopoRevoca: Rule = {
         const again = cs.filter((c) => cookieActivity(c, 'revoca') === 'rinnovato');
         if (newC.length) parts.push(`${newC.length === 1 ? 'viene scritto 1 cookie' : `vengono scritti ${newC.length} cookie`} (${newC.map((c) => c.name).join(', ')})`);
         if (again.length) parts.push(`${again.length === 1 ? 'viene riscritto 1 cookie già presente' : `vengono riscritti ${again.length} cookie già presenti`}, con scadenza o valore aggiornati (${again.map((c) => c.name).join(', ')})`);
+        if (ssNew.length) parts.push(`${ssNew.length === 1 ? 'viene scritta 1 chiave di storage' : `vengono scritte ${ssNew.length} chiavi di storage`} (${ssNew.map(storageLabel).join(', ')})`);
+        if (ssAgain.length) parts.push(`${ssAgain.length === 1 ? 'viene riscritta 1 chiave di storage già presente' : `vengono riscritte ${ssAgain.length} chiavi di storage già presenti`}, con valore diverso (${ssAgain.map(storageLabel).join(', ')})`);
         if (fresh.length) parts.push(`sulle pagine visitate dopo la revoca ${fresh.length === 1 ? 'parte' : 'partono'} ${nReq(fresh.length)} a ${hostsSummary(fresh)}${requestBreakdown(fresh)}`);
         if (residual.length) {
           const first = Math.min(...residual.map((r) => r.msFromRevoke ?? Infinity));
@@ -64,7 +72,7 @@ export const attivazioneDopoRevoca: Rule = {
         out.push({
           site: s.site,
           scenario: s.scenario,
-          pageUrl: sample?.pageUrl ?? cs[0]?.firstSeenUrl ?? null,
+          pageUrl: sample?.pageUrl ?? cs[0]?.firstSeenUrl ?? ss[0]?.firstSeenUrl ?? null,
           // Comportamento uguale a quello dopo il rifiuto: già nelle schede del rifiuto, qui solo come conferma.
           // Revoca simulata via API (un utente non può farla): prova più debole.
           // Solo invio residuo: compatibile con dati già raccolti inviati alla chiusura della pagina, prova debole.
@@ -72,7 +80,7 @@ export const attivazioneDopoRevoca: Rule = {
           evidenceLevel: level,
           ...(viaApi ? { evidenceCaveat: `osservato dopo una revoca simulata con l'API del gestore del consenso, non eseguita da interfaccia (${refTo('revoca-non-eseguibile', 'revoca')})` } : {}),
           // identificativo e anche dati inviati dopo la revoca: la forza della prova li dichiara entrambi
-          ...(cs.length && collectedCount(all) ? { evidenceExtra: `dati di navigazione inviati al fornitore (${nReq(collectedCount(all))} di raccolta)` } : {}),
+          ...(ids && collectedCount(all) ? { evidenceExtra: `dati di navigazione inviati al fornitore (${nReq(collectedCount(all))} di raccolta)` } : {}),
           // revoca dal link della pagina o solo via API: casi diversi, schede diverse
           subjects: [key],
           groupKey: `${key}|${s.revocation!.via ?? 'link'}|${sameAsReject}|${onlyResidual}`,
@@ -80,7 +88,7 @@ export const attivazioneDopoRevoca: Rule = {
             ? `Dopo la revoca, ${key} invia solo dati residui dalla pagina in cui si è revocato`
             : sameAsReject
             ? `Dopo la revoca, ${key} si comporta come dopo il rifiuto`
-            : `Dopo la revoca del consenso${viaApi ? ' (simulata via API)' : ''}, ${companyKey(key) !== key ? `${companyKey(key)} (${key})` : key} ${revokeActions(newC, again, rs, level)}${!cs.length && consentShort ? `, ${consentShort}` : ''}`,
+            : `Dopo la revoca del consenso${viaApi ? ' (simulata via API)' : ''}, ${companyKey(key) !== key ? `${companyKey(key)} (${key})` : key} ${revokeActions([...newC, ...ssNew.map((st) => ({ name: st.key }))], [...again, ...ssAgain.map((st) => ({ name: st.key }))], rs, level)}${!ids && consentShort ? `, ${consentShort}` : ''}`,
           description:
             `Dopo aver accettato e poi revocato il consenso (${revocationHow(s.revocation!)}), per ${key} ${parts.join(' e ')}.` +
             (onlyResidual
@@ -90,6 +98,8 @@ export const attivazioneDopoRevoca: Rule = {
           details: [
             // in ordine alfabetico: le ripetizioni elencano gli stessi cookie in ordine diverso e la riga si unisce in una
             ...(s.revocation!.remaining.length ? [`Cookie non tecnici ancora presenti subito dopo la revoca: ${[...s.revocation!.remaining].sort((x, y) => x.localeCompare(y)).join(', ')}`] : []),
+            ...ssNew.map((st) => `chiave di storage ${storageLabel(st)} — ${st.origin}, scritta dopo la revoca su ${st.firstSeenUrl}`),
+            ...ssAgain.map((st) => `chiave di storage ${storageLabel(st)} — ${st.origin}, già presente, riscritta dopo la revoca su ${st.renewals!.find((r) => r.stage === 'revoca')!.url}`),
             ...(pagesOf(all).exitLine ? [pagesOf(all).exitLine!] : []),
             ...originLines(all),
             ...(sample ? [`Richiesta di esempio: ${sample.msFromRevoke != null ? `${sample.msFromRevoke} ms dopo la revoca — ` : ''}${sample.url.slice(0, 200)}`] : []),
@@ -229,17 +239,19 @@ export const personalizzazioneNonRispettata: Rule = {
     for (const s of sessions.filter((x) => x.scenario === 'personalizza' && x.interaction.outcome === 'eseguito')) {
       const cookies = s.cookies.filter((c) => c.phase === 'dopo' && notAllowed(c.classification.category));
       const reqs = s.requests.filter((r) => r.phase === 'dopo' && r.tracker && notAllowed(r.tracker.category) && !isConsentModeDeniedPing(r));
+      const stores = (s.storage ?? []).filter((st) => st.phase === 'dopo' && notAllowed(st.classification.category));
       // La scelta per categoria è accertata solo se lo stato registrato dal gestore la conferma
       const verified = s.interaction.verification === 'verificato';
-      const groups = groupBy([...cookies.map((c) => ({ key: cookieVendor(c), cat: c.classification.category })), ...reqs.map((r) => ({ key: requestVendor(r), cat: r.tracker!.category }))], (x) => x.key);
+      const groups = groupBy([...cookies.map((c) => ({ key: cookieVendor(c), cat: c.classification.category })), ...stores.map((st) => ({ key: storageVendor(st), cat: st.classification.category })), ...reqs.map((r) => ({ key: requestVendor(r), cat: r.tracker!.category }))], (x) => x.key);
       for (const [key, items] of groups) {
         const cs = cookies.filter((c) => cookieVendor(c) === key);
         const rs = reqs.filter((r) => requestVendor(r) === key);
-        const level = cs.length ? 'identificativo' : requestEvidenceLevel(rs);
+        const ss = stores.filter((st) => storageVendor(st) === key);
+        const level = cs.length || ss.length ? 'identificativo' : requestEvidenceLevel(rs);
         // Attivo anche dopo il rifiuto: non è un'attivazione "oltre le categorie scelte", è lo stesso comportamento
         const sameAsReject = afterReject.get(s.site)?.has(key) ?? false;
         const label = `${key} (${CATEGORY_LABEL[items[0].cat]})`;
-        const what = [cs.length ? `cookie ${cs.map((c) => c.name).join(', ')}` : '', rs.length ? `${nReq(rs.length)} a ${hostsSummary(rs)}${requestBreakdown(rs)}` : ''].filter(Boolean).join('; ');
+        const what = [cs.length ? `cookie ${cs.map((c) => c.name).join(', ')}` : '', ss.length ? `${ss.length === 1 ? 'chiave di storage' : 'chiavi di storage'} ${ss.map(storageLabel).join(', ')}` : '', rs.length ? `${nReq(rs.length)} a ${hostsSummary(rs)}${requestBreakdown(rs)}` : ''].filter(Boolean).join('; ');
         out.push({
           site: s.site,
           scenario: s.scenario,
