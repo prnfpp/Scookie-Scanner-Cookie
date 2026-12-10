@@ -7,7 +7,7 @@ import { registerTypedEntry, scrubTypedValues, setTestData, typedTestData, type 
 import { timestampForPath } from './util/misc.js';
 import { findingKey } from './report/html.js';
 import { applyReview, readReview, REVIEW_FILE } from './report/review.js';
-import { COLLECTED_FILE, loadCollected, regenerateRun, registerTypedFromCollected, type RunResult } from './run.js';
+import { blockingErrors, COLLECTED_FILE, loadCollected, regenerateRun, registerTypedFromCollected, type RunResult } from './run.js';
 
 /** File prodotti dal rapporto: nella copia si rifanno (come in "rigenera"). La revisione (revisione.csv) si tiene a parte. */
 const DERIVED = /^(report|report-rivisto)(-interattivo)?\.(html|pdf)$|^(dati|riepilogo|manifest|revisione-applicata)\.json$|^manifest\.json\.sha256$|\.csv$|^confronto-.*\.html$/;
@@ -127,6 +127,13 @@ export async function deliverRun(runDir: string, o: { pdf?: boolean; log?: (m: s
     const blocked = `${target}_NON-CONSEGNARE`;
     renameSync(target, blocked);
     throw new Error(`Copia per la consegna NON valida: ${leaks.length} file contengono ancora valori digitati (${leaks.slice(0, 5).map((f) => relative(target, f)).join(', ')}${leaks.length > 5 ? ', …' : ''}). La cartella è stata rinominata in ${blocked}: non va consegnata.`);
+  }
+  // Difetto dello strumento (ripetibilità incoerente tra Mappa, fatti e schede): la copia non si consegna.
+  const blocking = blockingErrors(r.controlli);
+  if (blocking.length) {
+    const blocked = `${target}_NON-CONSEGNARE`;
+    renameSync(target, blocked);
+    throw new Error(`Copia per la consegna NON valida: ${blocking.length} ${blocking.length === 1 ? 'controllo di ripetibilità non riuscito' : 'controlli di ripetibilità non riusciti'} nel rapporto (difetto dello strumento, da segnalare): ${blocking.slice(0, 3).join(' · ')}${blocking.length > 3 ? ' · …' : ''}. La cartella è stata rinominata in ${blocked}: non va consegnata.`);
   }
   log(`Verifica della copia: nessun valore digitato nei file di testo e negli HAR (PDF e screenshot esclusi: gli screenshot vanno guardati, il PDF è generato dallo stesso HTML verificato).`);
   return { ...r, scrubbed, screenshots };

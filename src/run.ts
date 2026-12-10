@@ -35,6 +35,7 @@ import { hasSecretStep, recordedFills, undeclaredFills, type RecordedPath } from
 import { findingScore } from './report/summary.js';
 import { consolidateByVendor } from './report/consolidate.js';
 import { applyTrackingRepeats } from './report/repeats.js';
+import type { ControlliResult } from './report/controlli.js';
 import { attributeByHost, checkDeclared } from './report/attribution.js';
 import { attributeToEmbeds, enrichRequests, reclassify } from './classify/enrich.js';
 import { COOKIE_STATE_LABEL, isMatomo, matomoCookieMode, probesFromHar } from './classify/firstparty.js';
@@ -77,6 +78,16 @@ export interface RunResult {
   runDir: string;
   findings: Finding[];
   sessions: SessionResult[];
+  /** Esito dei controlli di coerenza del rapporto generato. */
+  controlli?: ControlliResult;
+}
+
+/**
+ * Errori di coerenza che indicano un difetto dello strumento, non del sito: la ripetibilità detta dalla Mappa, dai fatti
+ * e dalle schede non coincide. Un rapporto con questi errori non si consegna.
+ */
+export function blockingErrors(c?: ControlliResult): string[] {
+  return (c?.errori ?? []).filter((e) => e.id === 'ripetibilita').map((e) => e.messaggio);
 }
 
 export function launchOptions(cfg: AuditConfig, headless = cfg.browser.headless): LaunchOptions {
@@ -1134,7 +1145,10 @@ async function finishRun(
   writeFileSync(join(runDir, 'manifest.json.sha256'), `${await sha256File(join(runDir, 'manifest.json'))}  manifest.json\n`);
   progress.phase('fine');
   log(`\nCompletato: ${sessions.length} sessioni, ${findings.length} rilievi. Rapporto: ${join(runDir, 'report.html')}`);
-  return { runDir, findings, sessions };
+  const blocking = blockingErrors(emitted.controlli);
+  if (blocking.length)
+    log(`\nERRORE DELLO STRUMENTO: ${blocking.length} ${blocking.length === 1 ? 'controllo di ripetibilità non riuscito' : 'controlli di ripetibilità non riusciti'} (Mappa, fatti e schede non dicono la stessa cosa). Il rapporto non va consegnato: va segnalato il difetto di Scookie con la cartella della rilevazione.\n${blocking.map((m) => `  - ${m}`).join('\n')}`);
+  return { runDir, findings, sessions, controlli: emitted.controlli };
 }
 
 /** Categorie dichiarate per fornitore (chiave companyKey), dalle voci degli elenchi dichiarati riconosciute dal classificatore. */
