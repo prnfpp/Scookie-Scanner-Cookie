@@ -169,12 +169,10 @@ export function runChecks(i: ControlliInput): ControlliResult {
     eseguiti++;
     if (Number(sv[1]) !== validCount) err('conteggi', `La Parte A dice ${sv[1]} sessioni valide, i dati ne hanno ${validCount}.`);
   }
-  const alt = /Altri (\d+) elementi con discrepanza/.exec(text);
+  // la Parte A è completa: nessuna discrepanza e nessuna azienda della Mappa rimandata altrove
   eseguiti++;
-  if ((alt ? Number(alt[1]) : 0) !== i.quadro.discrepanzeAltre) err('conteggi', `Parte A: "altri ${alt?.[1] ?? 0} elementi con discrepanza" contro ${i.quadro.discrepanzeAltre} nei dati.`);
-  const om = /Altre (\d+) aziende/.exec(text);
-  eseguiti++;
-  if ((om ? Number(om[1]) : 0) !== i.quadro.matrice.omitted) err('conteggi', `Parte A: "altre ${om?.[1] ?? 0} aziende" contro ${i.quadro.matrice.omitted} nei dati.`);
+  const cut = /Altri \d+ elementi con discrepanza|Altre \d+ aziende con sola presenza/.exec(text);
+  if (cut) err('conteggi', `Parte A: «${cut[0]}» — la Parte A deve elencare tutto, non rimandare all'appendice.`);
   // schede nel corpo del rapporto = rilievi (meno gli esclusi dalla revisione)
   eseguiti++;
   const cards = (i.html.match(/<div class="card /g) ?? []).length;
@@ -216,8 +214,8 @@ export function runChecks(i: ControlliInput): ControlliResult {
     }
   }
 
-  // 3. Ogni riga della sintesi ha scenario e ripetibilità (anche gli altri fatti, su una riga)
-  for (const f of [...i.quadro.fatti, ...(i.quadro.altriFatti ?? [])]) {
+  // 3. Ogni riga della sintesi ha scenario e ripetibilità
+  for (const f of i.quadro.fatti) {
     eseguiti++;
     if (!/(prima|dopo|all'arrivo|assenza di banner|con il consenso|confronto tra tutte le sessioni|tentativo di revoca)/i.test(f.what)) err('sintesi', `Fatto ${f.n} ("${f.title}"): il testo non dice in quale momento avviene.`);
     if (!/(osservato in|sessione manuale|ripetizion|una sola sessione|sessione automatica|non determinata|\b\d+\/\d+\b)/i.test(f.solidity)) err('sintesi', `Fatto ${f.n} ("${f.title}"): la solidità non dice la ripetibilità.`);
@@ -378,7 +376,7 @@ function repeatabilityChecks(i: ControlliInput, all: Finding[]): (string | null)
     }
   }
   // b) fatti ↔ schede ↔ Mappa
-  for (const fact of [...(i.quadro.fatti ?? []), ...(i.quadro.altriFatti ?? [])]) {
+  for (const fact of i.quadro.fatti ?? []) {
     // le voci senza ripetibilità per livello (rilievi di versioni precedenti) non si confrontano
     const items: SolidityItem[] = (fact.solidityItems ?? []).filter((x) => x.byLevel);
     if (!items.length) continue;

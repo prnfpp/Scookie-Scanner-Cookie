@@ -221,7 +221,7 @@ ${briefHtml}
   const vendorCard = new Map<string, string>();
   for (const f of [...findings.filter((x) => x.parts?.length), ...findings]) if (f.subjects?.[0] && !vendorCard.has(companyKey(f.subjects[0]))) vendorCard.set(companyKey(f.subjects[0]), f.id);
   const cellCard = cellCards(findings, known);
-  const roleLinks = Object.fromEntries((['DPO', 'Marketing', 'Sviluppo'] as Audience[]).map((a) => [a, [...new Set(quadro.fatti.filter((x) => x.audience.includes(a)).flatMap((x) => x.findings))].slice(0, 8)])) as Record<Audience, string[]>;
+  const roleLinks = Object.fromEntries((['DPO', 'Marketing', 'Sviluppo'] as Audience[]).map((a) => [a, [...new Set(quadro.fatti.filter((x) => x.audience.includes(a)).flatMap((x) => x.findings))]])) as Record<Audience, string[]>;
   const bannerless = noBannerSites(sessions.filter((x) => !x.blocked && !x.unreachable));
   const banners: QuadroContext['banners'] = sites.map((site) => {
     const ss = sessions.filter((x) => x.site === site && !x.blocked && !x.unreachable);

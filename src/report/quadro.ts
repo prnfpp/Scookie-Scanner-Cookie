@@ -71,14 +71,11 @@ export interface Fact {
 
 export interface Quadro {
   scenari: ScenarioRow[];
-  matrice: { moments: { id: MomentId; label: string }[]; rows: MatrixRow[]; omitted: number };
+  matrice: { moments: { id: MomentId; label: string }[]; rows: MatrixRow[] };
   fatti: Fact[];
-  /** Fatti oltre gli 8 principali: nessuno esce dalla Parte A, questi si stampano su una riga ciascuno. */
-  altriFatti: Fact[];
   limiti: string[];
   /** Elementi dichiarati in una categoria e osservati in un'altra, per la tabella "dichiarato come / osservato come". */
   discrepanze: { name: string; site: string; declared: string; observed: string }[];
-  discrepanzeAltre: number;
 }
 
 const host = (s: string) => {
@@ -275,7 +272,7 @@ function normsText(fs: Finding[]): string {
   for (const f of fs) for (const nr of f.norms) count.set(nr.key, { title: nr.title, n: (count.get(nr.key)?.n ?? 0) + 1 });
   const list = [...count.values()].sort((a, b) => b.n - a.n);
   if (!list.length) return 'Nessun riferimento normativo collegato a questo fatto.';
-  return `Il fatto è collegato a: ${list.slice(0, 3).map((x) => x.title).join('; ')}${list.length > 3 ? (list.length === 4 ? ' e un altro riferimento' : ` e altri ${list.length - 3} riferimenti`) : ''}.`;
+  return `Il fatto è collegato a: ${list.map((x) => x.title).join('; ')}.`;
 }
 
 export interface QuadroInput {
@@ -359,13 +356,11 @@ export function buildQuadro(i: QuadroInput): Quadro {
   const unexpected = (r: MatrixRow) => (['prima', 'rifiuta', 'revoca'] as MomentId[]).some((m) => r.cells[m].some((c) => c.state === 'attivo'));
   const rank = (r: MatrixRow) => (unexpected(r) ? 0 : 1);
   rows.sort((a, b) => rank(a) - rank(b) || a.vendor.localeCompare(b.vendor));
-  const MAX_ROWS = 14;
 
   // 4. Fatti principali: i punti della sintesi per causa, con lo stesso schema
-  // i primi 8 per esteso, gli altri su una riga (titolo, solidità, schede): la Parte A resta entro le cinque pagine
-  const MAX_FACTS = 8;
+  // tutti i punti della sintesi, per esteso: il rapporto è completo, nessun fatto resta fuori dalla Parte A
   const items = summaryItems(i.findings);
-  const allFacts: Fact[] = items.map((it, k) => {
+  const fatti: Fact[] = items.map((it, k) => {
     // solo le sezioni dei momenti del fatto: la scheda di un fornitore può contenerne di altri momenti
     // solo i rilievi scelti per il punto: non le altre sezioni (strumenti, momenti) della scheda che li contiene
     const flat = it.parts.filter((p) => momentsOf([p]).every((m) => it.moments.includes(m)));
@@ -388,8 +383,6 @@ export function buildQuadro(i: QuadroInput): Quadro {
       moments,
     };
   });
-  const fatti = allFacts.slice(0, MAX_FACTS);
-  const altriFatti = allFacts.slice(MAX_FACTS);
 
   // 3. Discrepanze dichiarato / osservato
   const disc = i.comparison.filter((r) => (r.categoryIssue === 'incoerente' || r.status === 'non-dichiarato') && r.observedCategory && NON_TECHNICAL.has(r.observedCategory));
@@ -399,7 +392,7 @@ export function buildQuadro(i: QuadroInput): Quadro {
     declared: rs[0].status === 'non-dichiarato' ? 'non presente nell\'elenco' : rs[0].declaredCategories.join('; '),
     observed: rs[0].observedCategory ? (CATEGORY_LABEL[rs[0].observedCategory] ?? rs[0].observedCategory) : '',
   }));
-  const discrepanze = discAll.slice(0, 6);
+  const discrepanze = discAll;
 
   // 6. Limiti che cambiano la lettura, scelti in base ai dati
   const limiti: string[] = [];
@@ -429,5 +422,5 @@ export function buildQuadro(i: QuadroInput): Quadro {
       : 'Aree riservate e tracciamento lato server: le pagine dietro accesso non sono visitate e i destinatari di eventuali invii lato server non sono visibili dal browser.',
   );
 
-  return { scenari, matrice: { moments: MOMENTS.map((m) => ({ id: m.id, label: m.label })), rows: rows.slice(0, MAX_ROWS), omitted: Math.max(0, rows.length - MAX_ROWS) }, fatti, limiti: limiti.slice(0, 8), discrepanze, discrepanzeAltre: Math.max(0, discAll.length - 6), altriFatti };
+  return { scenari, matrice: { moments: MOMENTS.map((m) => ({ id: m.id, label: m.label })), rows }, fatti, limiti, discrepanze };
 }
