@@ -1,4 +1,4 @@
-import { NON_TECHNICAL, STAGE_LABEL, type Category, type CookieRecord, type RequestRecord as Req, type InteractionReport, type Evidence, type RequestRecord, type ScenarioName, type SessionResult, type Stage } from '../types.js';
+import { NON_TECHNICAL, STAGE_LABEL, type Category, type CookieRecord, type RequestRecord as Req, type InteractionReport, type Evidence, type RequestRecord, type ScenarioName, type SessionResult, type Stage, type StorageRecord } from '../types.js';
 
 export const CATEGORY_LABEL: Record<Category, string> = {
   tecnico: 'tecnico',
@@ -369,6 +369,7 @@ export function activeAfterReject(sessions: SessionResult[]): Map<string, Set<st
   for (const s of sessions.filter((x) => x.scenario === 'rifiuta' && x.interaction.outcome === 'eseguito')) {
     const set = out.get(s.site) ?? new Set<string>();
     for (const c of s.cookies) if (cookieActivity(c, 'scelta')) set.add(cookieVendor(c));
+    for (const st of s.storage ?? []) if (storageActivity(st, 'scelta')) set.add(storageVendor(st));
     for (const r of s.requests) if (r.phase === 'dopo' && r.tracker && NON_TECHNICAL.has(r.tracker.category) && !isConsentModeDeniedPing(r)) set.add(requestVendor(r));
     out.set(s.site, set);
   }
@@ -390,6 +391,22 @@ export function cookieActivity(c: CookieRecord, stage: 'scelta' | 'revoca'): 'nu
   if (stage === 'scelta' ? c.phase === 'dopo' : c.stage === 'revoca') return 'nuovo';
   return c.renewals?.some((r) => r.stage === stage) ? 'rinnovato' : null;
 }
+
+/**
+ * Chiave di storage attiva dopo la scelta (o dopo la revoca), con gli stessi criteri dei cookie: scritta per la prima
+ * volta in quel momento ('nuovo') o già presente e riscritta con un valore diverso ('rinnovato').
+ */
+export function storageActivity(st: StorageRecord, stage: 'scelta' | 'revoca'): 'nuovo' | 'rinnovato' | null {
+  if (!NON_TECHNICAL.has(st.classification.category)) return null;
+  if (stage === 'scelta' ? st.phase === 'dopo' : st.stage === 'revoca') return 'nuovo';
+  return st.renewals?.some((r) => r.stage === stage) ? 'rinnovato' : null;
+}
+
+/** Chiave di storage scritta prima della scelta, ancora presente dopo e non riscritta: rimasta nel browser. */
+export const storageResidual = (st: StorageRecord) => st.phase === 'prima' && !!st.presentAfterChoice && NON_TECHNICAL.has(st.classification.category) && !storageActivity(st, 'scelta');
+
+/** Descrizione breve di una chiave di storage: archivio e nome. */
+export const storageLabel = (st: StorageRecord) => `${st.kind} ${st.key}`;
 
 /**
  * Pagine di un gruppo di richieste: quelle che ospitano il contenuto che le ha inviate e, a parte, quelle da cui
@@ -415,6 +432,7 @@ export function canonicalVendor(name: string): string {
   return name;
 }
 export const cookieVendor = (c: CookieRecord) => canonicalVendor(c.classification.platform ?? c.domain);
+export const storageVendor = (st: StorageRecord) => canonicalVendor(st.classification.platform ?? st.origin);
 /**
  * Fornitore di una richiesta: il contenuto incorporato che riunisce tutto ciò che parte dal suo documento (es.
  * "Spotify (contenuto incorporato)", anche per Sentry caricato dal lettore); altrimenti quello del dominio, oppure il
@@ -538,8 +556,8 @@ export interface ToolActivity {
 
 /**
  * Attività di ogni strumento in una sessione e in un momento, con il livello di prova, con gli stessi criteri delle
- * regole: cookie (e, prima della scelta, chiavi di storage) non tecnici; richieste a tracker non tecnici, esclusi i
- * ping di Consent Mode con consenso negato. `residual`: dopo la scelta, solo i cookie scritti prima e non riscritti.
+ * regole: cookie e chiavi di storage non tecnici; richieste a tracker non tecnici, esclusi i
+ * ping di Consent Mode con consenso negato. `residual`: dopo la scelta, solo i cookie e le chiavi di storage scritti prima e non riscritti.
  */
 export function toolActivity(s: SessionResult, moment: RepeatMoment, o: { residual?: boolean } = {}): Map<string, ToolActivity> {
   const out = new Map<string, { level: EvidenceLevel; cm: boolean[] }>();
@@ -552,11 +570,15 @@ export function toolActivity(s: SessionResult, moment: RepeatMoment, o: { residu
   };
   if (o.residual) {
     for (const c of s.cookies) if (c.phase === 'prima' && c.presentAfterChoice && allowed(c.classification.category) && !cookieActivity(c, 'scelta')) add(cookieVendor(c), 'identificativo');
+    for (const st of s.storage ?? []) if (storageResidual(st) && allowed(st.classification.category)) add(storageVendor(st), 'identificativo');
   } else {
     const cookieIn = (c: CookieRecord) =>
       moment === 'prima' ? c.phase === 'prima' : moment === 'revoca' ? !!cookieActivity(c, 'revoca') : moment === 'personalizza' ? c.phase === 'dopo' : !!cookieActivity(c, 'scelta');
     for (const c of s.cookies) if (allowed(c.classification.category) && cookieIn(c)) add(cookieVendor(c), 'identificativo');
-    if (moment === 'prima') for (const st of s.storage ?? []) if (st.phase === 'prima' && allowed(st.classification.category)) add(canonicalVendor(st.classification.platform ?? st.origin), 'identificativo');
+    // chiavi di storage con gli stessi criteri dei cookie
+    const storageIn = (st: StorageRecord) =>
+      moment === 'prima' ? st.phase === 'prima' : moment === 'revoca' ? !!storageActivity(st, 'revoca') : moment === 'personalizza' ? st.phase === 'dopo' : !!storageActivity(st, 'scelta');
+    for (const st of s.storage ?? []) if (allowed(st.classification.category) && storageIn(st)) add(storageVendor(st), 'identificativo');
     const reqIn = (r: RequestRecord) => (moment === 'prima' ? r.phase === 'prima' : moment === 'revoca' ? r.stage === 'revoca' : r.phase === 'dopo');
     const reqs = s.requests.filter((r) => r.tracker && allowed(r.tracker.category) && !isConsentModeDeniedPing(r) && reqIn(r));
     for (const [tool, rs] of groupBy(reqs, requestVendor)) {

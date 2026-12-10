@@ -93,6 +93,13 @@ export interface StorageRecord {
   classification: Classification;
   /** Tipi di dato personale riconosciuti nel valore; il valore resta sempre mascherato. */
   piiKinds?: string[];
+  /**
+   * Chiave già presente prima della scelta e ancora presente in una fotografia successiva. Assente nelle rilevazioni
+   * fatte con versioni precedenti (dato non raccolto: non si può dire se la chiave sia rimasta).
+   */
+  presentAfterChoice?: boolean;
+  /** Chiave già presente prima della scelta (o, nella revoca, prima della revoca) e riscritta dopo con un valore diverso. */
+  renewals?: { stage: Stage; at: string; url: string }[];
 }
 
 export interface RequestRecord {

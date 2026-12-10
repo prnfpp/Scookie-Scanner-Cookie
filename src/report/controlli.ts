@@ -333,13 +333,16 @@ const fmtCell = (c: MatrixCell) => `${c.state}${c.manual ? ' manuale' : ` ${c.se
  * (● ) o con sole risorse (◐): per un'azienda con un solo strumento, allo stesso livello, i numeri coincidono; con più
  * strumenti la cella non può dire meno della voce. Restituisce il disaccordo, o null.
  */
-function cellDisagreement(x: { seen: number; of: number; manual?: boolean; level?: EvidenceLevel }, row: MatrixRow, cell: MatrixCell): string | null {
+function cellDisagreement(x: { seen: number; of: number; manual?: boolean; level?: EvidenceLevel; auto?: { level: EvidenceLevel; seen: number; of: number } }, row: MatrixRow, cell: MatrixCell): string | null {
   const want = cls(x.level);
   if (cell.state === 'non-verificabile') return `la Mappa dice non verificabile, la scheda ${fmt(x)}`;
   if (rank(cell.level) < rank(x.level)) return `la Mappa dice ${fmtCell(cell)} (livello ${cell.level ?? 'nessuno'}), la scheda ${fmt(x)}`;
   if (cell.state !== want) return null; // la cella è più forte per un altro strumento della stessa azienda
   if (x.manual) {
     if (!cell.manual && !cell.manualSeen && (cell.seen ?? 0) === 0) return `la Mappa dice ${fmtCell(cell)} senza sessione manuale, la scheda ${fmt(x)}`;
+    // solo manuale a questo livello, ma attivo anche nelle ripetizioni a un livello più basso (es. identificativo solo
+    // nella sessione manuale, dati inviati in 3 su 3): la Mappa conta le ripetizioni, la scheda le dice entrambe
+    if (x.auto?.seen && !cell.manual && cell.seen === x.auto.seen && rank(cell.level) >= rank(x.auto.level)) return null;
     if (row.tools.length === 1 && !cell.manual && (cell.seen ?? 0) > 0) return `la Mappa dice ${fmtCell(cell)}, la scheda ${fmt(x)}`;
     return null;
   }
@@ -348,6 +351,16 @@ function cellDisagreement(x: { seen: number; of: number; manual?: boolean; level
   const exact = row.tools.length === 1 && x.level !== 'identificativo';
   if (exact ? cell.seen !== x.seen : (cell.seen ?? 0) < x.seen) return `la Mappa dice ${fmtCell(cell)}, la scheda ${fmt(x)}`;
   return null;
+}
+
+/**
+ * Identificativi rimasti nel browser: non sono attività e la Mappa non li mostra; la ripetibilità si confronta con quella
+ * calcolata sui dati (cookie e chiavi di storage scritti prima della scelta, ancora presenti e non riscritti).
+ */
+function residualDisagreement(i: ControlliInput, site: string, x: SolidityItem): string | null {
+  const r = repeatsFor(i.sessions, site, (t) => vendorKey(t) === x.tool, x.momentId, { atLeast: 'identificativo', residual: true });
+  if (x.manual ? r.manualOnly : r.seen === x.seen && r.of === x.of) return null;
+  return `nei dati gli identificativi rimasti sono ${r.manualOnly ? 'solo in una sessione manuale' : `${r.seen}/${r.of}`}, la scheda ${fmt(x)}`;
 }
 
 /** Una voce per ogni verifica: il messaggio d'errore, o null se la verifica è riuscita. */
@@ -367,6 +380,10 @@ function repeatabilityChecks(i: ControlliInput, all: Finding[]): (string | null)
   const parts = all.filter((f) => RULE_MOMENT[f.ruleId] && f.subjects?.[0] && f.repeats?.perSite?.length && f.repeats.perSite.every((p) => p.level) && !f.parts?.length);
   for (const p of parts) {
     for (const x of solidityItems([p])) {
+      if (x.residual) {
+        out.push(residualDisagreement(i, origin(x.site), x) ? `${p.id} (${x.tool}, ${x.moment}, ${x.site}): ${residualDisagreement(i, origin(x.site), x)}.` : null);
+        continue;
+      }
       const c = cellOf(x.tool, x.momentId, x.site);
       if (!c) continue;
       const d = cellDisagreement(x, c.row, c.cell);
@@ -385,7 +402,11 @@ function repeatabilityChecks(i: ControlliInput, all: Finding[]): (string | null)
       // la voce del fatto è quella di una sezione delle schede citate
       const twin = cardParts.flatMap((p) => solidityItems([p])).find((y) => y.tool === x.tool && y.momentId === x.momentId && y.site === x.site && y.seen === x.seen && y.of === x.of && !!y.manual === !!x.manual && y.level === x.level);
       out.push(twin ? null : `Fatto ${fact.n} (${x.tool}, ${x.moment}, ${x.site}): ${fmt(x)} non corrisponde a nessuna sezione delle schede ${fact.findings.join(', ')}.`);
-      const c = cellOf(x.tool, x.momentId, x.site);
+      const c = x.residual ? null : cellOf(x.tool, x.momentId, x.site);
+      if (x.residual) {
+        const d = residualDisagreement(i, origin(x.site), x);
+        out.push(d ? `Fatto ${fact.n} (${x.tool}, ${x.moment}, ${x.site}): ${d.replace('la scheda', 'il fatto')}.` : null);
+      }
       if (c) {
         const d = cellDisagreement(x, c.row, c.cell);
         out.push(d ? `Fatto ${fact.n} (${x.tool}, ${x.moment}, ${x.site}): ${d.replace('la scheda', 'il fatto')}.` : null);

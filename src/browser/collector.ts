@@ -1,4 +1,5 @@
 import type { BrowserContext, Frame, Page, Request, Response } from 'playwright';
+import { createHash } from 'node:crypto';
 import type { Classifier } from '../classify/classifier.js';
 import type { CookieRecord, Phase, RequestRecord, Stage, StorageRecord } from '../types.js';
 import { hostOf, type PartyResolver } from '../util/domains.js';
@@ -44,6 +45,8 @@ export class Collector {
   /** Ultimo valore e scadenza visti per ogni cookie: un cambiamento dopo la scelta è una nuova scrittura. */
   private readonly cookieState = new Map<string, string>();
   private readonly storage = new Map<string, StorageRecord>();
+  /** Impronta dell'ultimo valore visto per ogni chiave di storage (il valore non si conserva): un cambiamento dopo la scelta è una nuova scrittura. */
+  private readonly storageState = new Map<string, string>();
   private readonly byRequest = new WeakMap<Request, RequestRecord>();
   private seq = 0;
   /** Documento principale caricato in ogni scheda (aggiornato al commit della navigazione). */
@@ -383,7 +386,21 @@ export class Collector {
       for (const [kind, entries] of [['localStorage', data.local], ['sessionStorage', data.session]] as const) {
         for (const [k, v] of entries) {
           const key = `${data.origin}|${kind}|${k}`;
-          if (this.storage.has(key)) continue;
+          const state = createHash('sha256').update(v).digest('base64');
+          const prev = this.storageState.get(key);
+          this.storageState.set(key, state);
+          const known = this.storage.get(key);
+          if (known) {
+            // come per i cookie: già presente prima della scelta (o, nella revoca, scritta durante il consenso), si
+            // registra se c'è ancora e se è stata riscritta con un valore diverso
+            if (this.phase === 'dopo' && (known.phase === 'prima' || (this.stage === 'revoca' && known.stage !== 'revoca'))) {
+              if (known.phase === 'prima') known.presentAfterChoice = true;
+              if (prev !== undefined && prev !== state && !known.renewals?.some((r) => r.stage === this.stage)) {
+                known.renewals = [...(known.renewals ?? []), { stage: this.stage, at: now, url: maskPii(this.currentUrl) }];
+              }
+            }
+            continue;
+          }
           this.storage.set(key, {
             origin: data.origin,
             kind,

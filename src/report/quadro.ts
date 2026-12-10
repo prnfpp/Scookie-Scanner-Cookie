@@ -159,6 +159,8 @@ export interface SolidityItem {
   also?: { level: 'raccolta'; seen: number; of: number; consentModeOnly?: boolean };
   /** Ripetibilità calcolata per livello (repeatsFor): solo queste voci si confrontano con la Mappa nei controlli. */
   byLevel?: boolean;
+  /** Identificativi rimasti nel browser (scritti prima della scelta, non riscritti): non sono attività, la Mappa non li conta. */
+  residual?: boolean;
 }
 
 /** Voci di solidità dei rilievi di tracciamento di un fatto: una per strumento, momento e sito. */
@@ -179,6 +181,7 @@ export function solidityItems(fs: Finding[]): SolidityItem[] {
         ...(p.auto ? { auto: p.auto } : {}),
         ...(p.also ? { also: p.also } : {}),
         ...(p.level ? { byLevel: true } : {}),
+        ...((f.key ?? '').includes('|residui|') ? { residual: true } : {}),
       })),
     );
 }
@@ -191,7 +194,7 @@ const repWords = (x: { seen: number; of: number; manual?: boolean; auto?: Solidi
       : 'una sessione automatica';
 /** Voce in forma breve: «identificativi, 3/3», «dati inviati senza cookie pubblicitari (Consent Mode), 3/3». */
 export const itemPhrase = (x: SolidityItem) =>
-  [levelWords(x.level, x.consentModeOnly), repWords(x)].filter(Boolean).join(', ') + (x.also ? `; ${levelWords(x.also.level, x.also.consentModeOnly)}, ${x.also.seen}/${x.also.of}` : '');
+  [x.residual ? 'identificativi rimasti nel browser, non riscritti' : levelWords(x.level, x.consentModeOnly), repWords(x)].filter(Boolean).join(', ') + (x.also ? `; ${levelWords(x.also.level, x.also.consentModeOnly)}, ${x.also.seen}/${x.also.of}` : '');
 
 /**
  * Solidità della prova di un fatto, strumento per strumento: livello di prova e ripetibilità di ciascuno, come nella

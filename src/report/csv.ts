@@ -71,11 +71,13 @@ export function writeCsvs(dir: string, sessions: SessionResult[], comparison: Co
     [
       'storage.csv',
       toCsv(
-        ['sessione', 'sito', 'scenario', 'origine', 'tipo', 'chiave', 'parte', 'fase', 'momento', 'categoria', 'fonte_categoria', 'piattaforma', 'prima_pagina', 'prima_osservazione', 'valore_anteprima'],
+        ['sessione', 'sito', 'scenario', 'origine', 'tipo', 'chiave', 'parte', 'fase', 'momento', 'categoria', 'fonte_categoria', 'piattaforma', 'prima_pagina', 'prima_osservazione', 'valore_anteprima', 'dopo_la_scelta'],
         sessions.flatMap((s) =>
           s.storage.map((st) => [
             s.id, s.site, s.scenario, st.origin, st.kind, st.key, st.party, st.phase, st.stage, st.classification.category, st.classification.source,
             st.classification.platform, st.firstSeenUrl, st.firstSeenAt, previewOf(st.key, st.valuePreview),
+            // solo per le chiavi scritte prima della scelta: riscritta, ancora presente (non riscritta) o non rilevato
+            st.phase !== 'prima' ? '' : st.renewals?.length ? `riscritta (${[...new Set(st.renewals.map((r) => r.stage))].join(', ')})` : st.presentAfterChoice ? 'ancora presente' : '',
           ]),
         ),
       ),
