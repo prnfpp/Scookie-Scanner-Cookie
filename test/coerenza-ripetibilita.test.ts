@@ -4,6 +4,9 @@ import { configSchema } from '../src/config/schema.js';
 import { consolidateByVendor } from '../src/report/consolidate.js';
 import { runChecks } from '../src/report/controlli.js';
 import { buildQuadro, type Quadro } from '../src/report/quadro.js';
+import { renderQuadroHtml } from '../src/report/quadro-html.js';
+import { summaryItems } from '../src/report/summary.js';
+import { blockingErrors } from '../src/run.js';
 import { applyTrackingRepeats, findingRepeatsShort } from '../src/report/repeats.js';
 import { evaluateRules, loadNorms } from '../src/rules/engine.js';
 import { repeatsFor } from '../src/rules/helpers.js';
@@ -163,4 +166,33 @@ test('identificativo 1/3 con dati inviati 3/3: la scheda e il fatto dicono entra
   const fact = quadro.fatti.find((f) => f.solidityItems.some((x) => x.tool === 'Google Ads' && x.momentId === 'prima'))!;
   assert.match(fact.solidity, /Google Ads: identificativi, 1\/3; dati inviati senza cookie pubblicitari \(Consent Mode\), 3\/3/);
   assert.deepEqual(repErrors(findings, quadro, ss).map((e) => e.messaggio), []);
+});
+
+test('fatti oltre gli 8 principali: restano nella Parte A su una riga, con solidità e schede, e passano dai controlli', () => {
+  const { findings, quadro } = pipeline();
+  // nessun punto della sintesi esce dalla Parte A
+  assert.equal(quadro.fatti.length + quadro.altriFatti.length, summaryItems(findings).length);
+  assert.ok(quadro.fatti.length <= 8);
+  // con più di 8 fatti: i primi 8 per esteso, gli altri in elenco con numerazione continua e ancora propria
+  const base = quadro.fatti[0];
+  const many = Array.from({ length: 11 }, (_, k) => ({ ...base, n: k + 1 }));
+  const q: Quadro = { ...quadro, fatti: many.slice(0, 8), altriFatti: many.slice(8) };
+  const html = renderQuadroHtml(q, { sites: ['www.x.test'], repetitions: 3, validSessions: 7, banners: [], vendorCard: new Map(), roleLinks: { DPO: [], Marketing: [], Sviluppo: [] } });
+  assert.match(html, /<h4 id="altri-fatti">Altri fatti \(3\)<\/h4>/);
+  for (const n of [9, 10, 11]) assert.match(html, new RegExp(`<li class="fact-line[^"]*" id="fatto-${n}"`));
+  assert.equal((html.match(/<div class="fact /g) ?? []).length, 8);
+  assert.ok(html.includes(base.solidity.replace(/&/g, '&amp;')), 'la riga riporta la solidità');
+  // i controlli di ripetibilità valgono anche per gli altri fatti
+  const wrong = { ...quadro.fatti.find((f) => new Set(f.solidityItems.map((x) => x.level)).size > 1)!, n: 9 };
+  wrong.solidity = 'Osservato in tutte e 3 le ripetizioni; prova: identificativi scritti nel browser.';
+  const bad = repErrors(findings, { ...quadro, altriFatti: [wrong] });
+  assert.ok(bad.some((e) => /^Fatto 9\b/.test(e.messaggio)), bad.map((e) => e.messaggio).join('\n'));
+});
+
+test('errori di ripetibilità: bloccano consegna e codice di uscita; gli altri errori no', () => {
+  const ripet = { id: 'ripetibilita', livello: 'errore' as const, messaggio: 'Stonly, dopo il rifiuto: la scheda dice 3/3, la Mappa dice attivo 1/3.' };
+  const prove = { id: 'prove', livello: 'errore' as const, messaggio: 'Prova citata ma non tra i file con impronta.' };
+  assert.deepEqual(blockingErrors({ eseguiti: 2, errori: [prove], avvisi: [] }), []);
+  assert.deepEqual(blockingErrors({ eseguiti: 2, errori: [prove, ripet], avvisi: [] }), [ripet.messaggio]);
+  assert.deepEqual(blockingErrors(undefined), []);
 });
