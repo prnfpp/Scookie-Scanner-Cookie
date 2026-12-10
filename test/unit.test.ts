@@ -288,12 +288,12 @@ test('revisione manuale: modulo, precompilazione dalla revisione precedente, rep
   const a = run('2026-10-24_0900_cliente');
   writeReviewTemplate(a, findings, 'Cliente');
   // l'utente compila il modulo: C-001 falso positivo, C-002 confermata
-  const csv = readFileSync(join(a, 'revisione.csv'), 'utf8').replace(/(C-001;[^\r]*?;alta;titolo C-001;);/, '$1falso positivo;challenge Cloudflare, non Vimeo').replace(/(C-002;[^\r]*?;alta;titolo C-002;);/, '$1confermato;');
+  const csv = readFileSync(join(a, 'revisione.csv'), 'utf8').replace(/(C-001;[^\r]*?;alta;titolo C-001;[^;]*;[^;]*;);/, '$1falso positivo;challenge Cloudflare, non Vimeo').replace(/(C-002;[^\r]*?;alta;titolo C-002;[^;]*;[^;]*;);/, '$1confermato;');
   writeFileSync(join(a, 'revisione.csv'), csv);
   assert.equal(readReview(a)!.get('r1|vimeo|a.test')!.esito, 'falso positivo');
   const r = await applyReview(a, { pdf: false });
   const html = readFileSync(r.html, 'utf8');
-  assert.match(html, /Rapporto rivisto\.<\/strong>.*1 confermato, 1 escluso come falso positivo/);
+  assert.match(html, /Rapporto rivisto\.<\/strong>.*1 confermato da una persona, 0 confermati automaticamente .*, 1 escluso come falso positivo/);
   assert.match(html, /Rilievi esclusi dopo la revisione manuale/);
   assert.match(html, /challenge Cloudflare, non Vimeo/);
   assert.ok(existsSync(join(a, 'revisione-applicata.json')));
