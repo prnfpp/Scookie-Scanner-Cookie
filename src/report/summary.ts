@@ -273,7 +273,9 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
     if (after.length) {
       const names = [...new Set(onlyAfter.map(vendorOf))];
       const persists = after.some((f) => f.ruleId === 'attivazione-dopo-revoca') || onlyAfter.some((f) => /restano dopo la revoca|anche nella sessione con revoca/i.test(`${f.headline ?? ''} ${f.description}`));
-      items.push(item(`Elementi dichiarati tecnici e "sempre attivi" che compaiono solo dopo l'accettazione del consenso (${listIt(names)})${persists ? ' e restano dopo la revoca' : ''}`, after));
+      const afterItem = item(`Elementi dichiarati tecnici e "sempre attivi" che compaiono solo dopo l'accettazione del consenso (${listIt(names)})${persists ? ' e restano dopo la revoca' : ''}`, after);
+      // il titolo dice "restano dopo la revoca": il momento entra anche nel testo del fatto (lo dice la scheda, non la regola)
+      items.push(persists && !afterItem.moments.includes('dopo la revoca') ? { ...afterItem, moments: [...afterItem.moments, 'dopo la revoca'] } : afterItem);
       take(after);
     }
   }
