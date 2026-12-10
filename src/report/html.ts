@@ -20,6 +20,7 @@ import { QUADRO_CSS, renderQuadroHtml, type QuadroContext } from './quadro-html.
 import { origin, placeOf, reproduction, scenarioToReproduce, trunc, type SchedaCtx } from './schede.js';
 import type { Audience } from './quadro.js';
 import type { ControlliResult } from './controlli.js';
+import { AUTO_NOTE } from './triage.js';
 import { FINGERPRINT_RULE } from './impronta.js';
 import { cellCards, facetsOf, knownCompanies, token, tokens, type Facet } from './filtri.js';
 import { INTERACTIVE_CSS, INTERACTIVE_JS, toolbarHtml, type FacetGroup } from './interattivo.js';
@@ -193,7 +194,7 @@ export function renderHtml(r: ReportInput): string {
 ${config.report.sottotitolo ? `<p class="subtitle">${esc(config.report.sottotitolo)}</p>` : ''}
 <p class="muted">${config.committente ? `Committente: ${esc(config.committente)} · ` : ''}Titolare dei siti verificati: ${esc(config.cliente)} · rilevazione del ${esc(fmt(r.startedAt))} · siti: ${esc(sites.map(host).join(', '))} · strumento Scookie ${esc(r.toolVersion)}</p>
 ${r.regeneratedAt ? `<p class="muted"><strong>Rapporto rigenerato</strong> il ${esc(fmt(r.regeneratedAt))} con Scookie ${esc(r.toolVersion)}, dai dati raccolti nella rilevazione del ${esc(fmt(r.startedAt))}: le sessioni, le prove e i file di traffico sono quelli originali.</p>` : ''}
-${r.review ? `<p class="warn"><strong>Rapporto rivisto.</strong> È stata applicata la revisione manuale dei rilievi (file <code>revisione.csv</code>): ${nWords(r.findings.filter((f) => reviewOf(f)?.esito === 'confermato').length, 'confermato', 'confermati')}, ${nWords(excluded.length, 'escluso', 'esclusi')} come falso positivo (elencati in fondo alla Parte B), ${nWords(r.findings.filter((f) => !reviewOf(f)?.esito).length, 'non revisionato', 'non revisionati')}. I dati raccolti e le prove non cambiano.</p>` : ''}
+${r.review ? `<p class="warn"><strong>Rapporto rivisto.</strong> È stata applicata la revisione dei rilievi (file <code>revisione.csv</code>): ${nWords(r.findings.filter((f) => reviewOf(f)?.esito === 'confermato' && !reviewOf(f)!.nota.startsWith(AUTO_NOTE)).length, 'confermato da una persona', 'confermati da una persona')}, ${nWords(r.findings.filter((f) => reviewOf(f)?.esito === 'confermato' && reviewOf(f)!.nota.startsWith(AUTO_NOTE)).length, 'confermato automaticamente', 'confermati automaticamente')} (prova ripetuta in tutte le ripetizioni automatiche, senza cautele: non guardati da una persona), ${nWords(excluded.length, 'escluso', 'esclusi')} come falso positivo (elencati in fondo alla Parte B), ${nWords(r.findings.filter((f) => !reviewOf(f)?.esito).length, 'non revisionato', 'non revisionati')}. I dati raccolti e le prove non cambiano.</p>` : ''}
 ${r.controlli?.errori.length ? `<p class="warn"><strong>Controlli di coerenza.</strong> ${nWords(r.controlli.errori.length, 'verifica non è riuscita', 'verifiche non sono riuscite')} alla generazione di questo rapporto: ${r.controlli.errori.slice(0, 3).map((e) => esc(e.messaggio)).join(' · ')}${r.controlli.errori.length > 3 ? ` · e altre ${r.controlli.errori.length - 3}` : ''}. Elenco completo nell'appendice 3: i numeri e i rimandi indicati vanno riletti con i dati (<code>dati.json</code>).</p>` : ''}
 ${!r.exit.matches ? `<p class="warn"><strong>Paese di uscita.</strong> ${esc(r.exit.note)}</p>` : ''}
 ${briefHtml}
@@ -462,7 +463,12 @@ ${findings.some((f) => (f.sites?.length ?? 1) > 1) ? `<p class="muted">Una sched
     r.interactive && n === 6 ? `<details class="sec"><summary><h4>${n}. ${title}</h4></summary>${body}</details>` : `<div class="sec"><h4>${n}. ${title}</h4>${body}</div>`;
   for (const f of findings) {
     shown = new Set<string>();
-    const review = reviewOf(f)?.esito ? `<p><strong>Revisione manuale.</strong> ${esc(reviewOf(f)!.esito)}${reviewOf(f)!.nota ? ` — ${esc(reviewOf(f)!.nota)}` : ''}</p>` : '';
+    const rv = reviewOf(f);
+    const review = rv?.esito
+      ? rv.nota.startsWith(AUTO_NOTE)
+        ? `<p><strong>Revisione.</strong> ${esc(rv.nota)} Non è stato guardato da una persona.</p>`
+        : `<p><strong>Revisione manuale.</strong> ${esc(rv.esito)}${rv.nota ? ` — ${esc(rv.nota)}` : ''}</p>`
+      : '';
     const norms = f.norms.length ? `<ul>${f.norms.map((n) => `<li>${n.url ? `<a href="${esc(n.url)}">${esc(n.title)}</a>` : esc(n.title)} — ${esc(n.reference)}</li>`).join('')}</ul>` : '<p class="muted">Nessun riferimento normativo collegato a questa scheda.</p>';
     const unverifiable = f.unverifiable?.length ? `<p><strong>Condizioni rilevanti non verificabili dal browser.</strong></p><ul>${f.unverifiable.map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` : '';
     const isVendor = !!f.parts?.length;

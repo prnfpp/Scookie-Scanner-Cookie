@@ -12,9 +12,14 @@ import { sha256File } from '../util/misc.js';
 import { emitReports } from './emit.js';
 import { findingKey, type ReportInput, type ReviewEntry, type ReviewOutcome } from './html.js';
 import { evidenceFingerprint } from './impronta.js';
+import { AUTO_NOTE, triage } from './triage.js';
 
 export const REVIEW_FILE = 'revisione.csv';
-const HEADERS = ['scheda', 'chiave', 'regola', 'sito', 'gravita', 'titolo', 'esito', 'nota'];
+/**
+ * "verifica" e "motivo": il triage del tool. Le schede "automatica" arrivano con esito confermato e la nota
+ * «Confermato automaticamente: …»; restano da guardare solo le altre, ognuna con il motivo.
+ */
+const HEADERS = ['scheda', 'chiave', 'regola', 'sito', 'gravita', 'titolo', 'verifica', 'motivo', 'esito', 'nota'];
 
 /** Esiti ammessi nella colonna "esito" (maiuscole e minuscole indifferenti). */
 function normalizeOutcome(v: string): ReviewOutcome {
@@ -76,9 +81,10 @@ function previousReview(runDir: string, cliente: string): { run: string; review:
 }
 
 /** Scrive il modulo di revisione: una riga per scheda, con esito e nota da compilare (in Excel o in un editor). */
-export function writeReviewTemplate(runDir: string, findings: Finding[], cliente: string): { prefilled: number; from: string | null } {
+export function writeReviewTemplate(runDir: string, findings: Finding[], cliente: string): { prefilled: number; from: string | null; auto: number; toLook: number } {
   const prev = previousReview(runDir, cliente);
   let prefilled = 0;
+  let autoConfirmed = 0;
   const rows = findings.map((f) => {
     // scheda per fornitore: se la revisione precedente aveva le schede per momento e tutte hanno lo stesso esito, vale quello
     let old = prev?.review.get(findingKey(f));
@@ -86,7 +92,12 @@ export function writeReviewTemplate(runDir: string, findings: Finding[], cliente
       const olds = f.parts.map((p) => prev.review.get(findingKey(p))).filter((e): e is ReviewEntry => !!e?.esito);
       if (olds.length && olds.every((e) => e.esito === olds[0].esito)) old = { esito: olds[0].esito, nota: [...new Set(olds.map((e) => e.nota).filter(Boolean))].join(' / ') };
     }
-    if (old?.esito) prefilled++;
+    // un giudizio dato da una persona nella revisione precedente vale più del triage; una conferma automatica precedente no
+    const human = !!old?.esito && !old.nota.startsWith(AUTO_NOTE);
+    if (human) prefilled++;
+    const t = triage(f);
+    const auto = !human && t.verifica === 'automatica';
+    if (auto) autoConfirmed++;
     return [
       f.id,
       findingKey(f),
@@ -94,12 +105,14 @@ export function writeReviewTemplate(runDir: string, findings: Finding[], cliente
       f.site,
       f.severity,
       f.headline ?? f.description.slice(0, 200),
-      old?.esito ?? '',
-      old?.esito ? `${old.nota}${old.nota ? ' ' : ''}(da revisione ${prev!.run})` : '',
+      t.verifica,
+      t.motivo,
+      human ? old!.esito : auto ? 'confermato' : '',
+      human ? `${old!.nota}${old!.nota ? ' ' : ''}(da revisione ${prev!.run})` : auto ? `${AUTO_NOTE}: ${t.motivo}.` : '',
     ];
   });
   writeFileSync(join(runDir, REVIEW_FILE), toCsv(HEADERS, rows));
-  return { prefilled, from: prefilled ? prev!.run : null };
+  return { prefilled, from: prefilled ? prev!.run : null, auto: autoConfirmed, toLook: findings.length - autoConfirmed - prefilled };
 }
 
 export interface ReviewRow {
@@ -109,6 +122,8 @@ export interface ReviewRow {
   sito: string;
   gravita: string;
   titolo: string;
+  verifica: string;
+  motivo: string;
   esito: ReviewOutcome;
   nota: string;
 }
@@ -135,6 +150,8 @@ export function readReviewRows(runDir: string): ReviewRow[] {
     sito: get(r, 'sito'),
     gravita: get(r, 'gravita'),
     titolo: get(r, 'titolo'),
+    verifica: get(r, 'verifica'),
+    motivo: get(r, 'motivo'),
     esito: normalizeOutcome(get(r, 'esito')),
     nota: get(r, 'nota'),
   }));
