@@ -16,11 +16,11 @@ import { categoriesUnreliable, NO_STATS_CATEGORY } from '../rules/regole/struttu
 import type { TestEntry } from '../util/pii.js';
 import { nWords, plural } from '../util/text.js';
 import { buildQuadro, type Quadro } from './quadro.js';
-import { QUADRO_CSS, renderQuadroHtml, type QuadroContext } from './quadro-html.js';
+import { PRIORITY_NOTE, QUADRO_CSS, renderAnswersHtml, renderQuadroHtml, type QuadroContext } from './quadro-html.js';
 import { origin, ORIGIN_NO_REQUESTS, ORIGIN_UNAVAILABLE, placeOf, reproduction, scenarioToReproduce, trunc, type SchedaCtx } from './schede.js';
 import type { Audience } from './quadro.js';
 import type { ControlliResult } from './controlli.js';
-import { AUTO_NOTE } from './triage.js';
+import { autoNote, isAutoNote } from './triage.js';
 import { FINGERPRINT_RULE } from './impronta.js';
 import { cellCards, facetsOf, knownCompanies, token, tokens, type Facet } from './filtri.js';
 import { INTERACTIVE_CSS, INTERACTIVE_JS, toolbarHtml, type FacetGroup } from './interattivo.js';
@@ -83,7 +83,7 @@ export const esc = (v: unknown) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 const SEV: Severity[] = ['alta', 'media', 'bassa', 'informativa'];
-export const sevBadge = (s: Severity) => `<span class="sev sev-${s}">${esc(s)}</span>`;
+export const sevBadge = (s: Severity) => `<span class="sev sev-${s}" title="${esc(PRIORITY_NOTE)}">${esc(s)}</span>`;
 const SCENARIO_TEXT: Record<string, string> = {
   'nessuna-azione': 'prima di qualsiasi scelta',
   accetta: "dopo l'accettazione",
@@ -104,7 +104,7 @@ const LIMITS = [
   'Tracciamento lato server: se il sito invia dati a un proprio endpoint (es. /g/collect su un sottodominio proprio), i destinatari finali non sono visibili dal browser.',
   'Classificazione: cookie e domini sono classificati con Open Cookie Database e un elenco di domini curato; gli elementi "non classificati" sono elencati e vanno valutati caso per caso.',
   'Paese di uscita: rilevato una volta all\'avvio tramite un servizio esterno; la geolocalizzazione per IP può essere imprecisa.',
-  'Natura del documento: lo strumento documenta fatti tecnici e li collega a riferimenti normativi; la valutazione di conformità spetta al consulente legale.',
+  'Natura del documento: lo strumento documenta fatti tecnici e li collega a riferimenti normativi; la valutazione di conformità e la qualificazione giuridica sono a cura del DPO.',
 ];
 
 export const CSS = `
@@ -160,6 +160,8 @@ export function renderHtml(r: ReportInput): string {
   const reviewOf = (f: Finding) => r.review?.get(findingKey(f));
   const findings = r.findings.filter((f) => reviewOf(f)?.esito !== 'falso positivo');
   const excluded = r.findings.filter((f) => reviewOf(f)?.esito === 'falso positivo');
+  // nel rapporto rivisto, schede senza esito o "da verificare": non guardate da una persona, segnate «non verificato»
+  const unverified = new Set(r.review ? findings.filter((f) => !reviewOf(f)?.esito || reviewOf(f)?.esito === 'da verificare').map((f) => f.id) : []);
   const sites = [...new Set(sessions.map((s) => s.site))];
   const host = (s: string) => {
     try {
@@ -177,32 +179,6 @@ export function renderHtml(r: ReportInput): string {
   const appMethod: string[] = [];
   const appLim: string[] = [];
   const appAll: string[] = [];
-
-  // In breve: i numeri e l'indice cliccabile; il resto del colpo d'occhio è la Parte A
-  const sevCount = (sv: Severity) => findings.filter((f) => f.severity === sv).length;
-  const validSessions = sessions.filter((s) => !s.blocked && !s.unreachable).length;
-  const SEV_KPI: Record<Severity, string> = { alta: 'priorità alta', media: 'priorità media', bassa: 'priorità bassa', informativa: 'di contesto' };
-  const briefHtml = `<div class="brief"><h2>In breve</h2>
-<div class="kpis"><div class="kpi"><b>${findings.length}</b><span>rilievi</span></div>${SEV.map((sv) => `<div class="kpi ${sv}"><b>${sevCount(sv)}</b><span>${SEV_KPI[sv]}</span></div>`).join('')}<div class="kpi"><b>${sites.length}</b><span>${sites.length === 1 ? 'sito analizzato' : 'siti analizzati'}</span></div><div class="kpi"><b>${validSessions}</b><span>sessioni valide</span></div></div>
-<p class="muted">La priorità indica l'ordine in cui conviene esaminare i rilievi, non una valutazione di conformità.${!findings.length ? ' Le regole attive non hanno segnalato rilievi sui siti e negli scenari analizzati (limiti nell\'appendice 3).' : ''}</p>
-<p class="screen-only"><strong>Contenuto</strong></p>
-<ol class="toc screen-only"><li><a href="#parte-a">Parte A — Il quadro</a></li><li><a href="#parte-b">Parte B — Schede tecniche</a></li><li><a href="#app-inventario">Appendice 1 — Inventario e confronto con l'elenco dichiarato</a></li><li><a href="#app-metodo">Appendice 2 — Metodo e perimetro</a></li><li><a href="#app-limiti">Appendice 3 — Limiti e anomalie</a></li><li><a href="#app-allegati">Appendice 4 — Integrità e allegati</a></li></ol></div>`;
-
-  head.push(`<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Rapporto tecnico di verifica – ${esc(config.cliente)}</title><style>${CSS}${r.interactive ? INTERACTIVE_CSS : ''}</style></head><body>
-<h1>Rapporto tecnico di verifica sull'uso di cookie e altri strumenti di tracciamento</h1>
-${config.report.sottotitolo ? `<p class="subtitle">${esc(config.report.sottotitolo)}</p>` : ''}
-<p class="muted">${config.committente ? `Committente: ${esc(config.committente)} · ` : ''}Titolare dei siti verificati: ${esc(config.cliente)} · rilevazione del ${esc(fmt(r.startedAt))} · siti: ${esc(sites.map(host).join(', '))} · strumento Scookie ${esc(r.toolVersion)}</p>
-${r.regeneratedAt ? `<p class="muted"><strong>Rapporto rigenerato</strong> il ${esc(fmt(r.regeneratedAt))} con Scookie ${esc(r.toolVersion)}, dai dati raccolti nella rilevazione del ${esc(fmt(r.startedAt))}: le sessioni, le prove e i file di traffico sono quelli originali.</p>` : ''}
-${r.review ? `<p class="warn"><strong>Rapporto rivisto.</strong> È stata applicata la revisione dei rilievi (file <code>revisione.csv</code>): ${nWords(r.findings.filter((f) => reviewOf(f)?.esito === 'confermato' && !reviewOf(f)!.nota.startsWith(AUTO_NOTE)).length, 'confermato da una persona', 'confermati da una persona')}, ${nWords(r.findings.filter((f) => reviewOf(f)?.esito === 'confermato' && reviewOf(f)!.nota.startsWith(AUTO_NOTE)).length, 'confermato automaticamente', 'confermati automaticamente')} (prova ripetuta in tutte le ripetizioni automatiche, senza cautele: non guardati da una persona), ${nWords(excluded.length, 'escluso', 'esclusi')} come falso positivo (elencati in fondo alla Parte B), ${nWords(r.findings.filter((f) => !reviewOf(f)?.esito).length, 'non revisionato', 'non revisionati')}. I dati raccolti e le prove non cambiano.</p>` : ''}
-${r.controlli?.errori.length ? `<p class="warn"><strong>Controlli di coerenza.</strong> ${nWords(r.controlli.errori.length, 'verifica non è riuscita', 'verifiche non sono riuscite')} alla generazione di questo rapporto: ${r.controlli.errori.slice(0, 3).map((e) => esc(e.messaggio)).join(' · ')}${r.controlli.errori.length > 3 ? ` · e altre ${r.controlli.errori.length - 3}` : ''}. Elenco completo nell'appendice 3: i numeri e i rimandi indicati vanno riletti con i dati (<code>dati.json</code>).</p>` : ''}
-${!r.exit.matches ? `<p class="warn"><strong>Paese di uscita.</strong> ${esc(r.exit.note)}</p>` : ''}
-${briefHtml}
-<h2>Natura del documento</h2>
-<p>Il rapporto documenta, con metodo tecnico ripetibile, il comportamento dei siti indicati rispetto alle scelte dell'utente sul banner di consenso: quali cookie, archivi locali e comunicazioni verso terze parti vengono attivati ${esc(listIt(config.scenari.attivi.map((a) => SCENARIO_TEXT[a] ?? a)))}. Confronta quanto osservato con quanto dichiarato nel banner e nella cookie policy, e segnala gli elementi che meritano verifica, ciascuno con le relative prove (screenshot, registrazioni del traffico, dati grezzi) e i riferimenti normativi pertinenti.</p>
-<p>Il controllo è condotto su un campione di pagine e percorsi${withForms ? ', compresi percorsi con moduli' : ''}, ${reps > 1 ? `ripetuto ${reps} volte` : 'eseguito una volta'} con profili di navigazione puliti. Le prove sono conservate con impronta crittografica (SHA-256) che ne consente la verifica di integrità.</p>
-<p>Il rapporto ha natura esclusivamente tecnica e descrittiva: non contiene valutazioni di conformità né indicazioni correttive. La qualificazione giuridica dei fatti rilevati spetta al consulente legale.</p>
-`);
 
   // Parte A: il quadro, calcolato una volta (stessi dati in dati.json)
   const blockedSites = [...new Set(sessions.filter((s) => s.blocked).map((s) => host(s.site)))];
@@ -241,6 +217,54 @@ ${briefHtml}
       ...(bannerless.has(site) ? { noBanner: true, ...(policy ? { policy } : {}) } : {}),
     };
   });
+  // In breve: i numeri e l'indice cliccabile; il resto del colpo d'occhio è la Parte A
+  const sevCount = (sv: Severity) => findings.filter((f) => f.severity === sv).length;
+  const validSessions = sessions.filter((s) => !s.blocked && !s.unreachable).length;
+  const SEV_KPI: Record<Severity, string> = { alta: 'priorità alta', media: 'priorità media', bassa: 'priorità bassa', informativa: 'di contesto' };
+  const fromRule = (f: Finding) => (f.parts?.length ? f.parts : [f]).filter((p) => p.ruleId === 'dati-personali-a-terzi');
+  const personalData = new Map<string, { id: string; afterAccept: boolean }[]>();
+  for (const f of findings)
+    for (const p of fromRule(f))
+      for (const h of new Set((p.sites?.length ? p.sites : [p.site]).map(host))) {
+        const xs = personalData.get(h) ?? [];
+        const old = xs.find((x) => x.id === f.id);
+        const afterAccept = (p.key ?? '').includes('|dopo-accettazione');
+        if (old) old.afterAccept &&= afterAccept;
+        else xs.push({ id: f.id, afterAccept });
+        personalData.set(h, xs);
+      }
+  const answersHtml = renderAnswersHtml(quadro, {
+    sites: sites.map(host),
+    cellCard,
+    vendorCard,
+    personalData,
+    formsTested: new Set(sessions.filter((s) => (s.manual || s.replay) && !s.blocked && !s.unreachable).map((s) => host(s.site))),
+    reviewed: !!r.review,
+    unverified: unverified.size,
+  });
+  const briefHtml = `<div class="brief"><h2>In breve</h2>
+<div class="kpis"><div class="kpi"><b>${findings.length}</b><span>rilievi</span></div>${SEV.map((sv) => `<div class="kpi ${sv}"><b>${sevCount(sv)}</b><span>${SEV_KPI[sv]}</span></div>`).join('')}<div class="kpi"><b>${sites.length}</b><span>${sites.length === 1 ? 'sito analizzato' : 'siti analizzati'}</span></div><div class="kpi"><b>${validSessions}</b><span>sessioni valide</span></div></div>
+<p class="muted">${PRIORITY_NOTE}: la priorità indica l'ordine in cui conviene esaminare i rilievi, non una valutazione di conformità.${!findings.length ? ' Le regole attive non hanno segnalato rilievi sui siti e negli scenari analizzati (limiti nell\'appendice 3).' : ''}</p>
+${answersHtml}
+<p class="screen-only"><strong>Contenuto</strong></p>
+<ol class="toc screen-only"><li><a href="#parte-a">Parte A — Il quadro</a></li><li><a href="#parte-b">Parte B — Schede tecniche</a></li><li><a href="#app-inventario">Appendice 1 — Inventario e confronto con l'elenco dichiarato</a></li><li><a href="#app-metodo">Appendice 2 — Metodo e perimetro</a></li><li><a href="#app-limiti">Appendice 3 — Limiti e anomalie</a></li><li><a href="#app-allegati">Appendice 4 — Integrità e allegati</a></li></ol></div>`;
+
+  head.push(`<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rapporto tecnico di verifica – ${esc(config.cliente)}</title><style>${CSS}${r.interactive ? INTERACTIVE_CSS : ''}</style></head><body>
+<h1>Rapporto tecnico di verifica sull'uso di cookie e altri strumenti di tracciamento</h1>
+${config.report.sottotitolo ? `<p class="subtitle">${esc(config.report.sottotitolo)}</p>` : ''}
+<p class="muted">${config.committente ? `Committente: ${esc(config.committente)} · ` : ''}Titolare dei siti verificati: ${esc(config.cliente)} · rilevazione del ${esc(fmt(r.startedAt))} · siti: ${esc(sites.map(host).join(', '))} · strumento Scookie ${esc(r.toolVersion)}</p>
+${r.regeneratedAt ? `<p class="muted"><strong>Rapporto rigenerato</strong> il ${esc(fmt(r.regeneratedAt))} con Scookie ${esc(r.toolVersion)}, dai dati raccolti nella rilevazione del ${esc(fmt(r.startedAt))}: le sessioni, le prove e i file di traffico sono quelli originali.</p>` : ''}
+${r.review ? `<p class="warn"><strong>Rapporto rivisto.</strong> È stata applicata la revisione dei rilievi (file <code>revisione.csv</code>): ${nWords(r.findings.filter((f) => reviewOf(f)?.esito === 'confermato' && !isAutoNote(reviewOf(f)!.nota)).length, 'confermato da una persona', 'confermati da una persona')}, ${nWords(r.findings.filter((f) => reviewOf(f)?.esito === 'confermato' && isAutoNote(reviewOf(f)!.nota)).length, `ripetuto in tutte le ripetizioni (${reps} su ${reps})`, `ripetuti in tutte le ripetizioni (${reps} su ${reps})`)} senza cautele sulla prova (non guardati da una persona), ${nWords(excluded.length, 'escluso', 'esclusi')} come falso positivo (elencati in fondo alla Parte B), ${nWords(unverified.size, 'non verificato', 'non verificati')} (segnati «non verificato»). I dati raccolti e le prove non cambiano.</p>` : `<p class="warn"><strong>Rapporto non rivisto.</strong> I rilievi sono come li ha rilevati lo strumento: nessuno è stato verificato da una persona.</p>`}
+${r.controlli?.errori.length ? `<p class="warn"><strong>Controlli di coerenza.</strong> ${nWords(r.controlli.errori.length, 'verifica non è riuscita', 'verifiche non sono riuscite')} alla generazione di questo rapporto: ${r.controlli.errori.slice(0, 3).map((e) => esc(e.messaggio)).join(' · ')}${r.controlli.errori.length > 3 ? ` · e altre ${r.controlli.errori.length - 3}` : ''}. Elenco completo nell'appendice 3: i numeri e i rimandi indicati vanno riletti con i dati (<code>dati.json</code>).</p>` : ''}
+${!r.exit.matches ? `<p class="warn"><strong>Paese di uscita.</strong> ${esc(r.exit.note)}</p>` : ''}
+${briefHtml}
+<h2>Natura del documento</h2>
+<p>Il rapporto documenta, con metodo tecnico ripetibile, il comportamento dei siti indicati rispetto alle scelte dell'utente sul banner di consenso: quali cookie, archivi locali e comunicazioni verso terze parti vengono attivati ${esc(listIt(config.scenari.attivi.map((a) => SCENARIO_TEXT[a] ?? a)))}. Confronta quanto osservato con quanto dichiarato nel banner e nella cookie policy, e segnala gli elementi che meritano verifica, ciascuno con le relative prove (screenshot, registrazioni del traffico, dati grezzi) e i riferimenti normativi pertinenti.</p>
+<p>Il controllo è condotto su un campione di pagine e percorsi${withForms ? ', compresi percorsi con moduli' : ''}, ${reps > 1 ? `ripetuto ${reps} volte` : 'eseguito una volta'} con profili di navigazione puliti. Le prove sono conservate con impronta crittografica (SHA-256) che ne consente la verifica di integrità.</p>
+<p>Il rapporto ha natura esclusivamente tecnica e descrittiva: non contiene valutazioni di conformità né indicazioni correttive. Priorità e riferimenti normativi sono una proposta tecnica: la qualificazione giuridica dei fatti rilevati è a cura del DPO.</p>
+`);
+
   if (r.interactive) {
     const executed = new Set(quadro.scenari.filter((x) => x.sites.some((y) => y.state === 'eseguito')).map((x) => x.scenario));
     const count = (get: (x: Facet) => string[]) => {
@@ -266,14 +290,14 @@ ${briefHtml}
 <p class="muted">Per chi decide e per chi legge senza entrare nei dettagli: ogni affermazione rimanda a una scheda della Parte B (come riprodurla, prove, norme).</p>
 ${blockedSites.length ? `<p class="warn"><strong>Accesso intercettato.</strong> Su ${esc(blockedSites.join(', '))} la navigazione è stata intercettata da un sistema anti-bot: le sessioni coinvolte non sono valide e non sono state usate per i rilievi.</p>` : ''}
 ${unreachable.length ? `<p class="warn"><strong>Pagine non caricate.</strong> ${plural(unreachable.length, '1 sessione non ha potuto caricare il sito', `${unreachable.length} sessioni non hanno potuto caricare il sito`)} (${esc(unreachableSites.join(', '))}), per esempio per connessione assente o computer in stop: ${plural(unreachable.length, 'non è valida e non è stata usata', 'non sono valide e non sono state usate')} per i rilievi.${allUnreachable.length ? ` Per ${esc(allUnreachable.join(', '))} non ci sono dati: il rapporto non descrive ${allUnreachable.length === 1 ? 'questo sito' : 'questi siti'}.` : ''}</p>` : ''}
-${renderQuadroHtml(quadro, { sites: sites.map(host), repetitions: reps, validSessions, banners, vendorCard, cellCard, roleLinks, facets })}`);
+${renderQuadroHtml(quadro, { sites: sites.map(host), repetitions: reps, validSessions, banners, vendorCard, cellCard, roleLinks, facets, unverified: r.review ? unverified : undefined })}`);
 
   // 2. Perimetro e metodo
   appMethod.push(`<a id="app-metodo" class="anchor"></a><h2>Appendice 2 — Metodo e perimetro</h2>
 <h3>Come leggere il rapporto</h3>
 <ul>
 <li><strong>Rilievo</strong>: un fatto osservato che una regola tecnica segnala come meritevole di verifica, con le prove e i riferimenti normativi pertinenti. I rilievi sono numerati (R-001…) e i file di prova ne riportano il numero.</li>
-<li><strong>Priorità di verifica</strong> (alta, media, bassa, informativa): l'ordine in cui conviene esaminare i rilievi, definito nella tabella delle regole e modificabile; non è una qualificazione giuridica.
+<li><strong>Priorità di verifica</strong> (alta, media, bassa, informativa): l'ordine in cui conviene esaminare i rilievi, definito nella tabella delle regole e modificabile. È una priorità tecnica proposta, non una qualificazione giuridica, che è a cura del DPO.
   <ul><li><em>alta</em>: tracciamenti di marketing, statistica o registrazione delle sessioni prima della scelta o dopo il rifiuto; dati inseriti nei moduli inviati a terze parti;</li>
   <li><em>media</em>: aspetti del banner o dell'informativa che riguardano le modalità della scelta;</li>
   <li><em>bassa</em>: differenze documentali o elementi da classificare;</li>
@@ -464,12 +488,15 @@ ${findings.some((f) => (f.sites?.length ?? 1) > 1) ? `<p class="muted">Una sched
   for (const f of findings) {
     shown = new Set<string>();
     const rv = reviewOf(f);
-    const review = rv?.esito
-      ? rv.nota.startsWith(AUTO_NOTE)
-        ? `<p><strong>Revisione.</strong> ${esc(rv.nota)} Non è stato guardato da una persona.</p>`
-        : `<p><strong>Revisione manuale.</strong> ${esc(rv.esito)}${rv.nota ? ` — ${esc(rv.nota)}` : ''}</p>`
-      : '';
-    const norms = f.norms.length ? `<ul>${f.norms.map((n) => `<li>${n.url ? `<a href="${esc(n.url)}">${esc(n.title)}</a>` : esc(n.title)} — ${esc(n.reference)}</li>`).join('')}</ul>` : '<p class="muted">Nessun riferimento normativo collegato a questa scheda.</p>';
+    const autoText = (nota: string) => (nota.startsWith('Confermato automaticamente') ? `${autoNote(reps)}.` : nota);
+    const review = unverified.has(f.id)
+      ? `<p class="warn"><strong>Non verificato.</strong> La scheda non è stata guardata da una persona: il fatto è riportato come lo ha rilevato lo strumento.${rv?.nota ? ` Nota: ${esc(rv.nota)}` : ''}</p>`
+      : rv?.esito
+        ? isAutoNote(rv.nota)
+          ? `<p><strong>Revisione.</strong> ${esc(autoText(rv.nota))} Non è stato guardato da una persona.</p>`
+          : `<p><strong>Revisione manuale.</strong> ${esc(rv.esito)}${rv.nota ? ` — ${esc(rv.nota)}` : ''}</p>`
+        : '';
+    const norms = f.norms.length ? `<p class="muted">Norme pertinenti indicate dallo strumento, senza qualificare il fatto: la qualificazione giuridica è a cura del DPO.</p><ul>${f.norms.map((n) => `<li>${n.url ? `<a href="${esc(n.url)}">${esc(n.title)}</a>` : esc(n.title)} — ${esc(n.reference)}</li>`).join('')}</ul>` : '<p class="muted">Nessun riferimento normativo collegato a questa scheda.</p>';
     const unverifiable = f.unverifiable?.length ? `<p><strong>Condizioni rilevanti non verificabili dal browser.</strong></p><ul>${f.unverifiable.map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` : '';
     const isVendor = !!f.parts?.length;
     const ps = isVendor ? f.parts! : [f];
@@ -480,7 +507,7 @@ ${findings.some((f) => (f.sites?.length ?? 1) > 1) ? `<p class="muted">Una sched
     const tag = (p: Finding) => [multiTool ? toolOf(p) : '', isVendor ? label(p) : '', partHosts(p)].filter(Boolean).join(' · ');
     // 1 Fatto
     const fatto = `<p class="fatto"><strong>${esc(firstSentence(f.headline ?? f.description))}</strong></p>
-<p class="muted">Priorità di verifica: ${sevBadge(f.severity)}${isVendor ? ' (la più alta tra i momenti)' : ''}</p>
+<p class="muted">Priorità tecnica proposta: ${sevBadge(f.severity)}${isVendor ? ' (la più alta tra i momenti)' : ''} — qualificazione giuridica a cura del DPO</p>
 ${isVendor ? `<p>${esc(f.description)}</p><table><tr>${multiTool ? '<th>Strumento</th>' : ''}<th>Momento</th><th>Sito</th><th>Priorità</th><th>Fatto osservato</th><th>Osservato in</th></tr>${ps.map((p) => `<tr>${multiTool ? `<td>${esc(toolOf(p))}</td>` : ''}<td>${esc(momentLabel(p))}</td><td>${esc(partHosts(p))}</td><td>${sevBadge(p.severity)}</td><td>${esc(p.headline ?? p.ruleTitle)}</td><td>${p.repeats ? esc(repeatsShort(p.repeats)) : '—'}</td></tr>`).join('')}</table>` : firstSentence(f.description) === f.description.trim() ? '' : `<p>${esc(f.description)}</p>`}${review}${unverifiable}`;
     // 2 Come riprodurlo: i passi comuni una volta, poi i passi di ogni momento e sito, con ciò che si osserva per strumento
     const repro = ps.map((p) => ({ p, r: reproduction(p, ctx) }));

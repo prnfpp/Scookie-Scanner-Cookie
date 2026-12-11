@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { applyReview, readReview, readReviewRows, writeReviewRows, writeReviewTemplate } from '../src/report/review.js';
-import { AUTO_NOTE, triage } from '../src/report/triage.js';
+import { isAutoNote, triage } from '../src/report/triage.js';
 import type { Finding } from '../src/types.js';
 
 /**
@@ -32,7 +32,7 @@ const vendor = f('R-005', 'tracciamenti-fornitore', { seen: 1, of: 1, manual: tr
 const once = f('R-006', 'cookie-prima-del-consenso', undefined);
 
 test('triage: confermata solo con prova ripetuta in tutte le ripetizioni e senza cautele; il motivo dice dove guardare', () => {
-  assert.deepEqual(triage(solid), { verifica: 'automatica', motivo: 'osservato in tutte le 3 ripetizioni automatiche, senza cautele sulla prova' });
+  assert.deepEqual(triage(solid), { verifica: 'automatica', motivo: 'osservato in tutte le 3 ripetizioni automatiche, senza cautele sulla prova', ripetizioni: 3 });
   assert.equal(triage(rare).verifica, 'da guardare');
   assert.match(triage(rare).motivo, /alcune ripetizioni \(1 su 3\)/);
   // dati personali: conta il comportamento del sito; i valori inseriti durante la navigazione sono certi
@@ -67,15 +67,17 @@ test('revisione.csv: conferme automatiche precompilate, rapporto rivisto le dist
   assert.deepEqual({ auto: t.auto, toLook: t.toLook, prefilled: t.prefilled }, { auto: 1, toLook: 2, prefilled: 0 });
   const rows = readReviewRows(a);
   assert.deepEqual(rows.map((r) => [r.scheda, r.verifica, r.esito]), [['R-001', 'automatica', 'confermato'], ['R-002', 'da guardare', ''], ['R-005', 'da guardare', '']]);
-  assert.ok(rows[0].nota.startsWith(AUTO_NOTE));
+  assert.ok(isAutoNote(rows[0].nota));
+  assert.match(rows[0].nota, /^Ripetuto in 3 ripetizioni su 3, senza cautele sulla prova\.$/);
   // la persona guarda le due schede: una confermata, una falso positivo; il modulo riscritto tiene verifica e motivo
   writeReviewRows(a, [{ chiave: rare.key!, esito: 'falso positivo', nota: 'una sola ripetizione, non riprodotto' }, { chiave: vendor.key!, esito: 'confermato', nota: 'navigazione ripetuta' }]);
   assert.match(readFileSync(join(a, 'revisione.csv'), 'utf8'), /scheda;chiave;regola;sito;gravita;titolo;verifica;motivo;esito;nota/);
   assert.equal(readReviewRows(a)[1].verifica, 'da guardare');
   const r = await applyReview(a, { pdf: false });
   const html = readFileSync(r.html, 'utf8');
-  assert.match(html, /1 confermato da una persona, 1 confermato automaticamente/);
-  assert.match(html, /Confermato automaticamente: osservato in tutte le 3 ripetizioni automatiche, senza cautele sulla prova\. Non è stato guardato da una persona\./);
+  assert.match(html, /1 confermato da una persona, 1 ripetuto in tutte le ripetizioni \(\d su \d\) senza cautele sulla prova \(non guardati da una persona\), 1 escluso come falso positivo .*, 0 non verificati/);
+  assert.doesNotMatch(html, /onfermat[oi] automaticamente/);
+  assert.match(html, /Revisione\.<\/strong> Ripetuto in 3 ripetizioni su 3, senza cautele sulla prova\. Non è stato guardato da una persona\./);
   // esecuzione successiva: i giudizi della persona si riportano, le conferme automatiche si rifanno dal triage
   const b = run('2026-12-11_0900_cliente');
   const pre = writeReviewTemplate(b, findings, 'Cliente');

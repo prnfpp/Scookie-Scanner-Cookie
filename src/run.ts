@@ -1231,7 +1231,7 @@ async function finishRun(
   // Modulo per la revisione manuale delle schede (con i giudizi già dati nell'esecuzione precedente, se ci sono)
   const rev = writeReviewTemplate(runDir, findings, config.cliente);
   if (rev.prefilled) log(`Revisione: ${rev.prefilled} schede precompilate dalla revisione di ${rev.from}`);
-  log(`Revisione: ${rev.auto} schede confermate automaticamente (prova ripetuta in tutte le ripetizioni, senza cautele); ${rev.toLook ? `${rev.toLook} da guardare, con il motivo nella colonna "motivo" di revisione.csv` : 'nessuna da guardare'}.`);
+  log(`Revisione: ${rev.auto} schede ripetute in tutte le ripetizioni, senza cautele (esito "confermato" precompilato, da rivedere se serve); ${rev.toLook ? `${rev.toLook} da guardare, con il motivo nella colonna "motivo" di revisione.csv` : 'nessuna da guardare'}.`);
   // Impronta delle prove: dati, CSV e prove (non i rapporti): è quella che porta la copertina del PDF
   const nonEvidence = await hashFiles(runDir, listFiles(runDir).filter((p) => !p.startsWith('evidenze/') && !NOT_IN_FINGERPRINT.test(p)));
   const improntaProve = evidenceFingerprint([...nonEvidence, ...evidenceFiles]);

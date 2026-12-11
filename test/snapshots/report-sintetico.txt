@@ -1,5 +1,20 @@
 Rapporto tecnico di verifica – Prova "S.r.l." Rapporto tecnico di verifica sull'uso di cookie e altri strumenti di tracciamento Titolare dei siti verificati:
-Prova "S.r.l." · rilevazione del 07/12/2026, 11:00:00 CET · siti: www.x.test · strumento Scookie test In breve 3 rilievi 1 priorità alta 1 priorità media 0 priorità bassa 1 di contesto 1 sito analizzato 9 sessioni valide La priorità indica l'ordine in cui conviene esaminare i rilievi, non una valutazione di conformità.
+Prova "S.r.l." · rilevazione del 07/12/2026, 11:00:00 CET · siti: www.x.test · strumento Scookie test Rapporto non rivisto.
+I rilievi sono come li ha rilevati lo strumento: nessuno è stato verificato da una persona.
+In breve 3 rilievi 1 priorità alta 1 priorità media 0 priorità bassa 1 di contesto 1 sito analizzato 9 sessioni valide Priorità tecnica proposta, qualificazione giuridica a cura del DPO: la priorità indica l'ordine in cui conviene esaminare i rilievi, non una valutazione di conformità.
+Le risposte in breve Domanda www.x.test Tracciamenti attivi prima della scelta Sì :
+Hotjar 3/3 Tracciamenti attivi dopo il rifiuto No Tracciamenti attivi dopo la revoca del consenso non verificato (scenario non eseguito)
+Dati inseriti nei moduli inviati a terzi non verificato (nessun modulo compilato)
+«Attivo» vuol dire che lo strumento scrive identificativi nel browser o invia dati; tra parentesi le ripetizioni in cui si è osservato (es. 3/3).
+I nomi portano alle schede con le prove.
+Cosa non è stato verificato.
+Momenti non verificati:
+Scelta per categoria: www.x.test (scenario non previsto per questo sito);
+Revoca: www.x.test (scenario non previsto per questo sito);
+Chiusura con la X: www.x.test (scenario non previsto per questo sito).
+Per questi momenti il rapporto non descrive il comportamento del sito.
+Le schede non sono state riviste da una persona.
+Gli altri limiti sono in Limiti in breve .
 Contenuto
 
 Parte A — Il quadro
@@ -17,7 +32,7 @@ Confronta quanto osservato con quanto dichiarato nel banner e nella cookie polic
 Il controllo è condotto su un campione di pagine e percorsi, eseguito una volta con profili di navigazione puliti.
 Le prove sono conservate con impronta crittografica (SHA-256) che ne consente la verifica di integrità.
 Il rapporto ha natura esclusivamente tecnica e descrittiva: non contiene valutazioni di conformità né indicazioni correttive.
-La qualificazione giuridica dei fatti rilevati spetta al consulente legale.
+Priorità e riferimenti normativi sono una proposta tecnica: la qualificazione giuridica dei fatti rilevati è a cura del DPO.
 Parte A — Il quadro Per chi decide e per chi legge senza entrare nei dettagli: ogni affermazione rimanda a una scheda della Parte B (come riprodurla, prove, norme). 1.
 Cosa abbiamo verificato e come Abbiamo visitato www.x.test una volta con un profilo di browser pulito, simulando i comportamenti che un visitatore può avere davanti al banner.
 Per ciascuno abbiamo registrato i cookie scritti, gli archivi locali e le comunicazioni verso altri domini, confrontandoli con quanto il sito dichiara.
@@ -36,8 +51,8 @@ Cosa dichiara il sito e cosa fa www.x.test — comandi al primo livello: accetta
 Nessuno screenshot del banner disponibile per questo sito.
 Non risultano elementi osservati in una categoria diversa da quella dichiarata, né elementi di tracciamento assenti dall'elenco dichiarato. 4.
 I fatti principali Raggruppati per causa e ordinati per priorità di verifica, solidità della prova e ripetibilità.
-La priorità indica l'ordine in cui conviene esaminarli, non una valutazione di conformità.
-Le norme collegate a ogni fatto sono indicate per nome, senza qualificarlo: la valutazione giuridica spetta al consulente legale. 1.
+Priorità tecnica proposta, qualificazione giuridica a cura del DPO: la priorità indica l'ordine in cui conviene esaminarli, non una valutazione di conformità.
+Le norme collegate a ogni fatto sono indicate per nome, senza qualificarlo. 1.
 Statistica prima di qualsiasi scelta sul banner:
 Hotjar alta Cosa succede Si osserva prima della scelta, su www.x.test.
 Perché è rilevante Nessun riferimento normativo collegato a questo fatto.
@@ -93,8 +108,7 @@ Parte B — Schede tecniche Una scheda per fatto o per causa, numerata (R-001…
 Ogni scheda ha sempre le stesse sette parti: 1 Fatto, 2 Come riprodurlo, 3 Da dove nasce, 4 Dove, 5 Forza della prova e ripetibilità, 6 Prove, 7 Riferimenti normativi.
 Le schede delle aziende con più strumenti (per esempio Google) sono riunite in una sola, con una sottosezione per strumento.
 Schede per sito e priorità di verifica Sito / dominio alta media bassa informativa Totale https://www.x.test 1 1 0 1 3 Schede per tipo Tipo Numero Schede Tracciamenti dello stesso fornitore in più momenti 1 R-001 Elementi non classificati, da valutare 1 R-002 Struttura del banner 1 R-003 ↑ Parte A R-001 · Tracciamenti di Hotjar 1.
-Fatto Hotjar attivo prima della scelta e dopo il rifiuto Priorità di verifica: alta (la più alta tra i momenti)
-Hotjar è osservato in 2 momenti: prima della scelta e dopo il rifiuto.
+Fatto Hotjar attivo prima della scelta e dopo il rifiuto Priorità tecnica proposta: alta (la più alta tra i momenti) — qualificazione giuridica a cura del DPO Hotjar è osservato in 2 momenti: prima della scelta e dopo il rifiuto.
 Ogni momento è descritto qui sotto con le sue prove e la sua priorità; la priorità della scheda è la più alta.
 Momento Sito Priorità Fatto osservato Osservato in Prima della scelta www.x.test alta Hotjar presenta un fatto 3 su 3 Dopo il rifiuto www.x.test alta Hotjar presenta un fatto 1 su 3 2.
 Come riprodurlo Apri un profilo di browser nuovo e vuoto (finestra anonima o profilo temporaneo, senza estensioni; la rilevazione è stata fatta con Chromium 1, va bene un Chrome o Chromium recente), con uscita di rete nel paese IT.
@@ -125,7 +139,7 @@ Seconda frase. il banner al caricamento della pagina — evidenze/rilievi/R-001_
 Dopo il rifiuto · www.x.test Cookie o storage non tecnici prima della scelta Hotjar presenta un fatto.
 Seconda frase. 7.
 Riferimenti normativi Nessun riferimento normativo collegato a questa scheda. ↑ Parte A R-002 · Elementi non classificati, da valutare 1.
-Fatto Il banner presenta un fatto Priorità di verifica: media 2 elementi osservati prima della scelta o dopo il rifiuto non sono riconosciuti dalle fonti di classificazione (1 cookie, 1 dominio di terze parti).
+Fatto Il banner presenta un fatto Priorità tecnica proposta: media — qualificazione giuridica a cura del DPO 2 elementi osservati prima della scelta o dopo il rifiuto non sono riconosciuti dalle fonti di classificazione (1 cookie, 1 dominio di terze parti).
 Non sono stati valutati dalle altre regole. 2.
 Come riprodurlo Apri un profilo di browser nuovo e vuoto (finestra anonima o profilo temporaneo, senza estensioni; la rilevazione è stata fatta con Chromium 1, va bene un Chrome o Chromium recente), con uscita di rete nel paese IT.
 Apri gli strumenti per sviluppatori (F12):
@@ -140,7 +154,7 @@ Forza della prova e ripetibilità Forza della prova non determinata.
 Ripetibilità: non determinata (ogni scenario è stato eseguito una sola volta). 6.
 Prove cookie "_zz" — scenari: nessuna-azione terza parte unknown.test — scenari: nessuna-azione 7.
 Riferimenti normativi Nessun riferimento normativo collegato a questa scheda. ↑ Parte A R-003 · Struttura del banner 1.
-Fatto Il banner presenta un fatto Priorità di verifica: informativa 2.
+Fatto Il banner presenta un fatto Priorità tecnica proposta: informativa — qualificazione giuridica a cura del DPO 2.
 Come riprodurlo Apri un profilo di browser nuovo e vuoto (finestra anonima o profilo temporaneo, senza estensioni; la rilevazione è stata fatta con Chromium 1, va bene un Chrome o Chromium recente), con uscita di rete nel paese IT.
 Apri gli strumenti per sviluppatori (F12):
 Network con «Preserve log» e cache disattivata; tieni aperta anche Application → Cookies. www.x.test Vai a https://www.x.test/.
@@ -164,7 +178,8 @@ Host Fornitore Categoria Richieste Prima della scelta (caricamento / dopo scroll
 Dopo rifiuto static.hotjar.com Hotjar statistica 3 3 / 0 0 Colonna "Dopo rifiuto": un numero (o "sì", "rinnovato", "ancora presente") se l'elemento è stato osservato dopo il rifiuto; 0 (o "no") se il rifiuto è stato eseguito e l'elemento non è comparso; n/a se il rifiuto non è stato eseguito.
 Appendice 2 — Metodo e perimetro Come leggere il rapporto Rilievo : un fatto osservato che una regola tecnica segnala come meritevole di verifica, con le prove e i riferimenti normativi pertinenti.
 I rilievi sono numerati (R-001…) e i file di prova ne riportano il numero.
-Priorità di verifica (alta, media, bassa, informativa): l'ordine in cui conviene esaminare i rilievi, definito nella tabella delle regole e modificabile; non è una qualificazione giuridica. alta : tracciamenti di marketing, statistica o registrazione delle sessioni prima della scelta o dopo il rifiuto; dati inseriti nei moduli inviati a terze parti; media : aspetti del banner o dell'informativa che riguardano le modalità della scelta; bassa : differenze documentali o elementi da classificare; informativa : contesto utile alla lettura.
+Priorità di verifica (alta, media, bassa, informativa): l'ordine in cui conviene esaminare i rilievi, definito nella tabella delle regole e modificabile.
+È una priorità tecnica proposta, non una qualificazione giuridica, che è a cura del DPO. alta : tracciamenti di marketing, statistica o registrazione delle sessioni prima della scelta o dopo il rifiuto; dati inseriti nei moduli inviati a terze parti; media : aspetti del banner o dell'informativa che riguardano le modalità della scelta; bassa : differenze documentali o elementi da classificare; informativa : contesto utile alla lettura.
 Forza della prova : cosa è stato osservato (risorsa scaricata, dati inviati, identificativo scritto nel browser).
 Ripetibilità : in quante delle esecuzioni il fatto si è ripetuto.
 Perimetro e protocollo Titolare dei siti verificati Prova "S.r.l." Siti https://www.x.test Inizio / fine 07/12/2026, 11:00:00 CET — 07/12/2026, 11:10:00 CET Orari Nei testi del rapporto gli orari sono in ora locale italiana (Europe/Rome) con il fuso indicato (CET ora solare, CEST ora legale).
@@ -207,7 +222,7 @@ Per quest'ultimo caso serve un'esecuzione di controllo con l'opzione uaNormale (
 Tracciamento lato server: se il sito invia dati a un proprio endpoint (es. /g/collect su un sottodominio proprio), i destinatari finali non sono visibili dal browser.
 Classificazione: cookie e domini sono classificati con Open Cookie Database e un elenco di domini curato; gli elementi "non classificati" sono elencati e vanno valutati caso per caso.
 Paese di uscita: rilevato una volta all'avvio tramite un servizio esterno; la geolocalizzazione per IP può essere imprecisa.
-Natura del documento: lo strumento documenta fatti tecnici e li collega a riferimenti normativi; la valutazione di conformità spetta al consulente legale.
+Natura del documento: lo strumento documenta fatti tecnici e li collega a riferimenti normativi; la valutazione di conformità e la qualificazione giuridica sono a cura del DPO.
 Cosa non è stato osservato in questa rilevazione Tutti gli scenari previsti sono stati eseguiti su tutti i siti.
 Appendice 4 — Integrità e allegati Le prove sono nella cartella evidenze/ ; quelle citate nei rilievi sono copiate in evidenze/rilievi/ con il numero del rilievo nel nome.
 L'impronta SHA-256 di ogni file della cartella della rilevazione (compresi i rapporti HTML e PDF, i CSV e la configurazione usata) è in manifest.json ; l'impronta di manifest.json è nel file manifest.json.sha256 .

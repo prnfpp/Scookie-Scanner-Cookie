@@ -12,12 +12,12 @@ import { sha256File } from '../util/misc.js';
 import { emitReports } from './emit.js';
 import { findingKey, type ReportInput, type ReviewEntry, type ReviewOutcome } from './html.js';
 import { evidenceFingerprint } from './impronta.js';
-import { AUTO_NOTE, triage } from './triage.js';
+import { autoNote, isAutoNote, triage } from './triage.js';
 
 export const REVIEW_FILE = 'revisione.csv';
 /**
  * "verifica" e "motivo": il triage del tool. Le schede "automatica" arrivano con esito confermato e la nota
- * «Confermato automaticamente: …»; restano da guardare solo le altre, ognuna con il motivo.
+ * «Ripetuto in 3 ripetizioni su 3, …»; restano da guardare solo le altre, ognuna con il motivo.
  */
 const HEADERS = ['scheda', 'chiave', 'regola', 'sito', 'gravita', 'titolo', 'verifica', 'motivo', 'esito', 'nota'];
 
@@ -93,7 +93,7 @@ export function writeReviewTemplate(runDir: string, findings: Finding[], cliente
       if (olds.length && olds.every((e) => e.esito === olds[0].esito)) old = { esito: olds[0].esito, nota: [...new Set(olds.map((e) => e.nota).filter(Boolean))].join(' / ') };
     }
     // un giudizio dato da una persona nella revisione precedente vale più del triage; una conferma automatica precedente no
-    const human = !!old?.esito && !old.nota.startsWith(AUTO_NOTE);
+    const human = !!old?.esito && !isAutoNote(old.nota);
     if (human) prefilled++;
     const t = triage(f);
     const auto = !human && t.verifica === 'automatica';
@@ -108,7 +108,7 @@ export function writeReviewTemplate(runDir: string, findings: Finding[], cliente
       t.verifica,
       t.motivo,
       human ? old!.esito : auto ? 'confermato' : '',
-      human ? `${old!.nota}${old!.nota ? ' ' : ''}(da revisione ${prev!.run})` : auto ? `${AUTO_NOTE}: ${t.motivo}.` : '',
+      human ? `${old!.nota}${old!.nota ? ' ' : ''}(da revisione ${prev!.run})` : auto ? `${autoNote(t.ripetizioni ?? 0)}.` : '',
     ];
   });
   writeFileSync(join(runDir, REVIEW_FILE), toCsv(HEADERS, rows));
