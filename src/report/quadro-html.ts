@@ -1,6 +1,6 @@
 import type { Facet } from './filtri.js';
 import { tokens } from './filtri.js';
-import type { Audience, CellState, MatrixCell, Quadro } from './quadro.js';
+import type { Audience, CellState, MatrixCell, MomentId, Quadro } from './quadro.js';
 
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const listIt = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} e ${xs[xs.length - 1]}`);
@@ -12,6 +12,9 @@ export const SYMBOL: Record<CellState, { sym: string; label: string }> = {
   'non-osservato': { sym: '○', label: 'non osservato' },
   'non-verificabile': { sym: '–', label: 'non verificabile: scenario non eseguito o non applicabile' },
 };
+
+/** Avvertenza che accompagna ogni priorità: la priorità è una proposta tecnica, la qualificazione giuridica spetta al DPO. */
+export const PRIORITY_NOTE = 'Priorità tecnica proposta, qualificazione giuridica a cura del DPO';
 
 /** Ripetibilità di una cella in forma breve. */
 function repeatsOf(c: MatrixCell): string {
@@ -45,6 +48,8 @@ export interface QuadroContext {
   roleLinks: Record<Audience, string[]>;
   /** Dimensioni di filtro di ogni scheda (stesse di dati.json): servono agli attributi data-* dell'HTML interattivo. */
   facets?: Record<string, Facet>;
+  /** Schede non verificate da una persona (rapporto rivisto): i fatti che le citano lo dicono. */
+  unverified?: Set<string>;
 }
 
 const GLOSSARY: [string, string][] = [
@@ -152,14 +157,14 @@ ${figs.length ? `<div class="shots">${figs.map((f) => `<figure><img src="${esc(f
 
   // A4: fatti principali
   out.push(`<a id="qa-4" class="anchor"></a><h3>4. I fatti principali</h3>
-${q.fatti.length ? '<p class="muted">Raggruppati per causa e ordinati per priorità di verifica, solidità della prova e ripetibilità. La priorità indica l\'ordine in cui conviene esaminarli, non una valutazione di conformità. Le norme collegate a ogni fatto sono indicate per nome, senza qualificarlo: la valutazione giuridica spetta al consulente legale.</p>' : '<p>Nessun fatto con priorità di verifica alta o media.</p>'}
+${q.fatti.length ? `<p class="muted">Raggruppati per causa e ordinati per priorità di verifica, solidità della prova e ripetibilità. ${PRIORITY_NOTE}: la priorità indica l\'ordine in cui conviene esaminarli, non una valutazione di conformità. Le norme collegate a ogni fatto sono indicate per nome, senza qualificarlo.</p>` : '<p>Nessun fatto con priorità di verifica alta o media.</p>'}
 ${q.fatti
   .map(
     (f) => {
       const fx = f.findings.map((id) => c.facets?.[id]).filter((x): x is Facet => !!x);
       const u = (xs: string[]) => [...new Set(xs)];
       const extra = fx.length ? ` data-companies="${esc(tokens(u(fx.flatMap((x) => x.companies))))}" data-scenarios="${esc(tokens(u(fx.flatMap((x) => x.scenarios))))}"` : '';
-      return `<div class="fact fact-${esc(f.severity)}" id="fatto-${f.n}" data-sites="${esc(tokens(f.sites))}" data-audience="${esc(tokens(f.audience))}" data-severity="${esc(tokens([f.severity]))}"${extra}><h4>${f.n}. ${esc(f.title)} <span class="sev sev-${esc(f.severity)}">${esc(f.severity)}</span></h4>
+      return `<div class="fact fact-${esc(f.severity)}" id="fatto-${f.n}" data-sites="${esc(tokens(f.sites))}" data-audience="${esc(tokens(f.audience))}" data-severity="${esc(tokens([f.severity]))}"${extra}><h4>${f.n}. ${esc(f.title)} <span class="sev sev-${esc(f.severity)}" title="${esc(PRIORITY_NOTE)}">${esc(f.severity)}</span>${c.unverified && f.findings.some((id) => c.unverified!.has(id)) ? ' <span class="unverified">non verificato</span>' : ''}</h4>
 <dl><dt>Cosa succede</dt><dd>${esc(f.what)}</dd>
 <dt>Perché è rilevante</dt><dd>${esc(f.why)}</dd>
 <dt>Solidità della prova</dt><dd>${esc(f.solidity)}</dd>
@@ -183,6 +188,64 @@ ${q.fatti
 
 export const QUADRO_CSS = `
 .matrix td,.matrix th{font-size:11px;padding:2px 5px}.matrix td .muted{font-size:10px;line-height:1.25}.matrix .cell{line-height:1.3}.matrix th:nth-child(1){width:21%}.matrix th:nth-child(2){width:15%}.matrix th:nth-child(n+3){width:16%}.matrix{break-inside:avoid}a.cell-link{color:inherit;text-decoration:none}a.cell-link:hover .cell{background:#e8f0fe}.scen td,.scen th{padding:2px 5px;font-size:11.5px}.scen th:nth-child(1){width:19%}.scen th:nth-child(2){width:33%}.roles div{break-inside:avoid}.glossary dt{break-after:avoid}.sym{font-weight:700;display:inline-block;min-width:1em;text-align:center}.s-attivo .sym{color:var(--alta)}.s-risorse .sym{color:var(--media)}.legend{line-height:1.8}
-.scen td.na{color:var(--muted)}.fact{border:1px solid var(--line);border-left:5px solid var(--info);border-radius:6px;padding:6px 12px;margin:8px 0;page-break-inside:avoid}.fact-alta{border-left-color:var(--alta)}.fact-media{border-left-color:var(--media)}.fact h4{margin:2px 0 6px;font-size:14.5px}.fact dl{margin:0;display:grid;grid-template-columns:150px 1fr;gap:2px 10px}.fact dt{font-weight:600;color:var(--muted);font-size:12px}.fact dd{margin:0}
+.scen td.na{color:var(--muted)}.unverified{display:inline-block;border:1px dashed var(--media);color:var(--media);border-radius:10px;padding:0 8px;font-size:11.5px;font-weight:600}.answers td,.answers th{font-size:12.5px}.answers th:first-child{width:30%}.answers .yes{color:var(--alta);font-weight:600}.fact{border:1px solid var(--line);border-left:5px solid var(--info);border-radius:6px;padding:6px 12px;margin:8px 0;page-break-inside:avoid}.fact-alta{border-left-color:var(--alta)}.fact-media{border-left-color:var(--media)}.fact h4{margin:2px 0 6px;font-size:14.5px}.fact dl{margin:0;display:grid;grid-template-columns:150px 1fr;gap:2px 10px}.fact dt{font-weight:600;color:var(--muted);font-size:12px}.fact dd{margin:0}
 .aud{display:inline-block;border:1px solid var(--fg);border-radius:10px;padding:0 8px;font-size:11.5px;font-weight:600}.roles div{border:1px solid var(--line);border-radius:6px;padding:6px 10px;margin:6px 0}.glossary{font-size:13px;line-height:1.4}.glossary dt{font-weight:600;margin-top:4px}.glossary dd{margin:0 0 0 0}.banner-fig .shots figure{width:calc(40% - 4px)}
 .sec h4{font-size:13.5px;margin:10px 0 3px}.sec p{margin:3px 0}.sec ol,.sec ul{margin:2px 0}.sec .part{margin-top:6px;padding-top:4px}.sec h5{font-size:12.5px;margin:6px 0 2px}.tabs .tab{border:1px solid var(--line);border-radius:6px;padding:8px 12px;margin:8px 0;page-break-inside:avoid}`;
+
+/** Momenti delle risposte in prima pagina: prima della scelta, dopo il rifiuto, dopo la revoca. */
+const ANSWER_MOMENTS: { id: MomentId; scenario?: string; q: string }[] = [
+  { id: 'prima', q: 'Tracciamenti attivi prima della scelta' },
+  { id: 'rifiuta', scenario: 'rifiuta', q: 'Tracciamenti attivi dopo il rifiuto' },
+  { id: 'revoca', scenario: 'revoca', q: 'Tracciamenti attivi dopo la revoca del consenso' },
+];
+
+export interface AnswersContext {
+  sites: string[];
+  cellCard?: (vendor: string, momentId: string) => string | undefined;
+  vendorCard: Map<string, string>;
+  /** Schede "dati inseriti nei moduli inviati a terzi" per sito (host). */
+  personalData: Map<string, { id: string; afterAccept: boolean }[]>;
+  /** Siti (host) in cui sono stati compilati moduli (navigazione manuale o percorso registrato). */
+  formsTested: Set<string>;
+  /** Schede non verificate da una persona, nel rapporto rivisto; assente se il rapporto non è rivisto. */
+  unverified?: number;
+  reviewed: boolean;
+}
+
+/**
+ * Prima pagina: le risposte alle domande per cui il rapporto viene letto, sito per sito, con il rimando alle schede.
+ * Ogni "sì" viene dalla mappa della Parte A (stato "attivo": identificativi scritti o dati inviati), ogni "non
+ * verificato" da uno scenario non eseguito: le risposte non aggiungono nulla ai fatti, li mettono in fila.
+ */
+export function renderAnswersHtml(q: Quadro, c: AnswersContext): string {
+  const label = siteLabels(c.sites);
+  const link = (id: string | undefined, text: string) => (id ? `<a href="#${esc(id)}">${esc(text)}</a>` : esc(text));
+  const momentCell = (m: (typeof ANSWER_MOMENTS)[number], h: string) => {
+    const done = m.scenario ? q.scenari.find((s) => s.scenario === m.scenario)?.sites.find((x) => x.site === h)?.state === 'eseguito' : q.scenari.some((s) => s.sites.some((x) => x.site === h && x.state === 'eseguito'));
+    if (!done) return '<td class="na">non verificato (scenario non eseguito)</td>';
+    const of = (state: CellState) =>
+      q.matrice.rows.flatMap((r) => {
+        const cell = r.cells[m.id].find((x) => x.site === h && x.state === state);
+        return cell ? [link(c.cellCard?.(r.vendor, m.id) ?? c.vendorCard.get(r.vendor), r.vendor) + (repeatsOf(cell) ? ` <span class="muted">${esc(repeatsOf(cell))}</span>` : '')] : [];
+      });
+    const active = of('attivo');
+    const res = of('risorse');
+    if (active.length) return `<td><span class="yes">Sì</span>: ${active.join(', ')}${res.length ? `<br><span class="muted">solo caricamento di risorse, nessun dato inviato:</span> ${res.join(', ')}` : ''}</td>`;
+    return `<td>No${res.length ? `<br><span class="muted">solo caricamento di risorse, nessun dato inviato:</span> ${res.join(', ')}` : ''}</td>`;
+  };
+  const dataCell = (h: string) => {
+    const fs = c.personalData.get(h) ?? [];
+    if (fs.length) {
+      const after = fs.filter((f) => f.afterAccept);
+      return `<td><span class="yes">Sì</span>: ${fs.map((f) => link(f.id, f.id)).join(', ')}${after.length ? `<br><span class="muted">${after.length === fs.length ? 'osservato solo dopo l\'accettazione' : `${listIt(after.map((f) => f.id))} solo dopo l'accettazione`}</span>` : ''}</td>`;
+    }
+    return c.formsTested.has(h) ? '<td>No, nei moduli compilati</td>' : '<td class="na">non verificato (nessun modulo compilato)</td>';
+  };
+  const skipped = q.limiti.find((l) => l.startsWith('Momenti non verificati'));
+  return `<h3>Le risposte in breve</h3>
+<table class="answers"><tr><th>Domanda</th>${c.sites.map((h) => `<th>${esc(label.get(h) ?? h)}</th>`).join('')}</tr>
+${ANSWER_MOMENTS.map((m) => `<tr><td>${esc(m.q)}</td>${c.sites.map((h) => momentCell(m, h)).join('')}</tr>`).join('\n')}
+<tr><td>Dati inseriti nei moduli inviati a terzi</td>${c.sites.map(dataCell).join('')}</tr></table>
+<p class="muted">«Attivo» vuol dire che lo strumento scrive identificativi nel browser o invia dati; tra parentesi le ripetizioni in cui si è osservato (es. 3/3). I nomi portano alle schede con le prove.${[...label].some(([h, l]) => h !== l) ? ` ${[...label].map(([h, l]) => `${esc(l)} = ${esc(h)}`).join('; ')}.` : ''}</p>
+<p><strong>Cosa non è stato verificato.</strong> ${skipped ? `${esc(skipped)} ` : ''}${c.reviewed ? (c.unverified ? `${c.unverified === 1 ? '1 scheda non è stata verificata da una persona ed è segnata' : `${c.unverified} schede non sono state verificate da una persona e sono segnate`} «non verificato». ` : 'Tutte le schede sono state riviste. ') : 'Le schede non sono state riviste da una persona. '}Gli altri limiti sono in <a href="#qa-6">Limiti in breve</a>.</p>`;
+}

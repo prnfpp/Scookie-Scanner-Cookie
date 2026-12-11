@@ -2,6 +2,17 @@
 
 ## Non rilasciato
 
+- **Rapporto pronto per la consegna al DPO e al cliente.**
+  - **Prima pagina con le risposte in breve**: per ogni sito, tracciamenti attivi prima della scelta, dopo il rifiuto e
+    dopo la revoca (con i fornitori e le ripetizioni, collegati alle schede), dati inseriti nei moduli inviati a terzi, e
+    cosa non è stato verificato (scenari non eseguiti, siti senza moduli compilati, schede non verificate).
+  - **Priorità come proposta tecnica**: accanto a ogni priorità, «Priorità tecnica proposta, qualificazione giuridica a
+    cura del DPO»; i riferimenti normativi delle schede sono «norme pertinenti indicate dallo strumento».
+  - **«Ripetuto in 3 ripetizioni su 3»** al posto di «confermato automaticamente», che si leggeva come verificato da una
+    persona. I `revisione.csv` già compilati con la nota precedente restano validi.
+  - **«Non verificato»**: nel rapporto rivisto le schede senza esito o «da verificare» sono segnate così, anche nei fatti
+    della Parte A; il rapporto non rivisto lo dichiara in testa.
+
 - **Correzioni dalla revisione esterna del rapporto conte.it (10/12/2026).**
   - **Percorso registrato, campi con maschera** (causa del replay fermo al passo 3 su conte.it): la data di nascita
     della home usa Inputmask, che scrive il valore con eventi non dell'utente; il registratore li scartava e il percorso

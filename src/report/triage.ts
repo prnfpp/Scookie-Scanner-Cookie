@@ -11,10 +11,18 @@ import { hostOf as host } from '../util/domains.js';
 export interface Triage {
   verifica: 'automatica' | 'da guardare';
   motivo: string;
+  /** Ripetizioni automatiche in cui il fatto si è osservato (tutte), per le schede a verifica automatica. */
+  ripetizioni?: number;
 }
 
-/** Prefisso della nota delle schede confermate dal tool: distingue la conferma automatica da quella di una persona. */
-export const AUTO_NOTE = 'Confermato automaticamente';
+/**
+ * Nota delle schede confermate dal tool: dice il fatto (ripetuto in tutte le ripetizioni), non "confermato", che chi
+ * legge intende come verificato da una persona. Distingue la conferma automatica da quella di una persona.
+ */
+export const autoNote = (of: number) => `Ripetuto in ${of} ripetizioni su ${of}, senza cautele sulla prova`;
+/** Prefisso delle note automatiche delle versioni precedenti, ancora riconosciuto nei revisione.csv già compilati. */
+const LEGACY_AUTO_NOTE = 'Confermato automaticamente';
+export const isAutoNote = (nota: string) => nota.startsWith(LEGACY_AUTO_NOTE) || /^Ripetuto in \d+ ripetizioni su \d+/.test(nota);
 
 /** Regole in cui il tool riconosce un valore o una forma che va controllato a vista, anche se ripetuto. */
 const LOOK: Record<string, string> = {
@@ -68,5 +76,5 @@ export function triage(f: Finding): Triage {
   }
   if (reasons.size) return { verifica: 'da guardare', motivo: [...reasons].map(([r, w]) => (w.length ? `${r} (${w.join('; ')})` : r)).join('; ') };
   const of = Math.max(...parts.map((p) => p.repeats?.of ?? 0));
-  return { verifica: 'automatica', motivo: `osservato in tutte le ${of} ripetizioni automatiche, senza cautele sulla prova` };
+  return { verifica: 'automatica', motivo: `osservato in tutte le ${of} ripetizioni automatiche, senza cautele sulla prova`, ripetizioni: of };
 }
