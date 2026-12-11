@@ -51,11 +51,11 @@ export class ProgressTracker {
   }
 
   /** Una sessione in più (ripetizione per banner assente o connessione caduta). */
-  extra(site: string) {
+  extra(site: string, manual = false) {
     const s = this.p.sites.find((x) => x.site === site);
     if (s) s.total++;
     this.p.total++;
-    this.autoLeft++;
+    if (!manual) this.autoLeft++;
     this.send();
   }
 

@@ -9,6 +9,11 @@
     segna come compilato dai tasti premuti (o dall'incolla) e il valore si registra all'uscita. Nel replay, se il campo
     non contiene il valore inserito tutto insieme, lo si riscrive un tasto alla volta. **I percorsi registrati prima di
     questa correzione vanno registrati di nuovo.**
+  - **Prova del percorso registrato**: subito dopo le navigazioni manuali, e prima di salvarlo, il percorso si rigioca
+    una volta mentre l'operatore è al computer. Se si ferma: passo, testo della pagina e schermata nel registro, e una
+    nuova navigazione per registrarlo di nuovo; se anche questa non si rigioca, il percorso non si salva e le
+    ripetizioni si fanno a mano subito, contate come ripetizioni (`manual.repeated`). Un percorso salvato in un audit
+    precedente si prova all'inizio: se non si rigioca più si torna alla navigazione manuale.
   - **Percorso registrato**: con più elementi uguali (es. una copia nascosta per dispositivi mobili) si usa quello
     visibile, non il primo nel codice della pagina. Se l'elemento manca, il motivo dice se è nascosto o assente e se la
     pagina è rimasta su un sito diverso da quello della registrazione (il passo precedente non ha portato avanti).

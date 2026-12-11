@@ -552,7 +552,7 @@ export const maxLevel = (a: EvidenceLevel | null, b: EvidenceLevel | null): Evid
  * Sessione automatica ripetuta: tutte tranne la navigazione manuale (fatta una volta, da una persona). Il percorso
  * registrato si rigioca in automatico in ogni ripetizione e conta come le altre sessioni automatiche.
  */
-export const isRepeatedSession = (s: SessionResult) => !s.manual;
+export const isRepeatedSession = (s: SessionResult) => !s.manual || !!s.manual.repeated;
 
 /** Sessioni di un sito in cui il momento è osservabile. */
 export function momentSessions(sessions: SessionResult[], site: string, moment: RepeatMoment): SessionResult[] {

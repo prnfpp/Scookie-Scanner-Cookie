@@ -83,7 +83,11 @@ test('percorso della navigazione manuale rigiocato già nella stessa esecuzione:
   const f = expandFindings(result.findings).find((x) => x.ruleId === 'attivazione-dopo-rifiuto' && x.site.includes('sito-a.test'))!;
   assert.ok(f.repeats && !f.repeats.manual, JSON.stringify(f.repeats));
   assert.equal(f.repeats!.of, 2);
-  assert.ok(logs.some((l) => /Percorso registrato \(3 passi\) salvato .*si rigioca in automatico 2 volte in questa esecuzione/.test(l)), logs.join('\n'));
+  // provato subito, mentre l'operatore è al computer, e salvato solo dopo la prova riuscita
+  assert.ok(logs.some((l) => /prova del percorso riuscita/.test(l)), logs.join('\n'));
+  assert.ok(logs.some((l) => /Percorso registrato \(3 passi\) provato e salvato .*si rigioca in automatico 2 volte in questa esecuzione/.test(l)), logs.join('\n'));
+  // la prova non è una sessione della rilevazione
+  assert.ok(!result.sessions.some((x) => x.id.startsWith('PROVA_')));
 });
 
 test('navigazioni manuali eseguite prima delle sessioni automatiche', () => {
