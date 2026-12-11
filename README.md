@@ -363,6 +363,7 @@ Una cartella per esecuzione (`runs/<data>_<cliente>/`):
 | `cookie.csv`, `storage.csv`, `richieste.csv`, `sessioni.csv` | dati grezzi per sessione (separatore `;`, si aprono in Excel) |
 | `confronto-dichiarati.csv` | confronto tra elementi osservati ed elenco dichiarato |
 | `rilievi.csv` | elenco dei rilievi |
+| `registro.txt` | registro dell'audit: le stesse righe mostrate a schermo o nell'interfaccia (non entra nelle impronte e non si consegna) |
 | `revisione.csv` | modulo per la revisione delle schede (triage del tool in `verifica` e `motivo`, esito e nota; le schede solide arrivano confermate automaticamente); con `revisione` produce `report-rivisto.html`, `report-rivisto-interattivo.html`, `report-rivisto.pdf` e `revisione-applicata.json` (impronte) |
 | `dati.json` | tutti i dati in formato strutturato |
 | `evidenze/` | screenshot e HAR per sessione, compressi (`.har.gz`: su Mac un doppio clic restituisce il `.har`). I HAR conservano sempre i corpi delle richieste; i corpi delle risposte (per default solo i testuali fino a 512 KB: vedi `report.harContenuti`) restano solo per le sessioni citate nelle schede. Con `report.harCompressi: false` i HAR restano interi e non compressi. In `evidenze/rilievi/` le prove con il numero della rilievi nel nome (`R-003_…png`) |

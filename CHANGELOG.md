@@ -2,6 +2,14 @@
 
 ## Non rilasciato
 
+- **Registro dell'audit in `registro.txt`** nella cartella della rilevazione: le stesse righe mostrate a schermo o
+  nell'interfaccia (percorso registrato, revisione, attribuzioni, errori dello strumento). Non entra nelle impronte e
+  non si consegna.
+- **Percorso registrato: clic su finestre comparse solo durante la registrazione.** Se l'elemento di un clic non compare
+  e il passo successivo è già disponibile (es. il promemoria «Procedi» di conte.it), il clic si salta invece di
+  interrompere il percorso; i clic saltati sono nel registro e nel metodo del rapporto.
+- **Controllo del tono**: i testi del sito citati tra «» (centro preferenze, cookie policy) non si controllano.
+
 - **Ripetibilità coerente, Parte A completa, storage dopo la scelta, revisione con triage (rilevazione conte.it 09/12/2026).**
   - **Una sola fonte di ripetibilità** (`repeatsFor`) per Mappa, fatti principali, schede e colonna «osservato» di
     `rilievi.csv`: una ripetizione conta solo se ha il livello di prova dichiarato; «prima della scelta» in tutte le
