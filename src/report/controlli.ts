@@ -77,7 +77,8 @@ const TONE: [RegExp, string][] = [
 const DISCLAIMER = /(?:non\s+(?:contiene|è|valuta|indica|esprime)[^.]*?(?:conformità|correttiv\w+|correzion\w+|giudizi\w*))|(?:né\s+indicazioni\s+correttive)/gi;
 
 export function lintTone(text: string): { frase: string; motivo: string }[] {
-  const clean = text.replace(DISCLAIMER, ' ');
+  // i testi citati tra «» sono del sito (centro preferenze, cookie policy), non del rapporto: non si controllano
+  const clean = text.replace(/«[^»]*»/g, '« »').replace(DISCLAIMER, ' ');
   const out: { frase: string; motivo: string }[] = [];
   for (const [re, motivo] of TONE) {
     const m = re.exec(clean);

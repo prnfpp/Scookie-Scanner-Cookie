@@ -131,9 +131,10 @@ export function attributeByHost(sessions: SessionResult[]): Attribution {
       out.push(part);
     }
     const kind = s.manual ? 'la navigazione manuale' : s.replay ? 'il percorso registrato' : 'la sessione';
+    const entered = s.replay && !s.manual ? 'entrato' : 'entrata';
     if (!ownVisited.length) {
       notes.push(
-        `${s.id}: ${kind} non è mai entrata su ${siteHost} (pagine visitate solo su ${offHosts.join(', ')}). I fatti osservati sono attribuiti a ${offHosts.join(', ')}; per descrivere ${siteHost} va rifatta partendo da ${siteHost}.`,
+        `${s.id}: ${kind} non è mai ${entered} su ${siteHost} (pagine visitate solo su ${offHosts.join(', ')}). I fatti osservati sono attribuiti a ${offHosts.join(', ')}; per descrivere ${siteHost} va ${s.replay && !s.manual ? 'rifatto' : 'rifatta'} partendo da ${siteHost}.`,
       );
       continue;
     }
