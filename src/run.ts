@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { trimHar } from './browser/har.js';
 import { basename, dirname, join, relative } from 'node:path';
@@ -73,6 +73,9 @@ export class AuditStopped extends Error {
 
 /** File scritto nella cartella di un audit interrotto, per chi la apre in seguito. */
 export const STOPPED_FILE = 'INTERROTTO.txt';
+
+/** Registro dell'audit nella cartella della rilevazione: le stesse righe mostrate a schermo. */
+export const LOG_FILE = 'registro.txt';
 
 export interface RunResult {
   runDir: string;
@@ -418,10 +421,19 @@ export async function runAudit(loaded: LoadedConfig, opts: RunOptions = {}): Pro
 
 async function runAuditInner(loaded: LoadedConfig, opts: RunOptions, config: AuditConfig): Promise<RunResult> {
   const progress = new ProgressTracker(opts.onProgress ?? (() => {}), 30 + (opts.pdf ?? config.report.pdf ? 20 : 0) + 5 * config.siti.length);
-  const log = opts.log ?? ((m: string) => console.log(m));
   const startedAt = new Date().toISOString();
   const runDir = join(opts.outDir ?? loaded.resolvePath(config.output), `${timestampForPath()}_${slug(config.cliente, 40)}`);
   mkdirSync(join(runDir, 'evidenze'), { recursive: true });
+  // Il registro si scrive anche nella cartella della rilevazione (registro.txt): resta consultabile dopo l'audit
+  const baseLog = opts.log ?? ((m: string) => console.log(m));
+  const log = (m: string) => {
+    baseLog(m);
+    try {
+      appendFileSync(join(runDir, LOG_FILE), `${m}\n`);
+    } catch {
+      // cartella non scrivibile: resta il registro a schermo
+    }
+  };
   log(`Cartella esecuzione: ${runDir}`);
 
   const normsPath = config.norme ? loaded.resolvePath(config.norme) : DEFAULT_NORMS_FILE;
@@ -1133,7 +1145,8 @@ async function finishRun(
 
   const ocdPath = fileURLToPath(new URL('../../data/vendor/open-cookie-database.csv', import.meta.url));
   // revisione.csv è un modulo da compilare dopo l'esecuzione: non entra nelle impronte (lo traccia revisione-applicata.json)
-  const allFiles = await hashFiles(runDir, listFiles(runDir).filter((p) => p !== 'manifest.json' && p !== REVIEW_FILE));
+  // il registro si scrive fino alla fine: non ha impronta nel manifest
+  const allFiles = await hashFiles(runDir, listFiles(runDir).filter((p) => p !== 'manifest.json' && p !== REVIEW_FILE && p !== LOG_FILE));
   const manifest = {
     strumento: { nome: 'scookie', versione: TOOL_VERSION, commit: TOOL_COMMIT },
     ...(o.regeneratedAt ? { rigenerato: o.regeneratedAt } : {}),

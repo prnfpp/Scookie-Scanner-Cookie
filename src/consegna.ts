@@ -7,7 +7,7 @@ import { registerTypedEntry, scrubTypedValues, setTestData, typedTestData, type 
 import { timestampForPath } from './util/misc.js';
 import { findingKey } from './report/html.js';
 import { applyReview, readReview, REVIEW_FILE } from './report/review.js';
-import { blockingErrors, COLLECTED_FILE, loadCollected, regenerateRun, registerTypedFromCollected, type RunResult } from './run.js';
+import { blockingErrors, COLLECTED_FILE, LOG_FILE, loadCollected, regenerateRun, registerTypedFromCollected, type RunResult } from './run.js';
 
 /** File prodotti dal rapporto: nella copia si rifanno (come in "rigenera"). La revisione (revisione.csv) si tiene a parte. */
 const DERIVED = /^(report|report-rivisto)(-interattivo)?\.(html|pdf)$|^(dati|riepilogo|manifest|revisione-applicata)\.json$|^manifest\.json\.sha256$|\.csv$|^confronto-.*\.html$/;
@@ -64,7 +64,8 @@ export async function deliverRun(runDir: string, o: { pdf?: boolean; log?: (m: s
       review = scrubTypedValues(readFileSync(file, 'utf8'));
       continue;
     }
-    if (DERIVED.test(name) || rel.startsWith(join('evidenze', 'rilievi')) || name === COLLECTED_FILE || name === '.DS_Store') continue;
+    // il registro dell'audit è di lavoro, non si consegna
+    if (DERIVED.test(name) || rel.startsWith(join('evidenze', 'rilievi')) || name === COLLECTED_FILE || name === '.DS_Store' || rel === LOG_FILE) continue;
     const dest = join(target, rel);
     mkdirSync(join(dest, '..'), { recursive: true });
     if (/\.har\.gz$/i.test(name)) {

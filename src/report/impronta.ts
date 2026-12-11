@@ -11,7 +11,7 @@ export const FINGERPRINT_RULE =
   'SHA-256 dell\'elenco, ordinato per percorso, delle righe «percorso␣␣sha256» di tutti i file della cartella tranne i rapporti (report*.html, report*.pdf), manifest.json, manifest.json.sha256, revisione.csv e revisione-applicata.json';
 
 /** File che non entrano nell'impronta delle prove: i rapporti e le tracce che dipendono da essa. */
-export const NOT_IN_FINGERPRINT = /^(report(-rivisto)?(-interattivo)?\.(html|pdf)|manifest\.json(\.sha256)?|revisione\.csv|revisione-applicata\.json)$/;
+export const NOT_IN_FINGERPRINT = /^(report(-rivisto)?(-interattivo)?\.(html|pdf)|manifest\.json(\.sha256)?|revisione\.csv|revisione-applicata\.json|registro\.txt)$/;
 
 export function evidenceFingerprint(files: { path: string; sha256: string }[]): { sha256: string; files: number } {
   const list = files.filter((f) => !NOT_IN_FINGERPRINT.test(f.path)).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));

@@ -72,7 +72,11 @@ test('navigazione manuale: registrata come una sessione, con le pagine percorse 
   // il tracciamento dopo il rifiuto durante la navigazione manuale è rilevato come nelle sessioni automatiche
   assert.ok(expandFindings(result.findings).some((f) => f.ruleId === 'attivazione-dopo-rifiuto' && f.scenario === 'rifiuta'));
   const html = readFileSync(join(result.runDir, 'report.html'), 'utf8');
-  assert.match(html, /Navigazione manuale<\/strong> — sessione .*-manuale, scenario "rifiuta", conclusa dall'operatore/);
+  assert.match(html, /Navigazione manuale<\/strong> — sessione .*-manuale, scenario "rifiuta", conclusa dall'operatore/);  // il registro dell'audit resta nella cartella della rilevazione, con le stesse righe mostrate a schermo
+  const registro = readFileSync(join(result.runDir, 'registro.txt'), 'utf8');
+  assert.match(registro, /Percorso registrato \(\d+ passi\) salvato/);
+  assert.match(registro, /^Revisione: /m);
+  assert.ok(!(JSON.parse(readFileSync(join(result.runDir, 'manifest.json'), 'utf8')).file as { path: string }[]).some((f) => f.path === 'registro.txt'));
 });
 
 test('percorso della navigazione manuale rigiocato già nella stessa esecuzione: i fatti diventano ripetibili', () => {
