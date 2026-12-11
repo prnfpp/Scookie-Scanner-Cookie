@@ -125,3 +125,33 @@ test('C2: replay che ritrova il campo dall\'etichetta, riscrive il valore se il 
     await browser.close();
   }
 });
+
+test('C2b: replay che salta il clic su una finestra comparsa solo durante la registrazione e prosegue', async () => {
+  const { replayJourney } = await import('../src/browser/replay.js');
+  const pageHtml = `<!doctype html><html lang="it"><body><h1>Preventivo</h1>
+<label for="t">Targa</label><input id="t" name="targa">
+<div id="modale" style="display:none"><a class="kl-modal-btn" aria-label="Procedi" href="#">Procedi</a></div>
+<button id="avanti" onclick="location.href='/passo2'">Avanti</button></body></html>`;
+  const step2 = '<!doctype html><html lang="it"><body><h1>Dati del veicolo</h1></body></html>';
+  const browser = await chromium.launch();
+  try {
+    const ctx = await browser.newContext();
+    await ctx.route('http://replay.test/**', (r) => r.fulfill({ contentType: 'text/html', body: new URL(r.request().url()).pathname === '/passo2' ? step2 : pageHtml }));
+    const page = await ctx.newPage();
+    await page.goto('http://replay.test/');
+    const collector = { snapshot: async () => {}, currentUrl: '' } as never;
+    const steps: RecordedStep[] = [
+      { type: 'fill', css: '#t', text: 'Targa', tag: 'input', value: 'AA123BB', url: 'http://replay.test/' },
+      { type: 'click', css: 'a.kl-modal-btn[aria-label="Procedi"]', text: 'Procedi', tag: 'a', url: 'http://replay.test/' },
+      { type: 'click', css: '#avanti', text: 'Avanti', tag: 'button', url: 'http://replay.test/' },
+    ];
+    const r = await replayJourney(page, collector, { site: 'http://replay.test/', start: 'http://replay.test/', savedAt: '', fromSession: 'S001', steps });
+    assert.equal(r.stoppedAt, undefined);
+    assert.equal(r.stepsDone, 3);
+    assert.equal(r.skipped?.length, 1);
+    assert.match(r.skipped![0], /passo 2 .*Procedi.*non comparso/);
+    assert.ok(r.pages.includes('http://replay.test/passo2'));
+  } finally {
+    await browser.close();
+  }
+});

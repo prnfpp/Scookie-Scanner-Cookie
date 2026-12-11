@@ -41,6 +41,11 @@ export interface ReplayOutcome {
   seconds: number;
   /** Valori inseriti nei campi durante il percorso (i dati di prova registrati), per riconoscerli nelle richieste. */
   fills?: { value: string; hint: string }[];
+  /**
+   * Clic saltati perché l'elemento non è comparso mentre il passo successivo era già disponibile: finestre che il sito
+   * mostra solo in certe visite (promemoria, avvisi), apparse durante la registrazione e non nel rigioco.
+   */
+  skipped?: string[];
   /** Pagina in cui il percorso si è fermato e inizio del suo testo visibile: dice se il sito ha mostrato un'altra schermata. */
   stopPage?: { url: string; text: string };
 }
@@ -243,6 +248,7 @@ export async function replayJourney(page: Page, collector: Collector, path: Reco
   let lastFilled: Locator | null = null;
   let retyped = 0;
   let stopPage: ReplayOutcome['stopPage'];
+  const skipped: string[] = [];
   try {
     for (const [i, step] of path.steps.entries()) {
       if (cur.isClosed()) cur = context.pages().filter((p) => !p.isClosed()).pop() ?? cur;
@@ -270,6 +276,19 @@ export async function replayJourney(page: Page, collector: Collector, path: Reco
         const again = await locate(cur, step, 10000);
         if (again && (await again.isVisible().catch(() => false))) retyped++;
         el = again ?? el;
+      }
+      // Clic su un elemento che non compare (finestra mostrata solo durante la registrazione): se il passo successivo è
+      // già disponibile, il clic non serve a proseguire e si salta invece di fermare il percorso
+      if (step.type === 'click' && (!el || !(await el.isVisible().catch(() => false)))) {
+        const next = path.steps[i + 1];
+        if (next && next.type !== 'indietro' && !next.secret) {
+          const nextEl = await locate(cur, next, 5000);
+          if (nextEl && (await nextEl.isVisible().catch(() => false))) {
+            skipped.push(`${describe(step, i)}: elemento non comparso, passo successivo disponibile`);
+            done++;
+            continue;
+          }
+        }
       }
       if (!el) {
         stoppedAt = `${describe(step, i)}: elemento non trovato`;
@@ -307,5 +326,5 @@ export async function replayJourney(page: Page, collector: Collector, path: Reco
     context.off('page', onPage);
   }
   const fills = recordedFills(path.steps, path.site);
-  return { pages, stepsDone: done, stepsTotal: path.steps.length, ...(fills.length ? { fills } : {}), ...(stoppedAt ? { stoppedAt } : {}), ...(stopPage ? { stopPage } : {}), seconds: Math.round((Date.now() - started) / 1000), lastPage: cur };
+  return { pages, stepsDone: done, stepsTotal: path.steps.length, ...(fills.length ? { fills } : {}), ...(stoppedAt ? { stoppedAt } : {}), ...(stopPage ? { stopPage } : {}), ...(skipped.length ? { skipped } : {}), seconds: Math.round((Date.now() - started) / 1000), lastPage: cur };
 }

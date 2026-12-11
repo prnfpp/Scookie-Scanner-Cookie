@@ -257,7 +257,7 @@ export async function runSession(browser: Browser, plan: SessionPlan, env: Sessi
     const { lastPage, ...r } = await replayJourney(page, collector, plan.replay!);
     shotPage = lastPage;
     replay = { ...r, recordedAt: plan.replay!.savedAt, fromSession: plan.replay!.fromSession };
-    env.log?.(`    percorso registrato: ${r.stepsDone}/${r.stepsTotal} passi${r.stoppedAt ? `; interrotto al ${r.stoppedAt}` : ''}`);
+    env.log?.(`    percorso registrato: ${r.stepsDone}/${r.stepsTotal} passi${r.skipped?.length ? ` (${r.skipped.length} saltati: ${r.skipped.join('; ')})` : ''}${r.stoppedAt ? `; interrotto al ${r.stoppedAt}` : ''}`);
     if (r.stoppedAt) {
       const where = r.stopPage ? `; pagina mostrata: ${r.stopPage.url}${r.stopPage.text ? `, che inizia con «${r.stopPage.text.slice(0, 300)}»` : ''} (screenshot "3-percorso-interrotto")` : '';
       errors.push(`percorso registrato interrotto al ${r.stoppedAt}${where}: il sito può aver mostrato un'altra schermata (es. un valore non accettato) o essere cambiato; va controllato lo screenshot e, se serve, registrato di nuovo il percorso`);
