@@ -3,9 +3,17 @@
 ## Non rilasciato
 
 - **Correzioni dalla revisione esterna del rapporto conte.it (10/12/2026).**
-  - **Percorso registrato**: con più elementi uguali (es. «Procedi» nella scheda auto e in quella moto, o una copia
-    nascosta per dispositivi mobili) si usa quello visibile, non il primo nel codice della pagina. Se l'elemento manca,
-    il motivo dice se è presente ma nascosto (il passo precedente non ha avuto effetto) o assente dalla pagina.
+  - **Percorso registrato, campi con maschera** (causa del replay fermo al passo 3 su conte.it): la data di nascita
+    della home usa Inputmask, che scrive il valore con eventi non dell'utente; il registratore li scartava e il percorso
+    non conteneva la data, così il sito mostrava l'avviso «Inserisci la targa… e la data di nascita». Ora il campo si
+    segna come compilato dai tasti premuti (o dall'incolla) e il valore si registra all'uscita. Nel replay, se il campo
+    non contiene il valore inserito tutto insieme, lo si riscrive un tasto alla volta. **I percorsi registrati prima di
+    questa correzione vanno registrati di nuovo.**
+  - **Percorso registrato**: con più elementi uguali (es. una copia nascosta per dispositivi mobili) si usa quello
+    visibile, non il primo nel codice della pagina. Se l'elemento manca, il motivo dice se è nascosto o assente e se la
+    pagina è rimasta su un sito diverso da quello della registrazione (il passo precedente non ha portato avanti).
+  - **Anomalie delle sessioni mai entrate nel loro sito** (es. il percorso interrotto su www): restano nella colonna
+    `errori` di `sessioni.csv`, prima sparivano con la sessione originale.
   - **Origine delle richieste (Initiator)**: lo script che ha avviato ogni richiesta, con la catena fino allo script che
     lo ha caricato (es. il contenitore GTM), è letto dal protocollo di Chromium: colonna `avviata_da` di
     `richieste.csv` e sezione «Da dove nasce» delle schede. Gli identificativi GTM si cercano anche negli script.

@@ -89,3 +89,51 @@ test('percorso registrato: con due pulsanti uguali si clicca quello visibile, no
     await browser.close();
   }
 });
+
+test('registratore: campo con maschera (valore scritto dalla libreria, eventi non dell\'utente) registrato all\'uscita', async () => {
+  const { RECORDER } = await import('../src/browser/replay.js');
+  const browser = await chromium.launch();
+  try {
+    const ctx = await browser.newContext();
+    const rec: { type: string; css: string; value?: string }[] = [];
+    await ctx.exposeBinding('__scookieRec', (_s, x) => void rec.push(x));
+    await ctx.addInitScript(RECORDER);
+    const page = await ctx.newPage();
+    // come Inputmask: il tasto è bloccato e il valore lo scrive lo script, con un evento "input" sintetico
+    // pagina servita come documento vero: il registratore si inietta a ogni nuovo documento (setContent non lo è)
+    await page.route('https://x.test/', (r) => r.fulfill({ contentType: 'text/html', body: html }));
+    const html = `<input id="data"><input id="altro"><script>
+      const d = document.getElementById('data'); let digits = '';
+      d.addEventListener('keydown', (e) => { if (/^\\d$/.test(e.key)) { e.preventDefault(); digits += e.key; d.value = digits.replace(/^(\\d{2})(\\d{0,2})(\\d{0,4}).*/, (m, a, b, c) => [a, b, c].filter(Boolean).join('/')); d.dispatchEvent(new Event('input', { bubbles: true })); } });
+    </script>`;
+    await page.goto('https://x.test/');
+    await page.locator('#data').click();
+    await page.keyboard.type('01011980');
+    await page.locator('#altro').click();
+    await page.waitForTimeout(200);
+    assert.deepEqual(rec.filter((r) => r.type === 'fill').map((r) => [r.css, r.value]), [['#data', '01/01/1980']]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('replay: un campo che non accetta il valore inserito tutto insieme si riscrive un tasto alla volta', async () => {
+  const { sameTyped } = await import('../src/browser/replay.js');
+  assert.ok(sameTyped('01/01/1980', '01-01-1980'));
+  assert.ok(!sameTyped('__/__/____', '01/01/1980'));
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    // il campo accetta solo cifre digitate: un valore inserito tutto insieme viene svuotato
+    await page.setContent(`<input id="data"><script>
+      const d = document.getElementById('data');
+      d.addEventListener('input', (e) => { if (e.inputType !== 'insertText') d.value = ''; });
+    </script>`);
+    const path: RecordedPath = { site: 'https://x.test/', start: 'https://x.test/', savedAt: '', fromSession: 'S1', steps: [{ type: 'fill', css: '#data', text: '', tag: 'input', value: '01/01/1980', url: 'https://x.test/' }] };
+    const r = await replayJourney(page, { currentUrl: '', snapshot: async () => {} } as never, path);
+    assert.equal(r.stepsDone, 1);
+    assert.equal(await page.locator('#data').inputValue(), '01/01/1980');
+  } finally {
+    await browser.close();
+  }
+});

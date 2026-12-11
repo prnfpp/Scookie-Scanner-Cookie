@@ -119,7 +119,9 @@ export function attributeByHost(sessions: SessionResult[]): Attribution {
         requests: s.requests.filter((_, i) => requestSite[i] === t),
         screenshots: s.screenshots.filter((e) => keepShot(e.label)),
         attributedFrom: { session: s.id, site: s.site },
-        errors: [],
+        // sessione mai entrata nel suo sito: la parte attribuita al primo sito visitato è l'unica che resta e porta
+        // le anomalie (es. percorso registrato interrotto), altrimenti sparirebbero da sessioni.csv
+        errors: !ownVisited.length && t === (firstSite ?? off[0]) ? s.errors : [],
         interaction:
           firstSite === t
             ? s.interaction

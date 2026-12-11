@@ -153,6 +153,15 @@ export const RECORDER = `(() => {
     const t = e.target;
     if (e.isTrusted && t instanceof Element && t.matches(TEXT_FIELD) && !t.closest(CONSENT)) dirty.add(t);
   }, true);
+  // Campi con maschera (es. Inputmask sulle date): la libreria blocca il tasto e scrive il valore da sé, con eventi
+  // "input" e "change" non generati dall'utente, che qui sopra si scartano. Il tasto premuto e l'incolla invece sono
+  // dell'utente: bastano a segnare il campo come compilato, il valore si legge poi all'uscita dal campo.
+  const markTyped = (e) => {
+    const t = e.target;
+    if (e.isTrusted && t instanceof Element && t.matches(TEXT_FIELD) && !t.closest(CONSENT)) dirty.add(t);
+  };
+  document.addEventListener('keydown', markTyped, true);
+  document.addEventListener('paste', markTyped, true);
   document.addEventListener('focusout', (e) => {
     const t = e.target;
     // dopo l'eventuale "change" del browser, che ha già registrato il valore
@@ -212,6 +221,12 @@ async function locate(page: Page, step: RecordedStep, timeout: number): Promise<
   return (await hidden.count().catch(() => 0)) ? hidden : null;
 }
 
+/** Il campo contiene il valore scritto, a meno di separatori e segnaposto della maschera (es. "01/01/1980" e "01/01/1980"). */
+export const sameTyped = (got: string, want: string) => {
+  const norm = (v: string) => v.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+  return norm(got) === norm(want);
+};
+
 /**
  * Perché l'elemento non c'è, per chi deve rifare la registrazione: presente ma nascosto (il passo precedente non ha
  * prodotto l'effetto atteso, es. un campo non validato) oppure assente dalla pagina (pagina o modulo diversi).
@@ -219,8 +234,18 @@ async function locate(page: Page, step: RecordedStep, timeout: number): Promise<
 async function notFoundHint(page: Page, step: RecordedStep): Promise<string> {
   const byCss = await page.locator(step.css).count().catch(() => 0);
   const byText = step.type === 'click' && step.text ? await page.getByText(step.text, { exact: true }).count().catch(() => 0) : 0;
-  if (byCss || byText) return ` (presente nella pagina ma non visibile: ${byCss} con il selettore registrato, ${byText} con il testo; il passo precedente può non aver prodotto l'effetto atteso)`;
-  return ` (assente dalla pagina ${maskPii(page.url()).slice(0, 120)})`;
+  // il passo era su un altro sito o su un'altra pagina: il percorso non è andato avanti (es. un campo non accettato)
+  const hostOfUrl = (u: string) => {
+    try {
+      return new URL(u).hostname;
+    } catch {
+      return '';
+    }
+  };
+  const wrongSite = step.url && hostOfUrl(step.url) && hostOfUrl(step.url) !== hostOfUrl(page.url());
+  const where = wrongSite ? `; durante la registrazione il passo era su ${hostOfUrl(step.url)}, ora la pagina è ancora su ${hostOfUrl(page.url())}: il passo precedente non ha portato avanti (un campo non accettato, un avviso del sito o un passo non registrato)` : '';
+  if (byCss || byText) return ` (presente nella pagina ma non visibile: ${byCss} con il selettore registrato, ${byText} con il testo${where})`;
+  return ` (assente dalla pagina ${maskPii(page.url()).slice(0, 120)}${where})`;
 }
 
 const describe = (s: RecordedStep, i: number) => `passo ${i + 1} (${s.type} su ${s.text ? `"${s.text}"` : s.css})`;
@@ -304,7 +329,16 @@ export async function replayJourney(page: Page, collector: Collector, path: Reco
       try {
         if (step.type === 'click') await el.click({ timeout: 10000 }).catch(() => el.click({ timeout: 5000, force: true }));
         else if (step.type === 'fill') {
-          await el.fill(step.value ?? '', { timeout: 10000 });
+          const want = step.value ?? '';
+          await el.fill(want, { timeout: 10000 });
+          // Campo con maschera o con verifica sui tasti: il valore inserito tutto insieme può essere rifiutato o
+          // riformattato male. Se il campo non contiene ciò che si è scritto, lo si riscrive un tasto alla volta.
+          if (want && !sameTyped(await el.inputValue({ timeout: 5000 }).catch(() => ''), want)) {
+            await el.fill('', { timeout: 5000 }).catch(() => {});
+            await el.click({ timeout: 5000 }).catch(() => {});
+            await el.pressSequentially(want, { delay: 60, timeout: 15000 }).catch(() => {});
+            retyped++;
+          }
           lastFilled = el;
         }
         else if (step.type === 'select') await el.selectOption(step.value ?? '', { timeout: 10000 });

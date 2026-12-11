@@ -108,10 +108,12 @@ test('attribuzione per host: una navigazione mai entrata nel sito non lo descriv
     cookies: [cookie('_gtmeec', 'https://www.esempio.test/')],
     requests: [req('https://www.esempio.test/cani/')],
   });
-  const { sessions, notes } = attributeByHost([s]);
+  const { sessions, notes } = attributeByHost([{ ...s, errors: ['percorso registrato interrotto al passo 3'] }]);
   assert.equal(sessions.length, 1);
   assert.equal(sessions[0].site, 'https://www.esempio.test');
   assert.match(notes[0], /non è mai entrata su cani\.esempio\.test/);
+  // la sessione originale sparisce: le sue anomalie restano nella parte attribuita (colonna errori di sessioni.csv)
+  assert.deepEqual(sessions[0].errors, ['percorso registrato interrotto al passo 3']);
 });
 
 test('attribuzione per host: www e il sito senza www sono lo stesso sito; le sessioni automatiche restano intatte', () => {
