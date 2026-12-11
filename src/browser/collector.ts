@@ -8,6 +8,53 @@ import { preview, withTimeout } from '../util/misc.js';
 
 /** Attesa massima per leggere lo storage di un frame. */
 const FRAME_TIMEOUT_MS = 5000;
+/** Scarto massimo tra l'evento del protocollo di Chromium e quello di Playwright per la stessa richiesta. */
+const INITIATOR_MATCH_MS = 5000;
+
+interface CdpCallFrame {
+  url: string;
+  functionName: string;
+  lineNumber: number;
+}
+interface CdpStack {
+  callFrames: CdpCallFrame[];
+  parent?: CdpStack;
+}
+interface CdpRequestWillBeSent {
+  request: { url: string };
+  initiator: { type: string; url?: string; lineNumber?: number; stack?: CdpStack };
+}
+
+/** Indirizzo di uno script per il rapporto: dati personali mascherati, lunghezza contenuta. */
+const scriptUrl = (u: string) => {
+  const m = maskPii(u);
+  return m.length > 160 ? `${m.slice(0, 159)}…` : m;
+};
+
+/**
+ * Riassunto dell'«Initiator» di Chromium: tipo e script coinvolti, dal più interno (quello che ha inviato la richiesta)
+ * al più esterno (es. il contenitore di Google Tag Manager che lo ha caricato). Solo script con un indirizzo http(s).
+ */
+export function summarizeInitiator(init: CdpRequestWillBeSent['initiator'] | undefined): RequestRecord['initiator'] | undefined {
+  if (!init) return undefined;
+  const frames: CdpCallFrame[] = [];
+  for (let st: CdpStack | undefined = init.stack; st && frames.length < 50; st = st.parent) frames.push(...st.callFrames);
+  const scripts: string[] = [];
+  let first: { fn?: string; line?: number } | undefined;
+  for (const f of frames) {
+    if (!/^https?:/.test(f.url)) continue;
+    if (!first) first = { ...(f.functionName ? { fn: f.functionName } : {}), line: f.lineNumber + 1 };
+    const u = scriptUrl(f.url);
+    if (!scripts.includes(u)) scripts.push(u);
+    if (scripts.length >= 4) break;
+  }
+  if (!scripts.length && init.url && /^https?:/.test(init.url)) {
+    scripts.push(scriptUrl(init.url));
+    if (init.lineNumber != null) first = { line: init.lineNumber + 1 };
+  }
+  if (!scripts.length) return undefined;
+  return { type: init.type, scripts, ...(first?.fn ? { fn: first.fn } : {}), ...(first?.line ? { line: first.line } : {}) };
+}
 import { detectPii, maskPii, maskValue, personalNameTerm } from '../util/pii.js';
 import { SENTRY_INGEST } from '../classify/enrich.js';
 
@@ -40,7 +87,7 @@ export class Collector {
   choiceEpoch: number | null = null;
   private stageBeforeChoice: Stage = 'caricamento';
   currentUrl = '';
-  readonly requests: (RequestRecord & { epoch: number })[] = [];
+  readonly requests: (RequestRecord & { epoch: number; rawUrl: string })[] = [];
   private readonly cookies = new Map<string, CookieRecord>();
   /** Ultimo valore e scadenza visti per ogni cookie: un cambiamento dopo la scelta è una nuova scrittura. */
   private readonly cookieState = new Map<string, string>();
@@ -125,7 +172,39 @@ export class Collector {
       });
   }
 
+  /**
+   * Script che ha avviato ogni richiesta (la colonna «Initiator» degli strumenti per sviluppatori), letto dal protocollo
+   * di Chromium per indirizzo completo. Si abbina alle richieste in `results()`, nell'ordine e con un margine di tempo:
+   * le due fonti di eventi sono indipendenti. Solo la pagina principale e gli iframe dello stesso processo; con un
+   * browser diverso da Chromium l'origine resta non disponibile.
+   */
+  private readonly initiators = new Map<string, { epoch: number; init: NonNullable<RequestRecord['initiator']> }[]>();
+
+  private async watchInitiators(p: Page) {
+    try {
+      const cdp = await this.context.newCDPSession(p);
+      cdp.on('Network.requestWillBeSent', (e: CdpRequestWillBeSent) => {
+        if (this.paused) return;
+        const init = summarizeInitiator(e.initiator);
+        if (!init) return;
+        const list = this.initiators.get(e.request.url) ?? [];
+        list.push({ epoch: Date.now(), init });
+        this.initiators.set(e.request.url, list);
+      });
+      await cdp.send('Network.enable');
+    } catch {
+      // browser senza protocollo Chromium o pagina già chiusa: l'origine delle richieste resta non disponibile
+    }
+  }
+
+  private readonly initiatorSetup: Promise<void>[] = [];
+  /** Attende che la lettura dell'origine delle richieste sia attiva sulle schede aperte (da chiamare prima della prima visita). */
+  async ready() {
+    await Promise.all(this.initiatorSetup);
+  }
+
   private watch(p: Page) {
+    this.initiatorSetup.push(this.watchInitiators(p));
     p.on('framenavigated', (f) => {
       if (f === p.mainFrame()) {
         this.committedTop.set(p, f.url());
@@ -260,10 +339,11 @@ export class Collector {
     const host = parsed.hostname.toLowerCase();
     const party = this.party.party(host);
     const now = Date.now();
-    const rec: RequestRecord & { epoch: number } = {
+    const rec: RequestRecord & { epoch: number; rawUrl: string } = {
       seq: ++this.seq,
       at: new Date(now).toISOString(),
       epoch: now,
+      rawUrl: url,
       msFromChoice: null,
       // dati personali nell'indirizzo: nei dati e nel report solo mascherati (il valore completo resta nel HAR)
       url: maskPii(url),
@@ -422,8 +502,16 @@ export class Collector {
   results() {
     const choice = this.choiceEpoch;
     const revoke = this.revokeEpoch;
-    const requests: RequestRecord[] = this.requests.map(({ epoch, ...r }) => ({
+    // origine di ogni richiesta: la prima registrazione non ancora usata con lo stesso indirizzo, entro pochi secondi
+    const used = new Set<object>();
+    const initiatorOf = (rawUrl: string, epoch: number) => {
+      const hit = this.initiators.get(rawUrl)?.find((x) => !used.has(x) && Math.abs(x.epoch - epoch) < INITIATOR_MATCH_MS);
+      if (hit) used.add(hit);
+      return hit?.init;
+    };
+    const requests: RequestRecord[] = this.requests.map(({ epoch, rawUrl, ...r }) => ({
       ...r,
+      ...((i) => (i ? { initiator: i } : {}))(initiatorOf(rawUrl, epoch)),
       msFromChoice: choice === null ? null : epoch - choice,
       ...(revoke !== null && epoch >= revoke ? { msFromRevoke: epoch - revoke } : {}),
       ...(this.revokeNavEpoch !== null && epoch >= this.revokeNavEpoch ? { afterRevokeNav: true } : {}),

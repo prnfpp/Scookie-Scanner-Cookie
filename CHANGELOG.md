@@ -2,6 +2,20 @@
 
 ## Non rilasciato
 
+- **Correzioni dalla revisione esterna del rapporto conte.it (10/12/2026).**
+  - **Percorso registrato**: con più elementi uguali (es. «Procedi» nella scheda auto e in quella moto, o una copia
+    nascosta per dispositivi mobili) si usa quello visibile, non il primo nel codice della pagina. Se l'elemento manca,
+    il motivo dice se è presente ma nascosto (il passo precedente non ha avuto effetto) o assente dalla pagina.
+  - **Origine delle richieste (Initiator)**: lo script che ha avviato ogni richiesta, con la catena fino allo script che
+    lo ha caricato (es. il contenitore GTM), è letto dal protocollo di Chromium: colonna `avviata_da` di
+    `richieste.csv` e sezione «Da dove nasce» delle schede. Gli identificativi GTM si cercano anche negli script.
+  - **Revoca come il rifiuto**: la priorità non scende più a «bassa»; la revoca che non interrompe il tracciamento
+    pesa come il mancato blocco al rifiuto (art. 7.3 GDPR).
+  - **Dati del modulo solo dopo l'accettazione**: scheda distinta da quella del rifiuto, con testo e norme propri
+    (art. 5 e 6 GDPR: minimizzazione e base giuridica, non consenso ai cookie). Caso `dopoAccettazione` in `norme.yaml`.
+  - **Elementi tecnici solo dopo il consenso**: la scheda nomina il sito e dice se su un altro sito dello stesso
+    dominio lo stesso elemento compare già prima della scelta (es. FPGSID su www e su app).
+
 - **Ripetibilità coerente, Parte A completa, storage dopo la scelta, revisione con triage (rilevazione conte.it 09/12/2026).**
   - **Una sola fonte di ripetibilità** (`repeatsFor`) per Mappa, fatti principali, schede e colonna «osservato» di
     `rilievi.csv`: una ripetizione conta solo se ha il livello di prova dichiarato; «prima della scelta» in tutte le

@@ -305,9 +305,10 @@ test('scenario revoca: link nel footer e cookie rimasti; sito senza modo di revo
   assert.equal(b.revocation?.outcome, 'eseguita');
   assert.match(b.revocation!.how, /Impostazioni cookie/);
   assert.ok(b.revocation!.remaining.some((c) => c.startsWith('_ga')));
-  // dopo la revoca si ripete solo il comportamento del rifiuto (cookie Hotjar riscritto): accorpato, priorità bassa
+  // dopo la revoca si ripete il comportamento del rifiuto (cookie Hotjar riscritto): stessa causa, ma la revoca resta
+  // senza effetto e la priorità non si abbassa (art. 7.3 GDPR)
   const afterRevoke = expandFindings(result.findings).filter((f) => f.ruleId === 'attivazione-dopo-revoca' && f.site.includes('www.sito-b.test'));
-  assert.ok(afterRevoke.every((f) => f.severity === 'bassa' && /si comporta come dopo il rifiuto/.test(f.headline ?? '')), afterRevoke.map((f) => f.headline).join(' | '));
+  assert.ok(afterRevoke.length && afterRevoke.every((f) => f.severity !== 'bassa' && /resta attivo come dopo il rifiuto/.test(f.headline ?? '')), afterRevoke.map((f) => `${f.severity} ${f.headline}`).join(' | '));
   assert.ok(expandFindings(result.findings).some((f) => f.ruleId === 'esito-revoca' && f.site.includes('www.sito-b.test')));
   const a = session('sito-a.test', 'revoca');
   assert.equal(a.revocation?.outcome, 'non-trovata');

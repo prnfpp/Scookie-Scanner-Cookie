@@ -112,9 +112,7 @@ Sulla prima pagina, prima di scorrere, clicca «Rifiuta tutti» (rifiuto di tutt
 Dopo la scelta attendi 4000 ms, ricarica la pagina di partenza e visita le stesse pagine, fino a 3.
 Cosa si osserva:
 Confronta con la descrizione del fatto e con gli screenshot indicati in «Prove»: in Network e Application → Cookies si vede lo stesso stato. 3.
-Da dove nasce Le richieste partono da questa pagina: https://www.x.test/ Non ricavabile dai dati raccolti:
-Scookie registra la pagina che ospita la richiesta ma non lo script che l'ha avviata.
-Per ricavarlo: strumenti per sviluppatori → Network → colonna «Initiator» della richiesta indicata. 4.
+Da dove nasce Le richieste partono da questa pagina: https://www.x.test/ 4.
 Dove Momento / scenario Siti Pagine Sessioni Prima della scelta scenario nessuna-azione www.x.test https://www.x.test/ S010, S020, S030 Dopo il rifiuto scenario rifiuta www.x.test https://www.x.test/ S011, S021, S031 Sessioni indicate con il codice breve (S001…): il nome completo dei file è in sessioni.csv e negli allegati. 5.
 Forza della prova e ripetibilità Prima della scelta · www.x.test : identificativo memorizzato nel browser (cookie o storage).
 Ripetibilità:
@@ -135,9 +133,8 @@ Network con «Preserve log» e cache disattivata; tieni aperta anche Application
 Ripeti la sequenza dello scenario indicato nella sezione «Dove».
 Cosa si osserva:
 Confronta con la descrizione del fatto e con gli screenshot indicati in «Prove»: in Network e Application → Cookies si vede lo stesso stato. 3.
-Da dove nasce Non ricavabile dai dati raccolti:
-Scookie registra la pagina che ospita la richiesta ma non lo script che l'ha avviata.
-Per ricavarlo: strumenti per sviluppatori → Network → colonna «Initiator» della richiesta indicata. 4.
+Da dove nasce Nessuna richiesta di rete collegata a questo fatto: per cookie e archivi il browser non registra chi li ha scritti.
+Per ricavarlo: strumenti per sviluppatori → Network, intestazione Set-Cookie della risposta (cookie scritto dal server); oppure Sources → ricerca in tutti i file (Ctrl+Maiusc+F) del nome del cookie (cookie scritto da uno script). 4.
 Dove Momento / scenario Siti Pagine Sessioni scenario nessuna-azione, rifiuta, accetta www.x.test https://www.x.test/ S010, S011, S012, S020, S021, S022 e altre 3 Sessioni indicate con il codice breve (S001…): il nome completo dei file è in sessioni.csv e negli allegati. 5.
 Forza della prova e ripetibilità Forza della prova non determinata.
 Ripetibilità: non determinata (ogni scenario è stato eseguito una sola volta). 6.
@@ -151,9 +148,8 @@ Non toccare il banner: né accettare, né rifiutare, né chiudere.
 Attendi la fine del caricamento e 4000 ms; scorri fino in fondo alla pagina e attendi altri 2000 ms.
 Cosa si osserva:
 Confronta con la descrizione del fatto e con gli screenshot indicati in «Prove»: in Network e Application → Cookies si vede lo stesso stato. 3.
-Da dove nasce Non ricavabile dai dati raccolti:
-Scookie registra la pagina che ospita la richiesta ma non lo script che l'ha avviata.
-Per ricavarlo: strumenti per sviluppatori → Network → colonna «Initiator» della richiesta indicata. 4.
+Da dove nasce Nessuna richiesta di rete collegata a questo fatto: per cookie e archivi il browser non registra chi li ha scritti.
+Per ricavarlo: strumenti per sviluppatori → Network, intestazione Set-Cookie della risposta (cookie scritto dal server); oppure Sources → ricerca in tutti i file (Ctrl+Maiusc+F) del nome del cookie (cookie scritto da uno script). 4.
 Dove Momento / scenario Siti Pagine Sessioni scenario nessuna-azione www.x.test https://www.x.test/ S010, S020, S030 Sessioni indicate con il codice breve (S001…): il nome completo dei file è in sessioni.csv e negli allegati. 5.
 Forza della prova e ripetibilità Forza della prova non determinata.
 Ripetibilità: non determinata (ogni scenario è stato eseguito una sola volta). 6.

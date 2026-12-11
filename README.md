@@ -360,7 +360,7 @@ Una cartella per esecuzione (`runs/<data>_<cliente>/`):
 | File | Contenuto |
 | --- | --- |
 | `report.html`, `report.pdf`, `report-interattivo.html` | il Rapporto tecnico di verifica (stampabile, in PDF con copertina e indice, e interattivo con filtri): sintesi per causa, perimetro e metodo, rilievi con prove e norme, inventario e confronto con l'elenco dichiarato, limiti, allegati |
-| `cookie.csv`, `storage.csv`, `richieste.csv`, `sessioni.csv` | dati grezzi per sessione (separatore `;`, si aprono in Excel) |
+| `cookie.csv`, `storage.csv`, `richieste.csv`, `sessioni.csv` | dati grezzi per sessione (separatore `;`, si aprono in Excel). In `richieste.csv` la colonna `avviata_da` riporta lo script che ha avviato la richiesta (la colonna «Initiator» degli strumenti per sviluppatori di Chrome), con la catena fino allo script che lo ha caricato (es. `gtm.js?id=GTM-…`); vuota per le richieste senza script all'origine e per gli iframe di altri processi |
 | `confronto-dichiarati.csv` | confronto tra elementi osservati ed elenco dichiarato |
 | `rilievi.csv` | elenco dei rilievi |
 | `revisione.csv` | modulo per la revisione delle schede (triage del tool in `verifica` e `motivo`, esito e nota; le schede solide arrivano confermate automaticamente); con `revisione` produce `report-rivisto.html`, `report-rivisto-interattivo.html`, `report-rivisto.pdf` e `revisione-applicata.json` (impronte) |
@@ -396,9 +396,9 @@ Dopo la scelta legge lo stato del consenso dal CMP (gruppi attivi OneTrust, `Coo
 | `struttura-banner` | primo livello senza un pulsante di rifiuto (solo accetta, preferenze o X) |
 | `categorie-preattivate` | categorie non tecniche già attive all'apertura delle preferenze |
 | `categorie-non-presentate` | OneTrust: categorie configurate con cookie associati che non compaiono nel pannello delle preferenze (fatto documentale) |
-| `tecnico-solo-dopo-consenso` | elementi dichiarati **solo** tecnici "sempre attivi" che compaiono solo dopo l'accettazione (es. Dynatrace); non scatta se l'elemento è dichiarato anche in una categoria soggetta a consenso |
+| `tecnico-solo-dopo-consenso` | elementi dichiarati **solo** tecnici "sempre attivi" che compaiono solo dopo l'accettazione (es. Dynatrace); non scatta se l'elemento è dichiarato anche in una categoria soggetta a consenso. La scheda nomina il sito e, se su un altro sito dello stesso dominio lo stesso elemento compare già prima della scelta o dopo il rifiuto, lo dice |
 | `evidenza-asimmetrica` | al primo livello o nelle preferenze "Accetta" e "Rifiuta" hanno forma diversa (pulsante pieno contro link) o superficie molto diversa |
-| `dati-personali-a-terzi` | targa, data di nascita, email, codice fiscale o telefono negli indirizzi o nei corpi delle richieste verso terze parti. Certezza alta (gravità alta) se coincidono con i `datiDiProva`; media se trovati per nome del parametro; bassa se somigliano solo per forma. L'invio di un modulo al servizio che lo gestisce (es. HubSpot Forms) è informativo; le email pubblicate dal sito stesso e le PEC non contano |
+| `dati-personali-a-terzi` | targa, data di nascita, email, codice fiscale o telefono negli indirizzi o nei corpi delle richieste verso terze parti. Certezza alta (gravità alta) se coincidono con i `datiDiProva`; media se trovati per nome del parametro; bassa se somigliano solo per forma. L'invio di un modulo al servizio che lo gestisce (es. HubSpot Forms) è informativo; le email pubblicate dal sito stesso e le PEC non contano. Se il fatto è osservato solo dopo l'accettazione la scheda è distinta da quella del rifiuto e cita solo gli art. 5 e 6 GDPR (minimizzazione e base giuridica, non consenso ai cookie): caso `dopoAccettazione` in `norme.yaml` |
 | `consenso-concesso-dopo-rifiuto` | dopo un rifiuto eseguito, richieste a Google che dichiarano il consenso pubblicitario come concesso (gcs=G11x, o gcd con ad_storage concesso): il fornitore riceve un segnale opposto alla scelta |
 | `attivazione-dopo-chiusura` | dopo la chiusura del banner con la X, cookie non tecnici o richieste di tracciamento (non scatta se la X registra un consenso) |
 | `esito-chiusura-x` | cosa registra la X, se il banner ricompare e se il sito si comporta come dopo il rifiuto o come dopo l'accettazione |
@@ -407,7 +407,7 @@ Dopo la scelta legge lo stato del consenso dal CMP (gruppi attivi OneTrust, `Coo
 | `personalizzazione-non-rispettata` | accettata solo la statistica, ma partono marketing o altre categorie |
 | `esito-revoca` | revoca non eseguibile o cookie non tecnici che restano dopo la revoca |
 | `revoca-non-eseguibile` | la revoca da interfaccia non è stata eseguita e lo strumento l'ha simulata con l'API del gestore. Dopo il clic sul comando della pagina una sonda registra cosa si è aperto: priorità media solo se non compare alcuna interfaccia (da confermare a vista), informativa se l'interfaccia si è aperta ma lo strumento non l'ha usata (limite dello strumento) o se la rilevazione è precedente alla sonda |
-| `attivazione-dopo-revoca` | richieste di tracciamento dopo la revoca del consenso |
+| `attivazione-dopo-revoca` | richieste di tracciamento dopo la revoca del consenso. Se il fornitore si comporta come dopo il rifiuto la priorità resta quella del rifiuto (la revoca non interrompe il tracciamento, art. 7.3 GDPR), non scende a bassa |
 | `sottodomini-disomogenei` | sottodomini con CMP diversi o senza banner; cookie policy su altro host; lo stesso sito descritto in due elenchi dichiarati diversi |
 | `elementi-non-dichiarati` | elementi osservati assenti dall'elenco dichiarato |
 | `dichiarati-non-osservati` | voci dichiarate mai osservate |

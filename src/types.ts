@@ -152,6 +152,12 @@ export interface RequestRecord {
   failure?: string;
   /** Indice della visita di pagina nella sessione (SessionResult.visits). Assente nelle rilevazioni precedenti alla 0.1.2. */
   visit?: number;
+  /**
+   * Origine della richiesta secondo Chromium (colonna «Initiator» degli strumenti per sviluppatori): tipo ("script",
+   * "parser"…) e script coinvolti, dal più interno al più esterno; funzione e riga del primo. Assente nelle rilevazioni
+   * fatte prima che Scookie la registrasse, per le richieste senza script all'origine (es. navigazioni) e per gli iframe di altri processi.
+   */
+  initiator?: { type: string; scripts: string[]; fn?: string; line?: number };
 }
 
 export interface StatsProbe {

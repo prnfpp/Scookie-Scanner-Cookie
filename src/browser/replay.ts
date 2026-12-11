@@ -169,24 +169,39 @@ export const RECORDER = `(() => {
   }, true);
 })()`;
 
+/**
+ * Primo elemento visibile tra quelli che corrispondono: `first()` prende il primo nel codice della pagina, che può essere
+ * una copia nascosta (versione per dispositivi mobili, scheda non attiva) mentre quello che l'operatore ha usato è visibile.
+ */
+async function firstVisible(loc: Locator): Promise<Locator | null> {
+  const n = Math.min(await loc.count().catch(() => 0), 20);
+  for (let i = 0; i < n; i++) {
+    const el = loc.nth(i);
+    if (await el.isVisible().catch(() => false)) return el;
+  }
+  return null;
+}
+
 /** Cerca l'elemento di un passo: prima il selettore, poi il testo visibile. */
 async function locate(page: Page, step: RecordedStep, timeout: number): Promise<Locator | null> {
   const frames: (Page | Frame)[] = [page, ...page.frames().filter((f) => f !== page.mainFrame() && readableFrame(f))];
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     for (const f of frames) {
-      const byCss = f.locator(step.css).first();
-      if (await byCss.isVisible().catch(() => false)) return byCss;
+      const byCss = await firstVisible(f.locator(step.css));
+      if (byCss) return byCss;
       if (step.type === 'click' && step.text) {
-        const byText = f.getByText(step.text, { exact: true }).first();
-        if (await byText.isVisible().catch(() => false)) return byText;
+        // stesso testo su più elementi (es. "Procedi" nella scheda auto e in quella moto, o nella versione per
+        // dispositivi mobili nascosta): conta quello visibile, non il primo nel codice della pagina
+        const byText = (await firstVisible(f.getByText(step.text, { exact: true }))) ?? (await firstVisible(f.getByRole('button', { name: step.text, exact: true })));
+        if (byText) return byText;
       }
       // campi: il selettore registrato può essere cambiato (id generati, struttura diversa); si ripiega su etichetta,
       // segnaposto o nome registrati, come li cercherebbe una persona
       if (step.type !== 'click' && step.text) {
         for (const alt of [f.getByLabel(step.text, { exact: true }), f.getByPlaceholder(step.text, { exact: true }), f.locator(`${step.tag || '*'}[name="${step.text.replace(/"/g, '\\"')}"]`)]) {
-          const el = alt.first();
-          if (await el.isVisible().catch(() => false)) return el;
+          const el = await firstVisible(alt);
+          if (el) return el;
         }
       }
     }
@@ -195,6 +210,17 @@ async function locate(page: Page, step: RecordedStep, timeout: number): Promise<
   // ultimo tentativo: elemento presente ma non visibile (es. casella nascosta dietro un'etichetta grafica)
   const hidden = page.locator(step.css).first();
   return (await hidden.count().catch(() => 0)) ? hidden : null;
+}
+
+/**
+ * Perché l'elemento non c'è, per chi deve rifare la registrazione: presente ma nascosto (il passo precedente non ha
+ * prodotto l'effetto atteso, es. un campo non validato) oppure assente dalla pagina (pagina o modulo diversi).
+ */
+async function notFoundHint(page: Page, step: RecordedStep): Promise<string> {
+  const byCss = await page.locator(step.css).count().catch(() => 0);
+  const byText = step.type === 'click' && step.text ? await page.getByText(step.text, { exact: true }).count().catch(() => 0) : 0;
+  if (byCss || byText) return ` (presente nella pagina ma non visibile: ${byCss} con il selettore registrato, ${byText} con il testo; il passo precedente può non aver prodotto l'effetto atteso)`;
+  return ` (assente dalla pagina ${maskPii(page.url()).slice(0, 120)})`;
 }
 
 const describe = (s: RecordedStep, i: number) => `passo ${i + 1} (${s.type} su ${s.text ? `"${s.text}"` : s.css})`;
@@ -272,7 +298,7 @@ export async function replayJourney(page: Page, collector: Collector, path: Reco
         el = again ?? el;
       }
       if (!el) {
-        stoppedAt = `${describe(step, i)}: elemento non trovato`;
+        stoppedAt = `${describe(step, i)}: elemento non trovato${await notFoundHint(cur, step)}`;
         break;
       }
       try {

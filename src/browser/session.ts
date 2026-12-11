@@ -133,6 +133,8 @@ export async function runSession(browser: Browser, plan: SessionPlan, env: Sessi
   context.setDefaultTimeout(15000);
   const collector = new Collector(context, new PartyResolver(domain, config.dominiPropri), env.classifier);
   const page = await context.newPage();
+  // origine delle richieste (Initiator) attiva prima della prima visita, altrimenti le prime richieste ne restano prive
+  await collector.ready();
   /** Scheda fotografata: nelle navigazioni manuali può essere un'altra scheda aperta dal sito. */
   let shotPage = page;
 
