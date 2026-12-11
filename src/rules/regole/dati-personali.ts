@@ -46,6 +46,8 @@ export const datiPersonaliATerzi: Rule = {
   title: 'Dati personali inviati a terze parti',
   defaultSeverity: 'alta',
   defaultNorms: ['gdpr5', 'gdpr6', 'garante2021'],
+  // dopo la sola accettazione il consenso ai cookie non è in discussione: restano minimizzazione e base giuridica
+  variantNorms: { dopoAccettazione: ['gdpr5', 'gdpr6'] },
   evaluate({ sessions }) {
     const items = sessions.flatMap((s) =>
       s.requests
@@ -74,6 +76,10 @@ export const datiPersonaliATerzi: Rule = {
       const pages = [...new Set(group.map((g) => g.r.pageUrl))];
       const scen = [...new Set(group.map((g) => g.s.scenario))];
       const afterReject = scen.includes('rifiuta');
+      // Solo dopo l'accettazione (nessun rifiuto, nessuna sessione senza scelta): il consenso ai cookie c'è, ma non copre
+      // l'invio dei dati inseriti nel modulo. Il tema è la minimizzazione e la base giuridica della comunicazione dei
+      // dati al fornitore, non il consenso ai cookie: norme e testo diversi dal caso del rifiuto.
+      const onlyAccept = !form && !afterReject && scen.length > 0 && scen.every((x) => x === 'accetta' || x === 'revoca');
       const sample = group.find((g) => g.s.scenario === 'rifiuta')?.r ?? r;
       const sampleSession = group.find((g) => g.r === sample)?.s ?? s;
       out.push({
@@ -81,13 +87,15 @@ export const datiPersonaliATerzi: Rule = {
         scenario: afterReject ? 'rifiuta' : s.scenario,
         pageUrl: sample.pageUrl,
         severity: form ? 'informativa' : certainty === 'parametro' ? 'media' : certainty === 'forma' ? 'bassa' : undefined,
+        ...(onlyAccept ? { severityVariant: 'dopoAccettazione' } : {}),
         subjects: [company],
-        groupKey: `${company}|${form ? 'modulo' : certainty}|${kinds.sort().join(',')}`,
+        // rifiuto e sola accettazione sono fatti diversi (consenso e minimizzazione): schede diverse anche tra siti
+        groupKey: `${company}|${form ? 'modulo' : certainty}|${kinds.sort().join(',')}${onlyAccept ? '|dopo-accettazione' : ''}`,
         evidenceLevel: 'raccolta',
         headline: form
           ? `Il modulo invia i dati inseriti (${kinds.join(', ')}) a ${company}, che lo gestisce`
           : certainty === 'prova'
-            ? `I dati inseriti nel modulo (${shown.join(', ')}) arrivano a ${company}${afterReject ? ', anche dopo il rifiuto' : ''}`
+            ? `I dati inseriti nel modulo (${shown.join(', ')}) arrivano a ${company}${afterReject ? ', anche dopo il rifiuto' : onlyAccept ? ' (osservato dopo l\'accettazione)' : ''}`
             : group.some((g) => /Session Replay/.test(g.r.purpose ?? ''))
               ? `La registrazione della sessione di ${company} (Session Replay) contiene valori che ${certainty === 'forma' ? 'somigliano a' : 'potrebbero essere'} dati personali (${kinds.join(', ')})`
               : `${company} riceve valori che ${certainty === 'forma' ? 'somigliano a' : 'potrebbero essere'} dati personali (${kinds.join(', ')})`,
@@ -95,6 +103,9 @@ export const datiPersonaliATerzi: Rule = {
           ? `${nReq(group.length)} a ${who} ${group.length === 1 ? 'invia' : 'inviano'} i dati inseriti nel modulo (${kinds.join(', ')}). È l'invio del modulo al fornitore che lo gestisce per conto del sito: il funzionamento previsto del modulo, riportato come contesto.`
           : `${nReq(group.length)} a ${who} ${group.length === 1 ? 'contiene' : 'contengono'} ${certainty === 'prova' ? 'i dati di prova inseriti durante la navigazione' : 'valori che possono essere dati personali'} (${shown.join(', ')}), nell'indirizzo o nel corpo della richiesta, ` +
             `per esempio come parametri dell'indirizzo della pagina visitata.${afterReject ? ' Avviene anche dopo il rifiuto dei cookie.' : ''}` +
+            (onlyAccept
+              ? ' Osservato dopo l\'accettazione dei cookie: il consenso dato sul banner riguarda cookie e strumenti di tracciamento, non la comunicazione al fornitore dei dati inseriti nel modulo. Il fatto riguarda la minimizzazione dei dati e la base giuridica di questa comunicazione, non il consenso ai cookie; va tenuto distinto dai casi osservati dopo il rifiuto.'
+              : '') +
             (certainty === 'prova' ? others : ' I valori sono riportati mascherati; quelli completi sono nei file HAR.'),
         details: [
           ...(form ? [] : [CERTAINTY_TEXT[certainty]]),

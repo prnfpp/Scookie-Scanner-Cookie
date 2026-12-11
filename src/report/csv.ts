@@ -85,11 +85,11 @@ export function writeCsvs(dir: string, sessions: SessionResult[], comparison: Co
     [
       'richieste.csv',
       toCsv(
-        ['sessione', 'sito', 'scenario', 'esito_scelta', 'seq', 'orario', 'ms_dalla_scelta', 'fase', 'momento', 'metodo', 'tipo', 'stato', 'host', 'parte', 'fornitore', 'categoria', 'parametri_consenso', 'server_side', 'errore', 'pagina', 'inviata_all_uscita', 'url'],
+        ['sessione', 'sito', 'scenario', 'esito_scelta', 'seq', 'orario', 'ms_dalla_scelta', 'fase', 'momento', 'metodo', 'tipo', 'stato', 'host', 'parte', 'fornitore', 'categoria', 'parametri_consenso', 'server_side', 'errore', 'pagina', 'inviata_all_uscita', 'avviata_da', 'url'],
         sessions.flatMap((s) =>
           s.requests.map((r) => [
             s.id, s.site, s.scenario, choiceStatus(s), r.seq, r.at, r.msFromChoice ?? NA, r.phase, r.stage, r.method, r.resourceType, r.status, r.host, r.party,
-            r.tracker?.company, r.tracker?.category, r.consentParams ? JSON.stringify(r.consentParams) : '', r.serverSide, r.failure, r.pageUrl, r.sentOnExit ?? false, r.url,
+            r.tracker?.company, r.tracker?.category, r.consentParams ? JSON.stringify(r.consentParams) : '', r.serverSide, r.failure, r.pageUrl, r.sentOnExit ?? false, r.initiator ? `${r.initiator.type}: ${r.initiator.scripts.join(' <- ')}${r.initiator.line ? ` (riga ${r.initiator.line})` : ''}` : '', r.url,
           ]),
         ),
       ),

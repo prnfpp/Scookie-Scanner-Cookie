@@ -149,9 +149,15 @@ export function origin(f: Finding, ctx: SchedaCtx): string[] {
   const lines = originLines(obs.requests);
   const pages = [...new Set(obs.requests.map((r) => r.pageUrl).filter(Boolean))].slice(0, 3);
   if (pages.length) lines.push(`Le richieste partono da ${pages.length === 1 ? 'questa pagina' : 'queste pagine'}: ${pages.map((u) => trunc(u, 110)).join('; ')}`);
-  if (!lines.length) lines.push('Non ricavabile dai dati raccolti: Scookie registra la pagina che ospita la richiesta ma non lo script che l\'ha avviata. Per ricavarlo: strumenti per sviluppatori → Network → colonna «Initiator» della richiesta indicata.');
+  if (!lines.length) lines.push(obs.requests.length ? ORIGIN_UNAVAILABLE : ORIGIN_NO_REQUESTS);
   return lines;
 }
+
+/** Testi di «Da dove nasce» quando i dati non dicono l'origine: in una scheda con più parti valgono solo se nessuna parte la dice. */
+export const ORIGIN_UNAVAILABLE =
+  'Script all\'origine non disponibile per queste richieste (rilevazione fatta prima che Scookie registrasse l\'origine, contenuto incorporato in un altro processo o richiesta senza script all\'origine). Per ricavarlo: strumenti per sviluppatori → Network → colonna «Initiator» della richiesta indicata.';
+export const ORIGIN_NO_REQUESTS =
+  'Nessuna richiesta di rete collegata a questo fatto: per cookie e archivi il browser non registra chi li ha scritti. Per ricavarlo: strumenti per sviluppatori → Network, intestazione Set-Cookie della risposta (cookie scritto dal server); oppure Sources → ricerca in tutti i file (Ctrl+Maiusc+F) del nome del cookie (cookie scritto da uno script).';
 
 /** "Dove": siti, pagine, scenari e sessioni in cui il fatto è stato osservato. */
 export function placeOf(f: Finding, ctx: SchedaCtx): { sites: string[]; scenarios: string[]; pages: string[]; sessions: string[] } {

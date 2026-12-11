@@ -122,6 +122,13 @@ regole:
   dati-personali-a-terzi:
     norme: [gdpr5, gdpr6, garante2021]
     gravita: alta
+    # Dati inseriti nel modulo osservati solo dopo l'accettazione dei cookie: il consenso ai cookie non copre la
+    # comunicazione di quei dati al fornitore. Il fatto riguarda minimizzazione e base giuridica (art. 5 e 6), non le
+    # regole sul consenso ai cookie. Gravità "alta" come predefinita: dati identificativi (codice fiscale, targa, data di
+    # nascita) a piattaforme pubblicitarie o di registrazione delle sessioni. Modificabile dal consulente legale.
+    dopoAccettazione:
+      norme: [gdpr5, gdpr6]
+      gravita: alta
   categorie-non-presentate:
     norme: [gdpr13, garante2021]
     gravita: bassa

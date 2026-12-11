@@ -2,6 +2,33 @@
 
 ## Non rilasciato
 
+- **Correzioni dalla revisione esterna del rapporto conte.it (10/12/2026).**
+  - **Percorso registrato, campi con maschera** (causa del replay fermo al passo 3 su conte.it): la data di nascita
+    della home usa Inputmask, che scrive il valore con eventi non dell'utente; il registratore li scartava e il percorso
+    non conteneva la data, così il sito mostrava l'avviso «Inserisci la targa… e la data di nascita». Ora il campo si
+    segna come compilato dai tasti premuti (o dall'incolla) e il valore si registra all'uscita. Nel replay, se il campo
+    non contiene il valore inserito tutto insieme, lo si riscrive un tasto alla volta. **I percorsi registrati prima di
+    questa correzione vanno registrati di nuovo.**
+  - **Prova del percorso registrato**: subito dopo le navigazioni manuali, e prima di salvarlo, il percorso si rigioca
+    una volta mentre l'operatore è al computer. Se si ferma: passo, testo della pagina e schermata nel registro, e una
+    nuova navigazione per registrarlo di nuovo; se anche questa non si rigioca, il percorso non si salva e le
+    ripetizioni si fanno a mano subito, contate come ripetizioni (`manual.repeated`). Un percorso salvato in un audit
+    precedente si prova all'inizio: se non si rigioca più si torna alla navigazione manuale.
+  - **Percorso registrato**: con più elementi uguali (es. una copia nascosta per dispositivi mobili) si usa quello
+    visibile, non il primo nel codice della pagina. Se l'elemento manca, il motivo dice se è nascosto o assente e se la
+    pagina è rimasta su un sito diverso da quello della registrazione (il passo precedente non ha portato avanti).
+  - **Anomalie delle sessioni mai entrate nel loro sito** (es. il percorso interrotto su www): restano nella colonna
+    `errori` di `sessioni.csv`, prima sparivano con la sessione originale.
+  - **Origine delle richieste (Initiator)**: lo script che ha avviato ogni richiesta, con la catena fino allo script che
+    lo ha caricato (es. il contenitore GTM), è letto dal protocollo di Chromium: colonna `avviata_da` di
+    `richieste.csv` e sezione «Da dove nasce» delle schede. Gli identificativi GTM si cercano anche negli script.
+  - **Revoca come il rifiuto**: la priorità non scende più a «bassa»; la revoca che non interrompe il tracciamento
+    pesa come il mancato blocco al rifiuto (art. 7.3 GDPR).
+  - **Dati del modulo solo dopo l'accettazione**: scheda distinta da quella del rifiuto, con testo e norme propri
+    (art. 5 e 6 GDPR: minimizzazione e base giuridica, non consenso ai cookie). Caso `dopoAccettazione` in `norme.yaml`.
+  - **Elementi tecnici solo dopo il consenso**: la scheda nomina il sito e dice se su un altro sito dello stesso
+    dominio lo stesso elemento compare già prima della scelta (es. FPGSID su www e su app).
+
 - **Ripetibilità coerente, Parte A completa, storage dopo la scelta, revisione con triage (rilevazione conte.it 09/12/2026).**
   - **Una sola fonte di ripetibilità** (`repeatsFor`) per Mappa, fatti principali, schede e colonna «osservato» di
     `rilievi.csv`: una ripetizione conta solo se ha il livello di prova dichiarato; «prima della scelta» in tutte le

@@ -152,6 +152,12 @@ export interface RequestRecord {
   failure?: string;
   /** Indice della visita di pagina nella sessione (SessionResult.visits). Assente nelle rilevazioni precedenti alla 0.1.2. */
   visit?: number;
+  /**
+   * Origine della richiesta secondo Chromium (colonna «Initiator» degli strumenti per sviluppatori): tipo ("script",
+   * "parser"…) e script coinvolti, dal più interno al più esterno; funzione e riga del primo. Assente nelle rilevazioni
+   * fatte prima che Scookie la registrasse, per le richieste senza script all'origine (es. navigazioni) e per gli iframe di altri processi.
+   */
+  initiator?: { type: string; scripts: string[]; fn?: string; line?: number };
 }
 
 export interface StatsProbe {
@@ -306,7 +312,7 @@ export interface SessionResult {
   /** Prima pagina non raggiungibile (es. connessione assente, computer in stop): la sessione non descrive il sito. */
   unreachable?: string;
   /** Sessione con navigazione manuale dell'operatore dopo la scelta. */
-  manual?: { instructions: string; pages: string[]; endedBy: 'operatore' | 'tempo' | 'pagina-chiusa'; seconds: number; /** Pagine dell'intera navigazione, anche su altri siti (la sessione può essere divisa per sito). */ totalPages?: number; steps?: import('./browser/replay.js').RecordedStep[]; errorPages?: { url: string; status: number }[]; extraTabs?: number; urlValues?: { value: string; hint: string }[]; otherBanners?: import('./browser/manual.js').ManualBanner[] };
+  manual?: { instructions: string; pages: string[]; endedBy: 'operatore' | 'tempo' | 'pagina-chiusa'; seconds: number; /** Pagine dell'intera navigazione, anche su altri siti (la sessione può essere divisa per sito). */ totalPages?: number; steps?: import('./browser/replay.js').RecordedStep[]; errorPages?: { url: string; status: number }[]; extraTabs?: number; urlValues?: { value: string; hint: string }[]; otherBanners?: import('./browser/manual.js').ManualBanner[]; /** Navigazione fatta come ripetizione (percorso registrato non rigiocabile): conta tra le ripetizioni. */ repeated?: boolean };
   /** Sessione automatica che ha rigiocato un percorso registrato in una navigazione manuale. */
   replay?: { pages: string[]; stepsDone: number; stepsTotal: number; stoppedAt?: string; seconds: number; recordedAt: string; fromSession: string; fills?: { value: string; hint: string }[]; stopPage?: { url: string; text: string } };
   /**

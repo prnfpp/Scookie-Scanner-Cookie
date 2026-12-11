@@ -68,5 +68,7 @@ export interface Rule {
   title: string;
   defaultSeverity: Severity;
   defaultNorms: string[];
+  /** Norme dei casi particolari (`severityVariant`), se diverse da quelle della regola; la tabella delle norme prevale. */
+  variantNorms?: Record<string, string[]>;
   evaluate(ctx: RuleContext): RawFinding[];
 }

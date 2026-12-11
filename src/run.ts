@@ -1,7 +1,8 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { trimHar } from './browser/har.js';
 import { basename, dirname, join, relative } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, type Browser, type LaunchOptions, type Page } from 'playwright';
 import { Classifier, type TrackerEntry } from './classify/classifier.js';
@@ -196,19 +197,41 @@ export function planSessions(cfg: AuditConfig, discovery: DiscoveryResult, siteI
       plans.push(...replayPlans(cfg, discovery, siteIndex, n, recording));
       return plans;
     }
-    for (const scenario of m.scenari) {
-      plans.push({
-        id: `${id(scenario)}-manuale`,
-        site: discovery.site,
-        siteConfig: site,
-        scenario,
-        pageType: 'navigazione manuale',
-        pages: [start],
-        manual: { instructions: m.istruzioni, maxMs: m.maxMinuti * 60000, siteHost: host },
-      });
-    }
+    plans.push(...manualPlans(cfg, discovery, siteIndex, n, start));
   }
   return plans;
+}
+
+/**
+ * Navigazioni manuali di un sito: una per scenario richiesto, dalla pagina di partenza. Con `repeat` sono le ripetizioni
+ * fatte a mano quando il percorso registrato non si rigioca (id con suffisso -manuale-r2…).
+ */
+export function manualPlans(cfg: AuditConfig, discovery: DiscoveryResult, siteIndex: number, startId: number, start: string, repeat?: number): SessionPlan[] {
+  const site = cfg.siti[siteIndex];
+  const m = site.navigazioneManuale;
+  if (!m) return [];
+  const host = new URL(discovery.site).hostname;
+  let n = startId;
+  return m.scenari.map((scenario) => ({
+    id: `S${String(n++).padStart(3, '0')}_${slug(host, 40)}_${scenario}-manuale${repeat ? `-r${repeat}` : ''}`,
+    site: discovery.site,
+    siteConfig: site,
+    scenario,
+    pageType: 'navigazione manuale',
+    pages: [start],
+    manual: { instructions: m.istruzioni, maxMs: m.maxMinuti * 60000, siteHost: host },
+    ...(repeat ? { repeat } : {}),
+  }));
+}
+
+/** Esito della prova di un percorso registrato: rigiocato per intero ed entrato nel sito, oppure il motivo dello stop. */
+export function trialOutcome(res: Pick<SessionResult, 'replay' | 'errors'>, siteUrl: string): { ok: true } | { ok: false; reason: string } {
+  const r = res.replay;
+  if (!r) return { ok: false, reason: res.errors[0] ?? 'percorso non eseguito' };
+  if (r.stoppedAt) return { ok: false, reason: `interrotto al ${r.stoppedAt}${r.stopPage?.text ? `; la pagina mostrava «${r.stopPage.text.slice(0, 200)}»` : ''}` };
+  if (r.stepsDone < r.stepsTotal) return { ok: false, reason: `eseguiti ${r.stepsDone} passi su ${r.stepsTotal}` };
+  if (!entersSite(r.pages, siteUrl)) return { ok: false, reason: `il percorso non entra mai in ${new URL(siteUrl).hostname}` };
+  return { ok: true };
 }
 
 /**
@@ -600,60 +623,170 @@ async function runAuditInner(loaded: LoadedConfig, opts: RunOptions, config: Aud
     // Le navigazioni manuali si fanno tutte all'inizio, tranne quelle dei siti con momento "al-sito": quelle partono
     // subito prima dell'analisi del loro sito.
     let previousTyped: string[] = [];
+    /** Una navigazione manuale, con il promemoria dei dati da usare; il risultato entra tra quelle del sito. */
+    const runOneManual = async (j: (typeof jobs)[number], p: SessionPlan) => {
+      // Le navigazioni successive alla prima riusano gli stessi dati: il riquadro li ricorda all'operatore
+      const hint = previousTyped.length
+        ? `Usa gli stessi dati della navigazione precedente: ${previousTyped.join('; ')}.`
+        : usesDefaultIdentity(config)
+          ? `Dati fittizi da usare nei moduli: ${identitaDiProva().map((t) => `${t.etichetta ?? t.tipo} ${t.valore}`).join('; ')}.`
+          : undefined;
+      const plan = hint && p.manual ? { ...p, manual: { ...p.manual, hint } } : p;
+      const res = await exec(j, plan);
+      j.manual.push(res);
+      const typed = typedValues(res.manual?.steps ?? []);
+      if (typed.length) previousTyped = typed;
+      return res;
+    };
+    const closeManualBrowser = async () => {
+      // assegnato dentro exec: TypeScript non lo vede
+      await (manualBrowser as Browser | null)?.close().catch(() => {});
+      manualBrowser = null;
+    };
+    const hostName = (u: string) => new URL(u).hostname;
+
+    /**
+     * Prova di un percorso registrato, mentre l'operatore è ancora al computer: si rigioca una volta, senza finestra, in
+     * una cartella temporanea (non è una sessione della rilevazione). Se si ferma, lo si dice subito, con la schermata.
+     */
+    const tryRecording = async (j: (typeof jobs)[number], rec: RecordedPath): Promise<boolean> => {
+      const m = j.site.navigazioneManuale!;
+      const scenario = m.scenari.find((x) => x !== 'nessuna-azione') ?? m.scenari[0];
+      const dir = mkdtempSync(join(tmpdir(), 'scookie-prova-percorso-'));
+      mkdirSync(join(dir, 'evidenze'), { recursive: true });
+      const plan: SessionPlan = { id: `PROVA_${slug(hostName(j.d.site), 40)}_${scenario}-percorso`, site: j.d.site, siteConfig: j.site, scenario, pageType: 'prova del percorso registrato', pages: [rec.start], replay: rec };
+      log(`  prova del percorso registrato di ${hostName(j.site.url)} (${rec.steps.length} passi, scenario ${scenario}): si rigioca subito una volta, resta al computer…`);
+      progress.start(`${hostName(j.d.site)} · prova del percorso registrato`);
+      let outcome: ReturnType<typeof trialOutcome>;
+      let shot: string | undefined;
+      try {
+        const res = await runSession(browser, plan, { config, runDir: dir, classifier, userAgent, log: (msg) => log(`  ${msg}`) });
+        outcome = trialOutcome(res, j.site.url);
+        const sh = res.screenshots.find((x) => x.label === '3-percorso-interrotto') ?? res.screenshots.find((x) => x.label === '3-fine');
+        if (sh) shot = join(dir, sh.file);
+      } catch (e) {
+        outcome = { ok: false, reason: (e as Error).message.split('\n')[0] };
+      }
+      if (outcome.ok) {
+        rmSync(dir, { recursive: true, force: true });
+        log('  prova del percorso riuscita: si rigioca in automatico nelle ripetizioni.');
+        return true;
+      }
+      log(`  ATTENZIONE: prova del percorso NON riuscita: ${outcome.reason}.${shot ? ` Schermata: ${shot}` : ''}`);
+      return false;
+    };
+
+    /** Percorso da salvare: la navigazione manuale più completa tra `from` entrata nel sito, se si può rigiocare. */
+    const recordingOf = (j: (typeof jobs)[number], from: SessionResult[]): RecordedPath | null => {
+      const best = from.filter((r) => r.manual?.endedBy === 'operatore' && r.manual.steps?.length && entersSite(r.manual.pages, j.site.url)).sort((a, b) => b.manual!.steps!.length - a.manual!.steps!.length)[0];
+      if (!best) {
+        if (from.some((r) => r.manual?.steps?.length)) log(`Percorso di ${hostName(j.site.url)} non salvato: la navigazione manuale non è entrata nel sito.`);
+        return null;
+      }
+      if (hasSecretStep(best.manual!.steps!)) {
+        log(`Percorso di ${hostName(j.site.url)} non salvato: contiene un campo riservato (password o simile), il cui valore non si registra. La navigazione manuale andrà ripetuta a ogni audit.`);
+        j.d.notes.push('Percorso della navigazione manuale non registrato per le esecuzioni successive: contiene un campo riservato (password o simile).');
+        return null;
+      }
+      const undeclared = undeclaredFills(best.manual!.steps!, j.site.url);
+      if (undeclared.length) log(`Il percorso di ${hostName(j.site.url)} contiene valori che sembrano dati personali non dichiarati tra i dati di prova (${undeclared.join('; ')}): si salva e si rigioca; nel rapporto compaiono come segnaposto, nei file grezzi restano (comando "consegna" per toglierli).`);
+      const start = manualStart(j.site.navigazioneManuale!.partenza, j.site.url, j.site.url);
+      return { site: j.site.url, start: j.plans.find((p) => p.manual)?.pages[0] ?? start, savedAt: new Date().toISOString(), fromSession: best.id, steps: best.manual!.steps! };
+    };
+
+    /**
+     * Ripetizioni fatte a mano, quando il percorso registrato non si rigioca: le prime navigazioni manuali valgono come
+     * ripetizione 1, le altre si fanno adesso. Contano come ripetizioni (non più «manuale singola»).
+     */
+    const manualRepetitions = async (j: (typeof jobs)[number]) => {
+      const m = j.site.navigazioneManuale!;
+      const reps = config.scenari.ripetizioni;
+      const firsts = m.scenari.map((sc) => j.manual.find((r) => r.scenario === sc && r.manual)).filter((x): x is SessionResult => !!x);
+      if (reps <= 1) {
+        log(`  il percorso di ${hostName(j.site.url)} non si rigioca: restano le navigazioni manuali fatte (una ripetizione prevista).`);
+        return;
+      }
+      log(`\n  Il percorso di ${hostName(j.site.url)} non si rigioca in automatico: ${reps === 2 ? 'la ripetizione 2 si fa' : `le ripetizioni da 2 a ${reps} si fanno`} a mano, adesso (${reps - 1} × ${m.scenari.join(', ')}). Resta al computer.`);
+      j.d.notes.push(`Percorso registrato non rigiocabile in automatico: le ${reps} ripetizioni di ${m.scenari.join(', ')} sono navigazioni manuali.`);
+      for (const r of firsts) {
+        r.repeat = 1;
+        r.manual!.repeated = true;
+      }
+      const start = firsts[0]?.pages[0] ?? manualStart(m.partenza, j.site.url, j.site.url);
+      for (let r = 2; r <= reps; r++) {
+        const plans = manualPlans(config, j.d, j.i, nextId, start, r);
+        nextId += plans.length;
+        for (const p of plans) {
+          progress.extra(j.d.site, true);
+          const res = await runOneManual(j, p);
+          if (res.manual) res.manual.repeated = true;
+        }
+      }
+    };
+
     const runManual = async (subset: typeof jobs, intro: string) => {
-      const manualPlans = subset.flatMap((j) => j.plans.filter((p) => p.manual).map((p) => ({ j, p })));
-      if (!manualPlans.length) return;
-      log(`\nNavigazioni manuali (${manualPlans.length}): ${intro}`);
+      // Percorso salvato in un audit precedente: si prova prima di tutto; se non si rigioca più (sito cambiato) si torna
+      // alla navigazione manuale, che lo registra di nuovo
+      for (const j of subset) {
+        const saved = j.plans.find((p) => p.replay)?.replay;
+        if (!saved || (await tryRecording(j, saved))) continue;
+        const replays = j.plans.filter((p) => p.replay).length;
+        j.plans = j.plans.filter((p) => !p.replay);
+        progress.skip(j.d.site, replays);
+        const start = manualStart(j.site.navigazioneManuale!.partenza, j.site.url, j.site.url);
+        const plans = manualPlans(config, j.d, j.i, nextId, start);
+        nextId += plans.length;
+        j.plans.push(...plans);
+        plans.forEach(() => progress.extra(j.d.site, true));
+        log(`  il percorso salvato di ${hostName(j.site.url)} non si rigioca più: si torna alla navigazione manuale, che lo registra di nuovo.`);
+        j.d.notes.push(`Percorso registrato in un audit precedente non più rigiocabile (${saved.savedAt.slice(0, 10)}): navigazione manuale rifatta.`);
+      }
+      const manualList = subset.flatMap((j) => j.plans.filter((p) => p.manual).map((p) => ({ j, p })));
+      if (!manualList.length) return;
+      log(`\nNavigazioni manuali (${manualList.length}): ${intro}`);
       progress.phase('manuale');
       try {
-        // Le navigazioni successive alla prima riusano gli stessi dati: il riquadro li ricorda all'operatore
-        for (const { j, p } of manualPlans) {
-          const hint = previousTyped.length
-            ? `Usa gli stessi dati della navigazione precedente: ${previousTyped.join('; ')}.`
-            : usesDefaultIdentity(config)
-              ? `Dati fittizi da usare nei moduli: ${identitaDiProva().map((t) => `${t.etichetta ?? t.tipo} ${t.valore}`).join('; ')}.`
-              : undefined;
-          const plan = hint && p.manual ? { ...p, manual: { ...p.manual, hint } } : p;
-          const res = await exec(j, plan);
-          j.manual.push(res);
-          const typed = typedValues(res.manual?.steps ?? []);
-          if (typed.length) previousTyped = typed;
+        for (const { j, p } of manualList) await runOneManual(j, p);
+        // La navigazione più completa di ogni sito diventa il percorso registrato. Prima di salvarlo lo si prova, mentre
+        // l'operatore è ancora al computer: se non si rigioca si rifà la navigazione una volta; se ancora non si rigioca,
+        // le ripetizioni si fanno a mano adesso.
+        for (const j of subset.filter((x) => x.plans.some((p) => p.manual))) {
+          let rec = recordingOf(j, j.manual);
+          let ok = !!rec && (await tryRecording(j, rec));
+          if (rec && !ok) {
+            const m = j.site.navigazioneManuale!;
+            const scenario = m.scenari.find((x) => x !== 'nessuna-azione') ?? m.scenari[0];
+            log(`  Rifai la navigazione manuale di ${hostName(j.site.url)} (scenario ${scenario}) con calma, campo per campo: il percorso si registra di nuovo e si riprova.`);
+            const candidates = manualPlans(config, j.d, j.i, nextId, rec.start);
+            nextId += candidates.length;
+            const again = candidates.find((p) => p.scenario === scenario)!;
+            progress.extra(j.d.site, true);
+            const res = await runOneManual(j, { ...again, id: again.id.replace(/-manuale$/, '-manuale-bis') });
+            rec = recordingOf(j, [res]);
+            ok = !!rec && (await tryRecording(j, rec));
+          }
+          if (rec && ok) {
+            const path = recordingPath(loaded, j.site.url);
+            mkdirSync(dirname(path), { recursive: true });
+            writeFileSync(path, JSON.stringify(rec, null, 2));
+            // Rigiocato già in questa esecuzione, in ogni ripetizione: i fatti della navigazione manuale diventano
+            // ripetibili senza un secondo audit
+            const extra = replayPlans(config, j.d, j.i, nextId, rec);
+            nextId += extra.length;
+            j.plans.push(...extra);
+            extra.forEach(() => progress.extra(j.d.site));
+            for (const f of recordedFills(rec.steps, rec.site)) registerTypedValue(f.value, f.hint);
+            log(`Percorso registrato (${rec.steps.length} passi) provato e salvato in ${path}: si rigioca in automatico ${nWords(extra.length, 'volta', 'volte')} in questa esecuzione (${config.scenari.ripetizioni > 1 ? 'una per scenario in ogni ripetizione' : 'una per scenario'}) e nelle prossime.`);
+          } else if (rec) {
+            // il percorso non si salva: al prossimo audit si rifà la navigazione manuale
+            await manualRepetitions(j);
+          }
         }
       } finally {
-        // assegnato dentro exec: TypeScript non lo vede
-        await (manualBrowser as Browser | null)?.close().catch(() => {});
-        manualBrowser = null;
+        await closeManualBrowser();
       }
       log('\nNavigazioni manuali concluse: da qui l\'audit prosegue da solo. Il computer deve restare acceso, sveglio e collegato a internet.');
-      // La navigazione più completa di ogni sito diventa il percorso registrato: dalla prossima esecuzione si
-      // rigioca in automatico, in ogni ripetizione, senza operatore.
-      for (const j of subset) {
-        const best = j.manual.filter((r) => r.manual?.endedBy === 'operatore' && r.manual.steps?.length && entersSite(r.manual.pages, j.site.url)).sort((a, b) => b.manual!.steps!.length - a.manual!.steps!.length)[0];
-        if (!best) {
-          if (j.manual.some((r) => r.manual?.steps?.length)) log(`Percorso di ${new URL(j.site.url).hostname} non salvato: la navigazione manuale non è entrata nel sito.`);
-          continue;
-        }
-        if (hasSecretStep(best.manual!.steps!)) {
-          log(`Percorso di ${new URL(j.site.url).hostname} non salvato: contiene un campo riservato (password o simile), il cui valore non si registra. La navigazione manuale andrà ripetuta a ogni audit.`);
-          j.d.notes.push('Percorso della navigazione manuale non registrato per le esecuzioni successive: contiene un campo riservato (password o simile).');
-          continue;
-        }
-        const undeclared = undeclaredFills(best.manual!.steps!, j.site.url);
-        if (undeclared.length) log(`Il percorso di ${new URL(j.site.url).hostname} contiene valori che sembrano dati personali non dichiarati tra i dati di prova (${undeclared.join('; ')}): si salva e si rigioca; nel rapporto compaiono come segnaposto, nei file grezzi restano (comando "consegna" per toglierli).`);
-        const rec: RecordedPath = { site: j.site.url, start: j.plans.find((p) => p.manual)!.pages[0], savedAt: new Date().toISOString(), fromSession: best.id, steps: best.manual!.steps! };
-        const path = recordingPath(loaded, j.site.url);
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, JSON.stringify(rec, null, 2));
-        // Rigiocato già in questa esecuzione, in ogni ripetizione: i fatti della navigazione manuale diventano ripetibili
-        // senza un secondo audit
-        const extra = replayPlans(config, j.d, j.i, nextId, rec);
-        nextId += extra.length;
-        j.plans.push(...extra);
-        extra.forEach(() => progress.extra(j.d.site));
-        for (const f of recordedFills(rec.steps, rec.site)) registerTypedValue(f.value, f.hint);
-        log(`Percorso registrato (${rec.steps.length} passi) salvato in ${path}: si rigioca in automatico ${nWords(extra.length, 'volta', 'volte')} in questa esecuzione (${config.scenari.ripetizioni > 1 ? 'una per scenario in ogni ripetizione' : 'una per scenario'}) e nelle prossime.`);
-      }
-    }
+    };
     const manualAtStart = jobs.filter((j) => j.site.navigazioneManuale?.momento !== 'al-sito');
     await runManual(manualAtStart, 'si fanno adesso, poi l\'audit prosegue da solo.');
 
@@ -997,7 +1130,8 @@ async function finishRun(
   const reps = config.scenari.ripetizioni;
   // Ripetibilità, sito per sito: lo stesso fatto può essere ripetuto su un sito e venire da una sessione manuale
   // (fatta una volta) su un altro.
-  const manualSessions = validSessions.filter((s) => s.manual);
+  // le navigazioni manuali fatte come ripetizioni (percorso non rigiocabile) contano tra le ripetizioni
+  const manualSessions = validSessions.filter((s) => s.manual && !s.manual.repeated);
   // Arricchimento del rapporto: un errore qui non deve far perdere la rilevazione (dati e prove sono già raccolti)
   if (reps > 1 || manualSessions.length) {
     try {
@@ -1013,7 +1147,7 @@ async function finishRun(
         const counted = (s: SessionResult) => s.scenario === 'nessuna-azione' || s.interaction.outcome === 'eseguito' || s.interaction.bannerVisibleBefore;
         for (let r = 1; r <= reps; r++) for (const k of rawKeys(validSessions.filter((s) => s.repeat === r && counted(s)))) seen.set(k, (seen.get(k) ?? 0) + 1);
       } else {
-        for (const k of rawKeys(validSessions.filter((s) => !s.manual))) seen.set(k, 1);
+        for (const k of rawKeys(validSessions.filter((s) => !s.manual || s.manual.repeated))) seen.set(k, 1);
       }
       const manualKeys = manualSessions.length ? rawKeys(manualSessions) : new Set<string>();
       for (const f of findings) {

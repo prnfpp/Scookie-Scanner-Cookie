@@ -34,12 +34,15 @@ export function evaluateRules(ctx: RuleContext, norms: NormsTable, opts: { merge
   const all: Omit<Finding, 'id'>[] = [];
   for (const rule of RULES) {
     const override = norms.file.regole?.[rule.id];
-    const keys = override?.norme ?? rule.defaultNorms;
-    const refs: NormRef[] = keys.map((k) => {
-      const n = norms.file.norme[k];
-      return n ? { key: k, title: n.titolo, reference: n.riferimento, url: n.url } : { key: k, title: k, reference: `(norma "${k}" non presente nella tabella)` };
-    });
+    const toRefs = (keys: string[]): NormRef[] =>
+      keys.map((k) => {
+        const n = norms.file.norme[k];
+        return n ? { key: k, title: n.titolo, reference: n.riferimento, url: n.url } : { key: k, title: k, reference: `(norma "${k}" non presente nella tabella)` };
+      });
+    const refs = toRefs(override?.norme ?? rule.defaultNorms);
     for (const raw of rule.evaluate(ctx)) {
+      // caso particolare con norme proprie (tabella: regole.<regola>.<caso>.norme; altrimenti quelle del codice)
+      const vKeys = raw.severityVariant ? (variantNorms(override, raw.severityVariant) ?? rule.variantNorms?.[raw.severityVariant]) : undefined;
       all.push({
         ruleId: rule.id,
         ruleTitle: raw.title ?? rule.title,
@@ -60,7 +63,7 @@ export function evaluateRules(ctx: RuleContext, norms: NormsTable, opts: { merge
         key: raw.groupKey
           ? `${rule.id}|${raw.groupKey}|${registrableDomain(shortHost(raw.site))}`
           : `${rule.id}|${shortHost(raw.site)}|${raw.scenario ?? ''}|${raw.headline ?? raw.description.slice(0, 160)}`,
-        norms: refs,
+        norms: vKeys ? toRefs(vKeys) : refs,
         groupKey: raw.groupKey,
         ...(raw.noBanner ? { noBanner: true } : {}),
         ...(raw.unverifiable?.length ? { unverifiable: raw.unverifiable } : {}),
@@ -79,6 +82,12 @@ function variantSeverity(override: NormsFile['regole'] extends Record<string, in
   if (!variant || !override) return undefined;
   const v = override[variant] as { gravita?: Severity } | undefined;
   return v && typeof v === 'object' && ORDER.includes(v.gravita as Severity) ? v.gravita : undefined;
+}
+
+/** Norme di un caso particolare della regola nella tabella delle norme (regole.<regola>.<caso>.norme). */
+function variantNorms(override: NormsFile['regole'] extends Record<string, infer V> | undefined ? V | undefined : never, variant: string): string[] | undefined {
+  const v = override?.[variant] as { norme?: unknown } | undefined;
+  return v && typeof v === 'object' && Array.isArray(v.norme) ? (v.norme as string[]) : undefined;
 }
 
 const REF = /\{\{rilievi:([a-z0-9-]+):([^}:]*)(?::([a-z-]+))?\}\}/g;

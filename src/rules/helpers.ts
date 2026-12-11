@@ -477,16 +477,37 @@ export function containerLine(rs: Req[]): string | null {
     } catch {
       /* indirizzo non decodificabile: si legge com'è */
     }
-    for (const [re, what] of CONTAINER_IDS) for (const m of url.matchAll(re)) found.set(m[0], what);
+    // anche negli script all'origine della richiesta (es. gtm.js?id=GTM-… che ha caricato lo strumento)
+    for (const u of [url, ...(r.initiator?.scripts ?? [])]) for (const [re, what] of CONTAINER_IDS) for (const m of u.matchAll(re)) found.set(m[0], what);
   }
   if (!found.size) return null;
   const list = [...found].slice(0, 6).map(([id, what]) => `${id} (${what})`);
   return `Identificativi nell'indirizzo delle richieste: ${list.join(', ')}${found.size > 6 ? ` e altri ${found.size - 6}` : ''}`;
 }
 
-/** Righe dei dettagli sull'origine delle richieste: contenuto incorporato (iframe) e identificativi di contenitore. */
+/**
+ * Riga dei dettagli: script che hanno avviato le richieste (colonna «Initiator» degli strumenti per sviluppatori), i più
+ * frequenti, con la catena fino allo script che li ha caricati (es. lo strumento ← il contenitore di Google Tag Manager).
+ */
+export function initiatorLine(rs: Req[]): string | null {
+  const withInit = rs.filter((r) => r.initiator?.scripts.length);
+  if (!withInit.length) return null;
+  const chains = new Map<string, number>();
+  for (const r of withInit) {
+    const i = r.initiator!;
+    const head = `${i.scripts[0]}${i.fn ? ` (funzione ${i.fn}${i.line ? `, riga ${i.line}` : ''})` : i.line ? ` (riga ${i.line})` : ''}`;
+    const chain = [head, ...i.scripts.slice(1)].join(' ← ');
+    const k = i.type === 'parser' ? `inserita nel codice HTML di ${i.scripts[0]}` : chain;
+    chains.set(k, (chains.get(k) ?? 0) + 1);
+  }
+  const top = [...chains].sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const partial = withInit.length < rs.length ? ` (origine disponibile per ${withInit.length} richieste su ${rs.length})` : '';
+  return `Avviate da (Initiator)${partial}: ${top.map(([k, n]) => `${k}${chains.size > 1 || n > 1 ? ` — ${nReq(n)}` : ''}`).join('; ')}${chains.size > 3 ? `; e altre ${chains.size - 3} origini` : ''}`;
+}
+
+/** Righe dei dettagli sull'origine delle richieste: script all'origine, contenuto incorporato (iframe) e identificativi di contenitore. */
 export function originLines(rs: Req[]): string[] {
-  return [embedLine(rs), containerLine(rs)].filter((x): x is string => !!x);
+  return [initiatorLine(rs), embedLine(rs), containerLine(rs)].filter((x): x is string => !!x);
 }
 
 /**
@@ -531,7 +552,7 @@ export const maxLevel = (a: EvidenceLevel | null, b: EvidenceLevel | null): Evid
  * Sessione automatica ripetuta: tutte tranne la navigazione manuale (fatta una volta, da una persona). Il percorso
  * registrato si rigioca in automatico in ogni ripetizione e conta come le altre sessioni automatiche.
  */
-export const isRepeatedSession = (s: SessionResult) => !s.manual;
+export const isRepeatedSession = (s: SessionResult) => !s.manual || !!s.manual.repeated;
 
 /** Sessioni di un sito in cui il momento è osservabile. */
 export function momentSessions(sessions: SessionResult[], site: string, moment: RepeatMoment): SessionResult[] {

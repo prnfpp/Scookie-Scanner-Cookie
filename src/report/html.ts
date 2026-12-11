@@ -17,7 +17,7 @@ import type { TestEntry } from '../util/pii.js';
 import { nWords, plural } from '../util/text.js';
 import { buildQuadro, type Quadro } from './quadro.js';
 import { QUADRO_CSS, renderQuadroHtml, type QuadroContext } from './quadro-html.js';
-import { origin, placeOf, reproduction, scenarioToReproduce, trunc, type SchedaCtx } from './schede.js';
+import { origin, ORIGIN_NO_REQUESTS, ORIGIN_UNAVAILABLE, placeOf, reproduction, scenarioToReproduce, trunc, type SchedaCtx } from './schede.js';
 import type { Audience } from './quadro.js';
 import type { ControlliResult } from './controlli.js';
 import { AUTO_NOTE } from './triage.js';
@@ -495,7 +495,14 @@ ${isVendor ? `<p>${esc(f.description)}</p><table><tr>${multiTool ? '<th>Strument
       })
       .join('')}`;
     // 3 Da dove nasce
-    const originBy = [...byTool].map(([tool, list]) => [tool, [...new Set(list.flatMap((p) => origin(p, ctx)))]] as [string, string[]]);
+    // il testo «origine non disponibile» di una parte non vale se un'altra parte dello stesso strumento l'origine la dice
+    const fallback = (l: string) => l === ORIGIN_UNAVAILABLE || l === ORIGIN_NO_REQUESTS;
+    const originBy = [...byTool].map(([tool, list]) => {
+      const all = [...new Set(list.flatMap((p) => origin(p, ctx)))];
+      const real = all.filter((l) => !fallback(l));
+      // senza nessuna origine: un solo testo, quello delle richieste se ce ne sono
+      return [tool, real.length ? real : all.includes(ORIGIN_UNAVAILABLE) ? [ORIGIN_UNAVAILABLE] : all] as [string, string[]];
+    });
     // le righe uguali per più strumenti (stesso contenitore, stesse pagine) si dicono una volta sola
     const sharedLines = multiTool ? [...new Set(originBy.flatMap(([, ls]) => ls))].filter((l) => originBy.filter(([, ls]) => ls.includes(l)).length > 1) : [];
     const nasce = `${sharedLines.length ? `<p><strong>Comune a più strumenti</strong></p><ul>${sharedLines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}${originBy

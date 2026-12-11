@@ -3,6 +3,7 @@ import type { ComparisonRow } from '../../types.js';
 import { NON_TECHNICAL } from '../../types.js';
 import { CATEGORY_LABEL, executedScenario, groupBy } from '../helpers.js';
 import type { RawFinding, Rule } from '../types.js';
+import { hostOf, registrableDomain } from '../../util/domains.js';
 import { nWords, plural } from '../../util/text.js';
 
 const label = (r: ComparisonRow) =>
@@ -186,6 +187,15 @@ export const tecnicoDopoConsenso: Rule = {
     for (const [k, list] of groupBy(rows, (r) => `${r.site}|${platformOf(r)}`)) {
       const [site, platform] = k.split('|');
       const afterRevoke = list.some((r) => r.scenarios.includes('revoca'));
+      const host = hostOf(site);
+      // Lo stesso elemento su un altro sito dello stesso dominio, già prima della scelta o dopo il rifiuto (es. un cookie
+      // sul dominio principale scritto da www e non da app): va detto, o le due schede sembrano contraddirsi.
+      const domain = registrableDomain(host);
+      const elsewhere = [...new Set(
+        comparison
+          .filter((o) => o.site !== site && registrableDomain(hostOf(o.site)) === domain && list.some((r) => r.name === o.name && r.kind === o.kind) && (o.scenarios.includes('nessuna-azione') || o.scenarios.includes('rifiuta')))
+          .map((o) => `${o.name} su ${hostOf(o.site)}`),
+      )];
       out.push({
         site,
         scenario: 'accetta',
@@ -194,10 +204,13 @@ export const tecnicoDopoConsenso: Rule = {
         groupKey: platform,
         headline: `${platform}: elementi dichiarati tecnici e "sempre attivi" compaiono solo dopo l'accettazione${afterRevoke ? ' e restano dopo la revoca' : ''}`,
         description:
-          `${list.length === 1 ? '1 elemento dichiarato' : `${list.length} elementi dichiarati`} nella categoria tecnica "sempre attiva" (${platform}) ` +
+          `Su ${host}, ${list.length === 1 ? '1 elemento dichiarato' : `${list.length} elementi dichiarati`} nella categoria tecnica "sempre attiva" (${platform}) ` +
           `${list.length === 1 ? 'compare' : 'compaiono'} solo nelle sessioni in cui il consenso è stato accettato: non prima della scelta né dopo il rifiuto. ` +
           'Il sito li attiva di fatto in dipendenza del consenso, mentre li dichiara non soggetti a consenso.' +
-          (afterRevoke ? ' Sono presenti anche nella sessione con revoca del consenso.' : ''),
+          (afterRevoke ? ' Sono presenti anche nella sessione con revoca del consenso.' : '') +
+          (elsewhere.length
+            ? ` Il fatto riguarda solo ${host}: su altri siti dello stesso dominio lo stesso elemento compare già prima della scelta o dopo il rifiuto (${elsewhere.slice(0, 4).join(', ')}), descritto nelle schede su quei momenti. I due siti si comportano in modo diverso.`
+            : ''),
         details: list.map((r) => `${label(r)} — categoria dichiarata: ${r.declaredCategories.join(', ')}; scenari in cui compare: ${r.scenarios.join(', ')}`),
         evidence: [],
       });

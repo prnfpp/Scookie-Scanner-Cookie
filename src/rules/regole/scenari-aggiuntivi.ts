@@ -73,10 +73,12 @@ export const attivazioneDopoRevoca: Rule = {
           site: s.site,
           scenario: s.scenario,
           pageUrl: sample?.pageUrl ?? cs[0]?.firstSeenUrl ?? ss[0]?.firstSeenUrl ?? null,
-          // Comportamento uguale a quello dopo il rifiuto: già nelle schede del rifiuto, qui solo come conferma.
+          // Comportamento uguale a quello dopo il rifiuto: la revoca porta allo stato del rifiuto, che però non è
+          // conforme; il ritiro del consenso resta senza effetto (art. 7.3 GDPR) e pesa come il mancato blocco al
+          // rifiuto, con gli stessi criteri sulla forza della prova. Non si abbassa solo perché il fatto è già descritto.
           // Revoca simulata via API (un utente non può farla): prova più debole.
           // Solo invio residuo: compatibile con dati già raccolti inviati alla chiusura della pagina, prova debole.
-          severity: sameAsReject || onlyResidual ? 'bassa' : level === 'risorsa' || viaApi ? 'media' : undefined,
+          severity: onlyResidual ? 'bassa' : level === 'risorsa' || viaApi ? 'media' : undefined,
           evidenceLevel: level,
           ...(viaApi ? { evidenceCaveat: `osservato dopo una revoca simulata con l'API del gestore del consenso, non eseguita da interfaccia (${refTo('revoca-non-eseguibile', 'revoca')})` } : {}),
           // identificativo e anche dati inviati dopo la revoca: la forza della prova li dichiara entrambi
@@ -87,14 +89,16 @@ export const attivazioneDopoRevoca: Rule = {
           headline: onlyResidual
             ? `Dopo la revoca, ${key} invia solo dati residui dalla pagina in cui si è revocato`
             : sameAsReject
-            ? `Dopo la revoca, ${key} si comporta come dopo il rifiuto`
+            ? `Dopo la revoca, ${key} resta attivo come dopo il rifiuto: il ritiro del consenso non lo ferma`
             : `Dopo la revoca del consenso${viaApi ? ' (simulata via API)' : ''}, ${companyKey(key) !== key ? `${companyKey(key)} (${key})` : key} ${revokeActions([...newC, ...ssNew.map((st) => ({ name: st.key }))], [...again, ...ssAgain.map((st) => ({ name: st.key }))], rs, level)}${!ids && consentShort ? `, ${consentShort}` : ''}`,
           description:
             `Dopo aver accettato e poi revocato il consenso (${revocationHow(s.revocation!)}), per ${key} ${parts.join(' e ')}.` +
             (onlyResidual
               ? ' Sulle pagine visitate dopo la revoca non parte nulla: è compatibile con l\'invio di dati già raccolti sulla pagina corrente (molti strumenti li inviano alla chiusura o al cambio di pagina), non con una nuova raccolta.'
               : '') +
-            (sameAsReject ? ` Lo stesso fornitore risulta attivo anche dopo il rifiuto (${refTo('attivazione-dopo-rifiuto', key)}): non è un comportamento diverso.` : ''),
+            (sameAsReject
+              ? ` Lo stesso fornitore risulta attivo anche dopo il rifiuto (${refTo('attivazione-dopo-rifiuto', key)}): dopo la revoca il sito si comporta come dopo il rifiuto, quindi il ritiro del consenso non interrompe il tracciamento. La causa è la stessa e si corregge una volta sola, ma il fatto pesa come quello del rifiuto.`
+              : ''),
           details: [
             // in ordine alfabetico: le ripetizioni elencano gli stessi cookie in ordine diverso e la riga si unisce in una
             ...(s.revocation!.remaining.length ? [`Cookie non tecnici ancora presenti subito dopo la revoca: ${[...s.revocation!.remaining].sort((x, y) => x.localeCompare(y)).join(', ')}`] : []),
