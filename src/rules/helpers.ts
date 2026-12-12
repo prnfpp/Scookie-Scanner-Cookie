@@ -83,18 +83,30 @@ export const beforeChoice = (noBanner: boolean) => (noBanner ? NO_BANNER : 'prim
 
 /**
  * Descrive quando compaiono gli elementi di una criticità "prima della scelta":
- * già al caricamento oppure solo dopo lo scroll (che non è una scelta sul banner).
- * Senza banner nel sito la scelta non esiste: si dice che manca qualsiasi meccanismo di consenso.
+ * già al caricamento oppure solo dopo un'interazione che non è una scelta sul banner (lo scroll, o l'apertura delle
+ * preferenze). Senza banner nel sito la scelta non esiste: si dice che manca qualsiasi meccanismo di consenso.
+ * `lead` è il momento in breve, per i titoli (vuoto se già al caricamento).
  */
-export function stageWhen(stages: Stage[], noBanner = false): { when: string; onlyAfterScroll: boolean } {
-  const onlyAfterScroll = stages.length > 0 && stages.every((s) => s === 'scroll');
-  return {
-    onlyAfterScroll,
-    when: onlyAfterScroll
-      ? `${beforeChoice(noBanner)}, ma solo dopo lo scroll della pagina e il movimento del mouse`
-      : `${beforeChoice(noBanner)}, già al caricamento della pagina`,
-  };
+export function stageWhen(stages: Stage[], noBanner = false): { when: string; lead: string } {
+  const only = (...allowed: Stage[]) => stages.length > 0 && stages.every((s) => allowed.includes(s));
+  const before = beforeChoice(noBanner);
+  if (only('scroll')) return { lead: 'dopo lo scroll, ', when: `${before}, ma solo dopo lo scroll della pagina e il movimento del mouse` };
+  if (only('preferenze')) return { lead: "dopo l'apertura delle preferenze, ", when: `${before}, ma solo dopo l'apertura delle preferenze del banner` };
+  if (only('scroll', 'preferenze')) {
+    return {
+      lead: "dopo lo scroll o l'apertura delle preferenze, ",
+      when: `${before}, ma solo dopo un'interazione: in alcuni casi lo scroll della pagina e il movimento del mouse, in altri l'apertura delle preferenze del banner`,
+    };
+  }
+  return { lead: '', when: `${before}, già al caricamento della pagina` };
 }
+
+/**
+ * Screenshot per un elemento comparso prima della scelta, dagli stadi osservati nella sessione mostrata: quello a fine
+ * pagina serve solo se lì l'elemento compare dopo lo scroll. Dopo l'apertura delle preferenze la fine della sessione è
+ * già successiva alla scelta e non mostrerebbe quel momento.
+ */
+export const momentScreenshots = (stages: Stage[]) => (stages.includes('scroll') && !stages.includes('caricamento') ? ['1-banner', '3-fine'] : ['1-banner']);
 
 /**
  * Riga "Scenari" di un rilievo: solo gli scenari eseguiti davvero. Uno scenario con scelta in cui la scelta non c'è

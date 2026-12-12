@@ -2,6 +2,16 @@
 
 ## Non rilasciato
 
+- **Momento della scelta e della revoca segnato subito prima del clic.**
+  - **Revoca**: il momento era segnato prima di cercare il comando, alcuni secondi prima del clic. Un cookie aggiornato in
+    quell'intervallo, con il consenso ancora valido, risultava «riscritto dopo la revoca» con priorità alta. Ora cookie e
+    storage si leggono subito prima del clic che ritira il consenso; un tentativo non riuscito non conta come revoca.
+  - **Scelta**: un cookie scritto da uno script poco prima del clic su «Rifiuta» risultava scritto dopo il rifiuto. Ciò che
+    è scritto per effetto del clic resta «dopo». Se la lettura prima del clic non riesce, la sessione lo dichiara nelle
+    anomalie.
+  - **Apertura delle preferenze**: ciò che compare dopo averle aperte, prima di scegliere, ha un momento proprio («dopo
+    l'apertura delle preferenze»), anche nei passi per riprodurlo. I testi delle rilevazioni già fatte non cambiano.
+
 - **Revisione, ripetizioni, impronta delle prove e siti eseguiti.**
   - **Rapporto rivisto durante un audit**: generarlo cambiava i dati di prova dell'audit in corso (sono comuni a tutto il
     processo). Ora le due operazioni non si sovrappongono: il pulsante è disattivato con il motivo e la bozza della

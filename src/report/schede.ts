@@ -1,5 +1,5 @@
 import type { AuditConfig } from '../config/schema.js';
-import { cookieActivity, cookieVendor, observedScenario, originLines, requestVendor } from '../rules/helpers.js';
+import { cookieActivity, cookieVendor, observedScenario, originLines, requestVendor, storageVendor } from '../rules/helpers.js';
 import type { Finding, SessionResult } from '../types.js';
 import { NON_TECHNICAL } from '../types.js';
 import { firstLayerOf } from './banner-layer.js';
@@ -54,7 +54,7 @@ export function observables(f: Finding, sessions: SessionResult[]): { cookies: {
   const list = sessionsOf(f, sessions);
   if (!subject || !list.length) return { cookies: [], hosts: [], requests: [] };
   const revoca = f.scenario === 'revoca';
-  const noAction = f.scenario === 'nessuna-azione';
+  const noAction = f.scenario === 'nessuna-azione' || onlyAfterPreferences(f, sessions);
   const pick = <T,>(items: T[], vendorOf: (x: T) => string): T[] => {
     const exact = items.filter((x) => vendorOf(x) === subject);
     return exact.length ? exact : items.filter((x) => companyKey(vendorOf(x)) === companyKey(subject));
@@ -85,6 +85,21 @@ export function scenarioToReproduce(f: Finding): Finding['scenario'] {
   return f.scenario;
 }
 
+/** Fatto precedente alla scelta visto solo dopo l'apertura delle preferenze: senza aprirle non si riproduce. */
+export function onlyAfterPreferences(f: Finding, sessions: SessionResult[]): boolean {
+  const subject = f.subjects?.[0];
+  if (!subject || scenarioToReproduce(f) !== 'nessuna-azione') return false;
+  const mine = (vendor: string) => companyKey(vendor) === companyKey(subject);
+  const sites = new Set(f.sites?.length ? f.sites : [f.site]);
+  // tutti gli scenari del sito: se in un'altra sessione compare al caricamento o con lo scroll, si riproduce così
+  const stages = sessions.filter((s) => valid(s) && sites.has(s.site)).flatMap((s) => [
+    ...s.cookies.filter((c) => c.phase === 'prima' && NON_TECHNICAL.has(c.classification.category) && mine(cookieVendor(c))),
+    ...(s.storage ?? []).filter((st) => st.phase === 'prima' && NON_TECHNICAL.has(st.classification.category) && mine(storageVendor(st))),
+    ...s.requests.filter((r) => r.phase === 'prima' && r.tracker && NON_TECHNICAL.has(r.tracker.category) && mine(requestVendor(r))),
+  ]).map((x) => x.stage);
+  return stages.length > 0 && stages.every((x) => x === 'preferenze');
+}
+
 /** Passi per portare un browser pulito nello stato descritto dal rilievo, e cosa guardare. */
 export function reproduction(f: Finding, ctx: SchedaCtx): { steps: string[]; cookies: string | null; hosts: string[]; when: string } {
   const { config } = ctx;
@@ -94,6 +109,7 @@ export function reproduction(f: Finding, ctx: SchedaCtx): { steps: string[]; coo
   const ba = ctx.sessions.find((s) => valid(s) && s.site === f.site && s.bannerAnalysis)?.bannerAnalysis;
   const fl = ba ? firstLayerOf(ba, ctx.sessions.filter(valid), f.site) : undefined;
   const scenario = scenarioToReproduce(f);
+  const prefsOnly = onlyAfterPreferences(f, ctx.sessions);
   const cmd = (xs?: string[]) => (xs?.length ? `«${xs[0]}»` : 'il comando corrispondente del banner');
   const manual = !!f.repeats?.manual;
   const steps: string[] = [`Apri un profilo di browser nuovo e vuoto (finestra anonima o profilo temporaneo, senza estensioni; la rilevazione è stata fatta con ${ctx.browserVersion}, va bene un Chrome o Chromium recente)${ctx.exitCountry ? `, con uscita di rete nel paese ${ctx.exitCountry}` : ''}.`];
@@ -103,7 +119,9 @@ export function reproduction(f: Finding, ctx: SchedaCtx): { steps: string[]; coo
   const after = `Dopo la scelta attendi ${p.attesaDopoScelta} ms, ricarica la pagina di partenza e visita le stesse pagine, fino a ${config.scenari.pagineDopoScelta}.`;
   switch (scenario) {
     case 'nessuna-azione':
-      steps.push('Non toccare il banner: né accettare, né rifiutare, né chiudere.', wait);
+      if (prefsOnly) {
+        steps.push(`Sulla prima pagina, prima di scorrere, apri le preferenze con ${cmd(fl?.preferences)} e attendi qualche secondo, senza scegliere nulla: né accettare, né rifiutare, né salvare, né chiudere.`);
+      } else steps.push('Non toccare il banner: né accettare, né rifiutare, né chiudere.', wait);
       break;
     case 'rifiuta':
       steps.push(`Sulla prima pagina, prima di scorrere, clicca ${cmd(fl?.reject)} (rifiuto di tutto).`, after);
@@ -139,7 +157,7 @@ export function reproduction(f: Finding, ctx: SchedaCtx): { steps: string[]; coo
   const excerptHost = typeof f.requestExcerpt?.url === 'string' ? hostOf(f.requestExcerpt.url) : '';
   const hosts = obs.hosts.length ? obs.hosts : excerptHost ? [excerptHost] : [];
   const cookies = obs.cookies.length ? obs.cookies.map((c) => `${c.name}${c.domain ? ` (${c.domain})` : ''}`).join(', ') : null;
-  const when = scenario === 'nessuna-azione' ? 'prima di qualsiasi clic' : scenario === 'revoca' ? 'dopo la revoca' : 'dopo la scelta';
+  const when = prefsOnly ? "dopo l'apertura delle preferenze, prima di qualsiasi scelta" : scenario === 'nessuna-azione' ? 'prima di qualsiasi clic' : scenario === 'revoca' ? 'dopo la revoca' : 'dopo la scelta';
   return { steps, cookies, hosts, when };
 }
 

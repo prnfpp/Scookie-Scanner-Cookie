@@ -511,7 +511,8 @@ ${findings.some((f) => (f.sites?.length ?? 1) > 1) ? `<p class="muted">Una sched
 ${isVendor ? `<p>${esc(f.description)}</p><table><tr>${multiTool ? '<th>Strumento</th>' : ''}<th>Momento</th><th>Sito</th><th>Priorità</th><th>Fatto osservato</th><th>Osservato in</th></tr>${ps.map((p) => `<tr>${multiTool ? `<td>${esc(toolOf(p))}</td>` : ''}<td>${esc(momentLabel(p))}</td><td>${esc(partHosts(p))}</td><td>${sevBadge(p.severity)}</td><td>${esc(p.headline ?? p.ruleTitle)}</td><td>${p.repeats ? esc(repeatsShort(p.repeats)) : '—'}</td></tr>`).join('')}</table>` : firstSentence(f.description) === f.description.trim() ? '' : `<p>${esc(f.description)}</p>`}${review}${unverifiable}`;
     // 2 Come riprodurlo: i passi comuni una volta, poi i passi di ogni momento e sito, con ciò che si osserva per strumento
     const repro = ps.map((p) => ({ p, r: reproduction(p, ctx) }));
-    const groups = groupBy(repro, (x) => `${host(x.p.site)}|${scenarioToReproduce(x.p) ?? ''}`);
+    // `when` separa i fatti visti solo dopo l'apertura delle preferenze, che hanno passi diversi a parità di scenario
+    const groups = groupBy(repro, (x) => `${host(x.p.site)}|${scenarioToReproduce(x.p) ?? ''}|${x.r.when}`);
     const comeRiprodurlo = `<ol>${repro[0].r.steps.slice(0, 2).map((x) => `<li>${esc(x)}</li>`).join('')}</ol>${[...groups.values()]
       .map((g) => {
         const byT = new Map<string, string>();
@@ -593,16 +594,22 @@ ${cmp.claims.length ? `<ul>${cmp.claims.map((c) => `<li>Affermazione ${esc(c)}</
     // stato eseguito (nessun banner, comando non trovato, sessioni non valide)
     const rejected = ss.some((s) => s.scenario === 'rifiuta' && s.interaction.outcome === 'eseguito');
     const naNote = `<p class="muted">Colonna "Dopo rifiuto": un numero (o "sì", "rinnovato", "ancora presente") se l'elemento è stato osservato dopo il rifiuto; 0 (o "no") se il rifiuto è stato eseguito e l'elemento non è comparso; <strong>n/a</strong> se il rifiuto non è stato eseguito${!rejected ? (nb ? ' (qui: nessun banner)' : ' (qui: comando di rifiuto non trovato o sessioni non valide)') : ''}.</p>`;
+    // Richieste prima della scelta, per momento. La terza colonna c'è solo se nel sito qualcosa parte dopo l'apertura
+    // delle preferenze: le rilevazioni precedenti non distinguono questo momento
+    const withPrefs = ss.some((s) => s.requests.some((q) => q.phase === 'prima' && q.stage === 'preferenze'));
+    const preCounts = (qs: SessionResult['requests']) => {
+      const n = (stage: 'scroll' | 'preferenze') => qs.filter((q) => q.phase === 'prima' && q.stage === stage).length;
+      return `${qs.filter((q) => q.stage === 'caricamento').length} / ${n('scroll')}${withPrefs ? ` / ${n('preferenze')}` : ''}`;
+    };
     // Dopo il rifiuto: scritto dopo la scelta ("sì"), già presente e riscritto ("rinnovato"), solo rimasto ("ancora presente")
     const AFTER = ['', 'ancora presente', 'rinnovato', 'sì'] as const;
-    const cookies = new Map<string, { c: SessionResult['cookies'][number]; scen: Set<string>; pre: '' | 'al caricamento' | 'dopo scroll'; afterReject: (typeof AFTER)[number] }>();
+    const cookies = new Map<string, { c: SessionResult['cookies'][number]; scen: Set<string>; pre: Set<'al caricamento' | 'dopo scroll' | 'dopo apertura preferenze'>; afterReject: (typeof AFTER)[number] }>();
     for (const s of ss) {
       for (const c of s.cookies) {
         const k = `${c.name}|${c.domain}`;
-        const cur = cookies.get(k) ?? { c, scen: new Set<string>(), pre: '', afterReject: '' as (typeof AFTER)[number] };
+        const cur = cookies.get(k) ?? { c, scen: new Set<string>(), pre: new Set<'al caricamento' | 'dopo scroll' | 'dopo apertura preferenze'>(), afterReject: '' as (typeof AFTER)[number] };
         cur.scen.add(observedScenario(s));
-        // "al caricamento" prevale su "dopo scroll" se il cookie compare in entrambi i modi
-        if (c.phase === 'prima' && cur.pre !== 'al caricamento') cur.pre = c.stage === 'caricamento' ? 'al caricamento' : 'dopo scroll';
+        if (c.phase === 'prima') cur.pre.add(c.stage === 'caricamento' ? 'al caricamento' : c.stage === 'preferenze' ? 'dopo apertura preferenze' : 'dopo scroll');
         if (s.scenario === 'rifiuta' && s.interaction.outcome === 'eseguito') {
           const v = c.phase === 'dopo' ? 'sì' : c.renewals?.some((x) => x.stage === 'scelta') ? 'rinnovato' : c.presentAfterChoice ? 'ancora presente' : '';
           if (AFTER.indexOf(v) > AFTER.indexOf(cur.afterReject)) cur.afterReject = v;
@@ -615,7 +622,7 @@ ${[...cookies.values()]
   .sort((a, b) => a.c.name.localeCompare(b.c.name))
   .map(({ c, scen, pre, afterReject }) => {
     const d = declaredStatus.get(`${site}|${c.name}|${c.domain.replace(/^\./, '')}`);
-    return `<tr><td>${esc(c.name)}</td><td>${esc(c.domain)}</td><td>${esc(c.party)}</td><td>${esc(c.expires ? c.expires.slice(0, 10) : 'sessione')}</td><td>${esc(CATEGORY_LABEL[c.classification.category])}${c.classification.platform ? ` (${esc(c.classification.platform)})` : ''}<br><span class="muted">${esc(c.classification.source)}</span></td><td>${d ? `${esc(d.status)}${d.declaredCategories.length ? `<br><span class="muted">${esc(d.declaredCategories.join(', '))}</span>` : ''}` : '—'}</td><td>${esc(pre)}</td><td>${esc(rejected ? afterReject || 'no' : 'n/a')}</td><td>${esc([...scen].join(', '))}</td></tr>`;
+    return `<tr><td>${esc(c.name)}</td><td>${esc(c.domain)}</td><td>${esc(c.party)}</td><td>${esc(c.expires ? c.expires.slice(0, 10) : 'sessione')}</td><td>${esc(CATEGORY_LABEL[c.classification.category])}${c.classification.platform ? ` (${esc(c.classification.platform)})` : ''}<br><span class="muted">${esc(c.classification.source)}</span></td><td>${d ? `${esc(d.status)}${d.declaredCategories.length ? `<br><span class="muted">${esc(d.declaredCategories.join(', '))}</span>` : ''}` : '—'}</td><td>${esc(pre.has('al caricamento') ? 'al caricamento' : [...pre].sort().reverse().join(' o '))}</td><td>${esc(rejected ? afterReject || 'no' : 'n/a')}</td><td>${esc([...scen].join(', '))}</td></tr>`;
   })
   .join('')}</table>${naNote}`);
 
@@ -625,7 +632,7 @@ ${[...cookies.values()]
       (x) => `${x.q.host}${(() => { try { return new URL(x.q.url).pathname; } catch { return ''; } })()}`,
     );
     if (own.size) {
-      appInv.push(`<h3>${esc(site)} — strumenti di tracciamento sul dominio del sito (${own.size})</h3><p class="muted">Gli invii di dati (raccolta) e gli script dello strumento sono righe distinte: solo i primi sono raccolte.</p><table><tr><th>Indirizzo</th><th>Tipo</th><th>Fornitore</th><th>Categoria</th><th>Cookie</th><th>Richieste</th><th>${beforeCol} (caricamento / dopo scroll)</th><th>Dopo rifiuto</th></tr>
+      appInv.push(`<h3>${esc(site)} — strumenti di tracciamento sul dominio del sito (${own.size})</h3><p class="muted">Gli invii di dati (raccolta) e gli script dello strumento sono righe distinte: solo i primi sono raccolte.</p><table><tr><th>Indirizzo</th><th>Tipo</th><th>Fornitore</th><th>Categoria</th><th>Cookie</th><th>Richieste</th><th>${beforeCol} (caricamento / dopo scroll${withPrefs ? ' / dopo apertura preferenze' : ''})</th><th>Dopo rifiuto</th></tr>
 ${[...own]
   .sort((a, b) => a[0].localeCompare(b[0]))
   .map(([h, list]) => {
@@ -633,7 +640,7 @@ ${[...own]
     const kind = list.some((x) => requestEvidenceLevel([x.q]) === 'raccolta') ? 'raccolta di dati' : 'script o risorsa';
     // stato dei cookie dello strumento (solo Matomo/Piwik è determinabile dai fatti osservati)
     const ck = isMatomo(t.company) ? COOKIE_STATE_LABEL[matomoCookieMode(ss).state] : COOKIE_STATE_LABEL['non-determinabile'];
-    return `<tr><td>${esc(h)}</td><td>${kind}</td><td>${esc(t.company)}</td><td>${esc(CATEGORY_LABEL[t.category])}</td><td>${esc(ck)}</td><td>${list.length}</td><td>${list.filter((x) => x.q.stage === 'caricamento').length} / ${list.filter((x) => x.q.phase === 'prima' && x.q.stage === 'scroll').length}</td><td>${rejected ? list.filter((x) => x.s.scenario === 'rifiuta' && x.q.phase === 'dopo').length : 'n/a'}</td></tr>`;
+    return `<tr><td>${esc(h)}</td><td>${kind}</td><td>${esc(t.company)}</td><td>${esc(CATEGORY_LABEL[t.category])}</td><td>${esc(ck)}</td><td>${list.length}</td><td>${preCounts(list.map((x) => x.q))}</td><td>${rejected ? list.filter((x) => x.s.scenario === 'rifiuta' && x.q.phase === 'dopo').length : 'n/a'}</td></tr>`;
   })
   .join('')}</table>${naNote}`);
     }
@@ -641,14 +648,14 @@ ${[...own]
       ss.flatMap((s) => s.requests.filter((q) => q.party === 'terza').map((q) => ({ s, q }))),
       (x) => x.q.host,
     );
-    appInv.push(`<h3>${esc(site)} — terze parti contattate (${third.size})</h3><table><tr><th>Host</th><th>Fornitore</th><th>Categoria</th><th>Richieste</th><th>${beforeCol} (caricamento / dopo scroll)</th><th>Dopo rifiuto</th></tr>
+    appInv.push(`<h3>${esc(site)} — terze parti contattate (${third.size})</h3><table><tr><th>Host</th><th>Fornitore</th><th>Categoria</th><th>Richieste</th><th>${beforeCol} (caricamento / dopo scroll${withPrefs ? ' / dopo apertura preferenze' : ''})</th><th>Dopo rifiuto</th></tr>
 ${[...third]
   .sort((a, b) => Number(NON_TECHNICAL.has(b[1][0].q.tracker?.category ?? 'sconosciuta')) - Number(NON_TECHNICAL.has(a[1][0].q.tracker?.category ?? 'sconosciuta')) || a[0].localeCompare(b[0]))
   .map(([h, list]) => {
     const t = list[0].q.tracker;
     // fornitore caricato da un contenuto incorporato che lo riunisce (es. "Sentry, caricato da Spotify (contenuto incorporato)")
     const by = list.find((x) => x.q.embedGroup && x.q.embed && x.q.embed !== t?.company)?.q.embed;
-    return `<tr><td>${esc(h)}</td><td>${esc(t?.company ?? '—')}${by ? `<br><span class="muted">caricato da ${esc(by)}</span>` : ''}</td><td>${esc(t ? CATEGORY_LABEL[t.category] : 'non classificata')}</td><td>${list.length}</td><td>${list.filter((x) => x.q.stage === 'caricamento').length} / ${list.filter((x) => x.q.phase === 'prima' && x.q.stage === 'scroll').length}</td><td>${rejected ? list.filter((x) => x.s.scenario === 'rifiuta' && x.q.phase === 'dopo').length : 'n/a'}</td></tr>`;
+    return `<tr><td>${esc(h)}</td><td>${esc(t?.company ?? '—')}${by ? `<br><span class="muted">caricato da ${esc(by)}</span>` : ''}</td><td>${esc(t ? CATEGORY_LABEL[t.category] : 'non classificata')}</td><td>${list.length}</td><td>${preCounts(list.map((x) => x.q))}</td><td>${rejected ? list.filter((x) => x.s.scenario === 'rifiuta' && x.q.phase === 'dopo').length : 'n/a'}</td></tr>`;
   })
   .join('')}</table>${naNote}`);
   }

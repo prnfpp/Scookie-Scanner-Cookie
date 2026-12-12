@@ -1,5 +1,5 @@
 import type { Frame, Page } from 'playwright';
-import { frames } from './dom.js';
+import { frames, press, waitClickable, type OnGesture } from './dom.js';
 import { frameRole } from './heuristic.js';
 
 /**
@@ -98,6 +98,9 @@ export async function findRevokeControl(frame: Frame): Promise<{ text: string; h
     .catch(() => null);
 }
 
+/** Comando che dichiara di ritirare il consenso, non solo di riaprire le preferenze: può farlo già al clic. */
+export const WITHDRAW_TEXT = /\b(revoc|ritir|withdraw|revoke)/i;
+
 export const isRevokeUrl = (url: string) => {
   try {
     const u = new URL(url);
@@ -129,9 +132,10 @@ const OFF_RE = /^(off|no|disattiv[ao]|disabilita(to)?|rifiut[ao]|nego|non accons
 /**
  * Pagina di preferenze propria del sito (es. /preferenze-cookies con interruttori "On/Off" e "Salva preferenze"),
  * fuori dal banner del gestore: disattiva le categorie modificabili e salva, come farebbe un utente. Non tocca le
- * categorie bloccate (necessarie) né i pulsanti che accettano tutto.
+ * categorie bloccate (necessarie) né i pulsanti che accettano tutto. `gesture` si attende prima del primo interruttore:
+ * alcune pagine applicano la modifica subito, senza aspettare il salvataggio.
  */
-export async function rejectOnPreferencesPage(page: Page): Promise<{ ok: boolean; steps: string[]; detail: string }> {
+export async function rejectOnPreferencesPage(page: Page, gesture?: OnGesture): Promise<{ ok: boolean; steps: string[]; detail: string }> {
   for (const f of frames(page)) {
     const found = await f
       .evaluate(
@@ -189,12 +193,20 @@ export async function rejectOnPreferencesPage(page: Page): Promise<{ ok: boolean
     const steps: string[] = [];
     for (let k = 0; k < found.marked.length; k++) {
       const el = f.locator(`[data-scookie-off="${k}"]`).first();
-      await el.click({ timeout: 3000 }).catch(() => el.click({ timeout: 3000, force: true }).catch(() => el.evaluate((n) => (n as HTMLElement).click()).catch(() => {})));
+      // Interruttori nascosti o coperti dalla loro etichetta grafica: si capisce prima, per non passare secondi in click a
+      // vuoto quando la revoca è già segnata. Il primo aspetta che la pagina sia pronta, gli altri no. Se a coprirlo è
+      // altro (es. una barra fissa con "Accetta tutti"), un click forzato colpirebbe quello: si prova il click normale e
+      // poi quello da script, che agisce solo sull'interruttore.
+      const target = await waitClickable(el, k ? 0 : 3000);
+      await gesture?.('scelta');
+      const byScript = () => el.evaluate((n) => (n as HTMLElement).click()).catch(() => {});
+      if (target === 'nascosto') await byScript();
+      else await el.click({ timeout: 3000, force: target === 'etichetta' }).catch(byScript);
       steps.push(`${found.marked[k].how} di "${found.marked[k].label}"`);
     }
     if (!steps.length) steps.push('nessuna categoria da disattivare (già tutte spente o bloccate)');
     const save = f.locator('[data-scookie-save]').first();
-    await save.click({ timeout: 5000 }).catch(() => save.click({ timeout: 5000, force: true }).catch(() => {}));
+    await press(save, 'scelta', gesture).catch(() => {});
     steps.push(`click su "${found.save}"`);
     return { ok: true, steps, detail: steps.join(', ') };
   }

@@ -13,14 +13,18 @@ export type Phase = 'prima' | 'dopo';
  * Momento preciso in cui un elemento compare, rispetto alla pagina in cui avviene:
  * - caricamento: prima della prima interazione simulata (mouse o rotella) su quella pagina;
  * - scroll: dopo la prima interazione simulata su quella pagina, senza alcuna scelta sul banner;
+ * - preferenze: dopo che lo strumento ha aperto le preferenze del banner su quella pagina, senza ancora alcuna scelta;
  * - scelta: dopo il click sul banner.
  * Separare lo scroll serve per i banner che (illegittimamente) lo trattano come consenso.
+ * Conta l'ultima interazione: uno scroll dopo l'apertura delle preferenze è "scroll". Le rilevazioni precedenti non hanno
+ * lo stadio "preferenze" (ciò che seguiva l'apertura era registrato come "scelta").
  */
-export type Stage = 'caricamento' | 'scroll' | 'scelta' | 'revoca';
+export type Stage = 'caricamento' | 'scroll' | 'preferenze' | 'scelta' | 'revoca';
 
 export const STAGE_LABEL: Record<Stage, string> = {
   caricamento: 'al caricamento, senza interazioni',
   scroll: 'dopo lo scroll della pagina e il movimento del mouse, senza scelta sul banner',
+  preferenze: "dopo l'apertura delle preferenze del banner, senza alcuna scelta",
   scelta: 'dopo la scelta sul banner',
   revoca: 'dopo la revoca del consenso',
 };
@@ -279,8 +283,8 @@ export interface SessionResult {
   /** Se la sessione è la ripetizione di un'altra, l'id di quella scartata. */
   retryOf?: string;
   /**
-   * Visite di pagina nell'ordine: indirizzo, inizio del caricamento e prima interazione simulata (mouse o rotella),
-   * se c'è stata. Assente nelle rilevazioni precedenti alla 0.1.2.
+   * Visite di pagina nell'ordine: indirizzo, inizio del caricamento e prima interazione simulata (mouse o rotella, o
+   * apertura delle preferenze del banner), se c'è stata. Assente nelle rilevazioni precedenti alla 0.1.2.
    */
   visits?: { url: string; at: string; interactionAt?: string }[];
   /**

@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import type { DeclaredItem } from '../../types.js';
-import { clickFirst, waitFor, type ClickedElement } from '../dom.js';
+import { clickFirst, waitFor, type ClickedElement, type OnGesture } from '../dom.js';
 import { anyShown } from '../visibility.js';
 import { TEXTS } from '../heuristic.js';
 import type { CmpAdapter, Choice, ChoiceResult, ConsentCheck } from '../types.js';
@@ -93,34 +93,35 @@ export function selectorAdapter(spec: SelectorCmpSpec): CmpAdapter {
           },
         }
       : {}),
-    async choose(page, choice, mode) {
+    async choose(page, choice, mode, gesture?: OnGesture) {
       if (mode === 'api') {
         const api = choice === 'accetta' ? spec.accept.api : spec.reject.api;
         if (!api) return null;
+        await gesture?.('scelta');
         return (await evalExpr(page, `(() => { ${api}; return true; })()`)) !== null
           ? { ok: true, layer: null, via: 'api', detail: `scelta eseguita via API del CMP: ${api}` }
           : { ok: false, layer: null, via: null, detail: `chiamata API non riuscita: ${api}` };
       }
       if (choice === 'accetta') {
-        const sel = await clickFirst(page, spec.accept.firstLayer);
+        const sel = await clickFirst(page, spec.accept.firstLayer, 'scelta', gesture);
         if (sel) return clicked('primo-livello', sel);
         return { ok: false, layer: null, via: null, detail: 'pulsante "Accetta" non trovato' };
       }
-      const first = await clickFirst(page, spec.reject.firstLayer);
+      const first = await clickFirst(page, spec.reject.firstLayer, 'scelta', gesture);
       if (first) return clicked('primo-livello', first);
-      const close = spec.reject.close && (await clickFirst(page, spec.reject.close));
+      const close = spec.reject.close && (await clickFirst(page, spec.reject.close, 'scelta', gesture));
       // Un pulsante di chiusura con un testo di rifiuto (es. OneTrust "Continua senza accettare") è un rifiuto al primo livello.
       if (close) return clicked(TEXTS.reject.test(/"([^"]+)"/.exec(close.label)?.[1]?.trim() ?? '') ? 'primo-livello' : 'chiusura-x', close);
       // Pannello delle preferenze già aperto (es. riaperto dal link nel footer per revocare): si rifiuta lì
       if (spec.reject.preferencesReject) {
-        const direct = await clickFirst(page, spec.reject.preferencesReject);
+        const direct = await clickFirst(page, spec.reject.preferencesReject, 'scelta', gesture);
         if (direct) return clicked('secondo-livello', direct);
       }
       if (spec.reject.openPreferences && spec.reject.preferencesReject) {
-        const open = await clickFirst(page, spec.reject.openPreferences);
+        const open = await clickFirst(page, spec.reject.openPreferences, 'apertura', gesture);
         if (open) {
           let inner: ClickedElement | null = null;
-          await waitFor(async () => !!(inner = await clickFirst(page, spec.reject.preferencesReject!)), 5000, 400);
+          await waitFor(async () => !!(inner = await clickFirst(page, spec.reject.preferencesReject!, 'scelta', gesture)), 5000, 400);
           if (inner) return clicked('secondo-livello', open, inner);
         }
       }

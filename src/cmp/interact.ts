@@ -1,9 +1,9 @@
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import type { BannerConfig } from '../config/schema.js';
 import type { InteractionReport, RevocationProbe } from '../types.js';
-import { describeElement, frames, waitFor } from './dom.js';
+import { describeElement, frames, press, waitFor, type OnGesture } from './dom.js';
 import { PERSONALIZERS, genericPersonalizer } from './personalize.js';
-import { findRevokeControl, findRevokeInPage, rejectOnPreferencesPage } from './revoke.js';
+import { WITHDRAW_TEXT, findRevokeControl, findRevokeInPage, rejectOnPreferencesPage } from './revoke.js';
 import { TEXTS, clickCandidate, heuristicBannerVisible, heuristicChoose, scan } from './heuristic.js';
 import { hasManual, manualBannerVisible, manualChoose } from './manual.js';
 import { ADAPTERS } from './registry.js';
@@ -63,6 +63,21 @@ export async function observeBanner(page: Page, banner: BannerConfig | undefined
 }
 
 /**
+ * Avviso dei gesti per una scelta: ogni tipo al massimo una volta, e mai un'apertura dopo la scelta. Se un tentativo
+ * clicca un comando e non basta, il tentativo successivo non sposta in avanti il momento della scelta: il primo clic può
+ * aver già avuto effetto. Un errore di chi raccoglie non impedisce la scelta.
+ */
+function oncePerGesture(gesture?: OnGesture): OnGesture | undefined {
+  if (!gesture) return undefined;
+  const seen = new Set<string>();
+  return async (kind) => {
+    if (seen.has(kind) || seen.has('scelta')) return;
+    seen.add(kind);
+    await gesture(kind).catch(() => {});
+  };
+}
+
+/**
  * Esegue la scelta seguendo l'ordine: selettori manuali (se configurati), pulsanti noti dei CMP
  * rilevati, euristica sui testi, API del CMP. Registra quale metodo ha funzionato e i tentativi falliti.
  */
@@ -72,8 +87,8 @@ export async function performChoice(
   banner: BannerConfig | undefined,
   waitAfterMs: number,
   bannerWaitMs: number,
-  /** Chiamata subito prima del primo tentativo: da qui in poi la raccolta è "dopo la scelta". */
-  onStart?: () => void,
+  /** Attesa subito prima dei gesti: dal gesto "scelta" in poi la raccolta è "dopo la scelta". */
+  onGesture?: OnGesture,
   /**
    * Ripiego sull'API del gestore se nessun pulsante funziona. Nella revoca è disattivato: la revoca simulata via API
    * è un caso a parte, dichiarato come tale (un utente non può farla), e non deve passare per una revoca dalla pagina.
@@ -81,7 +96,7 @@ export async function performChoice(
   allowApi = true,
 ): Promise<InteractionReport> {
   const { adapters, visible, states: before } = await observeBanner(page, banner, bannerWaitMs);
-  onStart?.();
+  const gesture = oncePerGesture(onGesture);
   const attempts: string[] = [];
   let method = 'nessuno';
   let result: ChoiceResult | null = null;
@@ -101,18 +116,18 @@ export async function performChoice(
     }
   };
 
-  if (hasManual(banner, choice)) await tryStep('manuale', () => manualChoose(page, banner!, choice));
+  if (hasManual(banner, choice)) await tryStep('manuale', () => manualChoose(page, banner!, choice, gesture));
   const viaAdapters = async (mode: 'click' | 'api') => {
     for (const a of adapters) {
       await tryStep(`adattatore:${a.id}${mode === 'api' ? ' (API)' : ''}`, async () => {
-        const r = await a.choose(page, choice, mode);
+        const r = await a.choose(page, choice, mode, gesture);
         if (r?.ok) usedAdapter = a;
         return r;
       });
     }
   };
   await viaAdapters('click');
-  await tryStep('euristica', () => heuristicChoose(page, choice));
+  await tryStep('euristica', () => heuristicChoose(page, choice, gesture));
   // Ultimo ripiego: l'API del CMP. Il report lo indica, perché non equivale a un click dell'utente.
   if (allowApi) await viaAdapters('api');
 
@@ -191,11 +206,12 @@ export async function performPersonalize(
   banner: BannerConfig | undefined,
   waitAfterMs: number,
   bannerWaitMs: number,
-  onStart?: () => void,
+  onGesture?: OnGesture,
 ): Promise<InteractionReport> {
   const { adapters, visible, states: before } = await observeBanner(page, banner, bannerWaitMs);
   const detected = adapters.map((a) => a.name);
   const supported = adapters.filter((a) => PERSONALIZERS[a.id]);
+  const gesture = oncePerGesture(onGesture);
   const base: InteractionReport = {
     method: 'nessuno',
     detectedCmps: detected,
@@ -212,8 +228,7 @@ export async function performPersonalize(
   if (!supported.length) {
     // Nessun personalizzatore dedicato: si prova dall'interfaccia (preferenze → solo statistica → salva)
     if (visible) {
-      onStart?.();
-      const r = await genericPersonalizer.choose(page, 'click').catch((e: Error) => ({ ok: false, layer: null, via: null, detail: e.message.split('\n')[0] }) as ChoiceResult);
+      const r = await genericPersonalizer.choose(page, 'click', gesture).catch((e: Error) => ({ ok: false, layer: null, via: null, detail: e.message.split('\n')[0] }) as ChoiceResult);
       if (r?.ok) {
         await page.waitForTimeout(waitAfterMs);
         const check = await genericPersonalizer.check(page);
@@ -235,11 +250,10 @@ export async function performPersonalize(
     }
     return { ...base, detail: 'scenario non eseguibile: nessun banner visibile' };
   }
-  onStart?.();
   const attempts: string[] = [];
   for (const mode of ['click', 'api'] as const) {
     for (const a of supported) {
-      const r = await PERSONALIZERS[a.id].choose(page, mode).catch((e: Error) => ({ ok: false, layer: null, via: null, detail: e.message.split('\n')[0] }) as ChoiceResult);
+      const r = await PERSONALIZERS[a.id].choose(page, mode, gesture).catch((e: Error) => ({ ok: false, layer: null, via: null, detail: e.message.split('\n')[0] }) as ChoiceResult);
       if (!r) continue;
       if (!r.ok) {
         attempts.push(`${a.id} (${mode}): ${r.detail}`);
@@ -280,14 +294,30 @@ export async function performRevocation(
   onAfterClick?: () => Promise<void>,
   /**
    * Prima pagina del percorso: se nella pagina corrente il comando manca o non apre nulla, lo si cerca lì (come farebbe
-   * un utente che torna alla home) prima della pagina dedicata e dell'API. `leave` e `arrive` delimitano il cambio di
-   * pagina, che avviene ancora con il consenso dato: non è "dopo la revoca".
+   * un utente che torna alla home) prima della pagina dedicata e dell'API.
    */
-  retry?: { page: string; leave: () => void; arrive: () => void },
+  retryPage?: string,
+  mark?: RevocationMark,
 ): Promise<RevocationOutcome> {
   const probe: { value?: RevocationProbe } = {};
-  const res = await performRevocationSteps(page, banner, waitAfterMs, bannerWaitMs, revokePage, probe, onAfterClick, retry);
-  return probe.value ? { ...res, probe: probe.value } : res;
+  try {
+    const res = await performRevocationSteps(page, banner, waitAfterMs, bannerWaitMs, revokePage, probe, onAfterClick, retryPage, mark);
+    return probe.value ? { ...res, probe: probe.value } : res;
+  } catch (e) {
+    mark?.undo(true);
+    throw e;
+  }
+}
+
+/**
+ * Momento della revoca, per chi raccoglie. `before` si attende subito prima del gesto che ritira il consenso (non del
+ * clic che apre soltanto le preferenze, né dei cambi di pagina: fino ad allora vale il consenso dato); se il momento è
+ * già segnato non si sposta. `undo` lo annulla; `failed` = è stato cliccato un comando di rifiuto di cui non si è accertato
+ * l'effetto: ciò che il sito ha scritto subito dopo resta "durante il consenso", e va detto.
+ */
+export interface RevocationMark {
+  before: () => Promise<void>;
+  undo: (failed: boolean) => void;
 }
 
 type RevocationOutcome = {
@@ -331,19 +361,56 @@ async function performRevocationSteps(
   revokePage: string | undefined,
   probe: { value?: RevocationProbe },
   onAfterClick?: () => Promise<void>,
-  retry?: { page: string; leave: () => void; arrive: () => void },
+  retryPage?: string,
+  mark?: RevocationMark,
 ): Promise<RevocationOutcome> {
+  const onGesture: OnGesture = async (kind) => {
+    if (kind === 'scelta') await mark?.before();
+  };
+  /** Cosa registra il gestore del consenso adesso: rifiuto (true), consenso (false), non leggibile (null). */
+  const rejected = async (): Promise<boolean | null> => {
+    let seen: boolean | null = null;
+    for (const a of await detectCmps(page).catch(() => [])) {
+      const c = a.checkConsent(await a.consentState(page).catch(() => null), 'rifiuta').consistent;
+      if (c === false) return false;
+      if (c === true) seen = true;
+    }
+    return seen;
+  };
+  /**
+   * Tentativo non riuscito: il consenso è ancora quello dato, salvo che il gestore registri il rifiuto (es. pannello
+   * rimasto aperto dopo "Rifiuta tutto"). In quel caso il momento della revoca resta il clic già fatto.
+   */
+  const failed = async () => {
+    if (mark && (await rejected()) !== true) mark.undo(true);
+  };
+  /** Rifiuto nel banner aperto. */
+  const reject = async (waitBannerMs: number) => {
+    const r = await performChoice(page, 'rifiuta', banner, waitAfterMs, waitBannerMs, onGesture, false);
+    if (r.outcome !== 'eseguito') await failed();
+    return r;
+  };
+  /**
+   * Clic sul comando della pagina. Un comando che dice di revocare può ritirare il consenso da solo: il momento si segna
+   * prima di cliccarlo. Se poi il gestore registra ancora il consenso, il comando ha solo aperto le preferenze e il momento
+   * sarà quello del rifiuto (`settleCommand`, da chiamare quando l'interfaccia è comparsa).
+   */
+  const clickCommand = async (link: Locator, text: string) => {
+    if (WITHDRAW_TEXT.test(text)) await mark?.before();
+    await link.click({ timeout: 5000 }).catch(() => link.click({ timeout: 5000, force: true }).catch(() => {}));
+  };
+  const settleCommand = async (text: string) => {
+    if (mark && WITHDRAW_TEXT.test(text) && (await rejected()) === false) mark.undo(false);
+  };
   // Prima il comando nella pagina, come farebbe un utente; se manca o non funziona, quello della prima pagina del
   // percorso; poi la pagina dedicata; infine l'API.
   const notes: string[] = [];
   const same = (a: string, b: string) => a.replace(/[#?].*$/, '').replace(/\/$/, '') === b.replace(/[#?].*$/, '').replace(/\/$/, '');
-  for (const other of [null, ...(retry && !same(retry.page, page.url()) ? [retry.page] : [])]) {
+  for (const other of [null, ...(retryPage && !same(retryPage, page.url()) ? [retryPage] : [])]) {
     if (other) {
-      retry!.leave();
       await page.goto(other, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
       await page.waitForLoadState('load', { timeout: 10000 }).catch(() => {});
       await page.waitForTimeout(1500);
-      retry!.arrive();
     }
     const found = await findRevokeInPage(page);
     const link = found?.frame.locator('[data-scookie-revoke]').first();
@@ -352,8 +419,9 @@ async function performRevocationSteps(
       await link.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
       const uiBefore = new Set(await consentUiSnapshot(page));
       const urlBefore = page.url();
-      await link.click({ timeout: 5000 }).catch(() => link.click({ timeout: 5000, force: true }).catch(() => {}));
+      await clickCommand(link, found.text);
       await page.waitForTimeout(1000);
+      await settleCommand(found.text);
       // l'interfaccia può comparire con qualche ritardo (il pannello viene spesso caricato al clic)
       let uiAfter = await consentUiSnapshot(page);
       if (!uiAfter.some((n) => !uiBefore.has(n))) {
@@ -369,7 +437,7 @@ async function performRevocationSteps(
         cmpVisible: await bannerVisible(page, await detectCmps(page), banner).catch(() => false),
       };
       await onAfterClick?.().catch(() => {});
-      const r = await performChoice(page, 'rifiuta', banner, waitAfterMs, bannerWaitMs, undefined, false);
+      const r = await reject(bannerWaitMs);
       if (r.outcome === 'eseguito') {
         const how = `click su ${label}, poi rifiuto ${r.clicked?.length ? `con ${r.clicked.join(', poi ')}` : `(${r.detail})`}`;
         return other
@@ -380,26 +448,25 @@ async function performRevocationSteps(
     } else if (other) notes.push(`nessun comando nemmeno sulla prima pagina del percorso (${other})`);
   }
   if (revokePage) {
-    retry?.leave();
     await page.goto(revokePage, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
     await page.waitForTimeout(1500);
-    retry?.arrive();
     // nella pagina di gestione dei cookie di solito c'è il pulsante che riapre il banner
     let reopened = false;
     for (const f of frames(page)) {
-      if (!(await findRevokeControl(f))) continue;
-      const link = f.locator('[data-scookie-revoke]').first();
-      await link.click({ timeout: 5000 }).catch(() => link.click({ timeout: 5000, force: true }).catch(() => {}));
+      const control = await findRevokeControl(f);
+      if (!control) continue;
+      await clickCommand(f.locator('[data-scookie-revoke]').first(), control.text);
       await page.waitForTimeout(1000);
+      await settleCommand(control.text);
       reopened = true;
       break;
     }
     const where = `${notes.length ? `${notes.join('; ')}; ` : 'nessun comando nella pagina; '}aperta la pagina di gestione dei cookie trovata nella sitemap (${revokePage})`;
-    const r = await performChoice(page, 'rifiuta', banner, waitAfterMs, reopened ? bannerWaitMs : 1500, undefined, false);
+    const r = await reject(reopened ? bannerWaitMs : 1500);
     if (r.outcome === 'eseguito') return { outcome: 'eseguita', via: 'pagina', how: `${where}, poi rifiuto ${r.clicked?.length ? `con ${r.clicked.join(', poi ')}` : `(${r.detail})`}` };
     // Pagina di preferenze propria del sito (interruttori e "Salva"), non il banner del gestore: si disattivano le
     // categorie modificabili e si salva, come farebbe un utente; poi si legge cosa registra il gestore del consenso.
-    const form = await rejectOnPreferencesPage(page).catch(() => null);
+    const form = await rejectOnPreferencesPage(page, oncePerGesture(onGesture)).catch(() => null);
     if (form?.ok) {
       await page.waitForTimeout(waitAfterMs);
       const checks: string[] = [];
@@ -419,13 +486,14 @@ async function performRevocationSteps(
         how: `${where}: la pagina ha un proprio modulo di preferenze, non il banner del gestore; ${form.steps.join(', poi ')}${checks.length ? `. Dopo il salvataggio: ${checks.join('; ')}` : ''}`,
       };
     }
+    await failed();
     notes.push(`pagina ${revokePage} aperta, ma rifiuto non eseguito (${r.detail}${form ? `; modulo di preferenze: ${form.detail}` : ''})`);
   }
   // Banner riaperto con l'API del CMP (come fa il suo link "Impostazioni cookie"), poi rifiuto con un click vero
   for (const a of await detectCmps(page)) {
     if (!a.reopen || !(await a.reopen(page).catch(() => false))) continue;
     await page.waitForTimeout(1500);
-    const r = await performChoice(page, 'rifiuta', banner, waitAfterMs, bannerWaitMs, undefined, false);
+    const r = await reject(bannerWaitMs);
     if (r.outcome === 'eseguito') {
       return {
         outcome: 'eseguita',
@@ -436,11 +504,12 @@ async function performRevocationSteps(
     notes.push(`banner riaperto con l'API di ${a.name}, ma rifiuto non eseguito (${r.detail})`);
   }
   for (const a of await detectCmps(page)) {
-    const r = await a.choose(page, 'rifiuta', 'api').catch(() => null);
+    const r = await a.choose(page, 'rifiuta', 'api', oncePerGesture(onGesture)).catch(() => null);
     if (r?.ok) {
       await page.waitForTimeout(waitAfterMs);
       return { outcome: 'eseguita', via: 'api', how: `${notes.length ? notes.join('; ') : 'nessun link per riaprire le preferenze trovato nella pagina'}; revoca simulata ${r.detail.replace(/^scelta eseguita /, '')}, che un utente non può fare` };
     }
+    await failed();
   }
   return { outcome: 'non-trovata', via: null, how: `${notes.length ? notes.join('; ') : 'nessun link per riaprire le preferenze trovato nella pagina'} e nessuna API del CMP utilizzabile` };
 }
@@ -458,7 +527,7 @@ export async function performClose(
   banner: BannerConfig | undefined,
   waitAfterMs: number,
   bannerWaitMs: number,
-  onStart?: () => void,
+  onGesture?: OnGesture,
 ): Promise<InteractionReport> {
   const { adapters, visible, states: before } = await observeBanner(page, banner, bannerWaitMs);
   const base: InteractionReport = {
@@ -475,6 +544,7 @@ export async function performClose(
     bannerVisibleAfter: null,
   };
   if (!visible) return base;
+  const gesture = oncePerGesture(onGesture);
   let label: string | null = null;
   let method = '';
   // prima le X note dei gestori, poi quelle riconosciute dal testo o dall'etichetta (×, "Chiudi", "Dismiss cookie banner")
@@ -485,8 +555,7 @@ export async function performClose(
       const desc = await describeElement(el);
       const quoted = /"([^"]+)"/.exec(desc)?.[1]?.trim() ?? '';
       if (quoted && TEXTS.reject.test(quoted)) continue;
-      onStart?.();
-      await el.click({ timeout: 5000 }).catch(() => el.click({ timeout: 5000, force: true }).catch(() => {}));
+      await press(el, 'scelta', gesture).catch(() => {});
       label = desc;
       method = 'adattatore';
       break;
@@ -496,8 +565,7 @@ export async function performClose(
   if (!label) {
     const c = (await scan(page)).candidates.find((x) => TEXTS.close.test(x.text) && !TEXTS.reject.test(x.text));
     if (!c) return base;
-    onStart?.();
-    label = await clickCandidate(c);
+    label = await clickCandidate(c, 'scelta', gesture);
     method = 'euristica';
   }
   await page.waitForTimeout(waitAfterMs);

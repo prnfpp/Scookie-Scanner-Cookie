@@ -88,7 +88,7 @@ export async function analyzeBanner(page: Page, adapters: CmpAdapter[], shot: (l
   const prefsButton = candidates.find(isPreferences);
   if (banner && prefsButton) {
     try {
-      const opened = await clickCandidate(prefsButton);
+      const opened = await clickCandidate(prefsButton, 'apertura');
       await page.waitForTimeout(1500);
       let toggles: Toggle[] = [];
       let source = '';

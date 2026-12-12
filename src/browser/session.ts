@@ -9,6 +9,7 @@ import { PartyResolver, registrableDomain } from '../util/domains.js';
 import { closeSafely, slug, withTimeout } from '../util/misc.js';
 import { detectBotChallenge, type BotBlock } from './antibot.js';
 import { Collector } from './collector.js';
+import type { Gesture } from '../cmp/dom.js';
 import { findRevokeInPage } from '../cmp/revoke.js';
 import { assembleHar } from './har.js';
 import { mkdirSync, rmSync } from 'node:fs';
@@ -302,6 +303,10 @@ export async function runSession(browser: Browser, plan: SessionPlan, env: Sessi
     }
     await shot('3-fine');
   };
+  /** Fotografia incompleta subito prima del clic: l'attribuzione degli elementi scritti in quel momento è incerta. */
+  const noteMissing = (what: string, missing: string[]) => {
+    if (missing.length) errors.push(`${missing.join(' e ')} non letti subito prima ${what}: un elemento scritto poco prima del clic può risultare successivo`);
+  };
   const banner = plan.siteConfig.banner;
   const bannerWait = banner?.attesa ?? DEFAULT_BANNER_WAIT;
 
@@ -366,18 +371,26 @@ export async function runSession(browser: Browser, plan: SessionPlan, env: Sessi
           });
         }
       } else {
-        const mark = () => collector.markChoice();
+        const onGesture = async (kind: Gesture) => {
+          // Preferenze aperte, nessuna scelta ancora: ciò che segue è "prima", ma non più "al caricamento"
+          if (kind === 'apertura') await collector.beforePreferences(page);
+          else noteMissing('della scelta', await collector.beforeChoice(page));
+        };
         interaction =
           plan.scenario === 'personalizza'
-            ? await performPersonalize(page, banner, p.attesaDopoScelta, bannerWait, mark)
+            ? await performPersonalize(page, banner, p.attesaDopoScelta, bannerWait, onGesture)
             : plan.scenario === 'chiudi'
-              ? await performClose(page, banner, p.attesaDopoScelta, bannerWait, mark)
-              : await performChoice(page, plan.scenario === 'rifiuta' ? 'rifiuta' : 'accetta', banner, p.attesaDopoScelta, bannerWait, mark);
+              ? await performClose(page, banner, p.attesaDopoScelta, bannerWait, onGesture)
+              : await performChoice(page, plan.scenario === 'rifiuta' ? 'rifiuta' : 'accetta', banner, p.attesaDopoScelta, bannerWait, onGesture);
         if (interaction.outcome === 'eseguito') {
+          // rete di sicurezza: una scelta eseguita ha sempre il suo momento, anche se il gesto non è stato avvisato
+          collector.markChoice();
           choiceAt = new Date(collector.choiceEpoch!).toISOString();
           await shot('2-dopo-scelta');
         } else {
           collector.undoChoice();
+          // preferenze aperte senza riuscire a scegliere: ciò che è comparso fin qui non dipende dallo scroll che segue
+          if (collector.stage === 'preferenze') await collector.snapshotBefore(page);
         }
         if (plan.manual) {
           await runManual();
@@ -410,10 +423,17 @@ export async function runSession(browser: Browser, plan: SessionPlan, env: Sessi
         await shot('3-fine');
         // Scenario "revoca": dopo aver navigato con il consenso, lo si revoca e si torna sulla prima pagina.
         if (plan.scenario === 'revoca' && interaction.outcome === 'eseguito' && !blocked) {
-          collector.markRevoke();
-          // se nella pagina corrente il comando non funziona, si riprova dalla prima pagina del percorso
-          const retry = { page: first, leave: () => collector.suspendRevoke(), arrive: () => collector.markRevoke() };
-          const rev = await performRevocation(page, banner, p.attesaDopoScelta, bannerWait, plan.revokePage, () => shot('4a-dopo-clic-comando-revoca'), retry);
+          const rev = await performRevocation(page, banner, p.attesaDopoScelta, bannerWait, plan.revokePage, () => shot('4a-dopo-clic-comando-revoca'), first, {
+            before: async () => noteMissing('della revoca', await collector.beforeRevoke(page)),
+            undo: (failed) => {
+              if (failed && collector.revokeEpoch !== null) {
+                errors.push(`revoca: cliccato un comando di rifiuto di cui non è accertato l'effetto (${new Date(collector.revokeEpoch).toISOString()}); ciò che il sito ha scritto o inviato da quel clic fino al tentativo successivo è registrato come durante il consenso`);
+              }
+              collector.undoRevoke();
+            },
+          });
+          // come per la scelta: una revoca eseguita ha sempre il suo momento
+          if (rev.outcome === 'eseguita') collector.markRevoke();
           await shot('4-dopo-revoca');
           const remaining = (await context.cookies())
             .filter((c) => NON_TECHNICAL.has(env.classifier.classifyName(c.name, c.domain).category))
@@ -452,6 +472,8 @@ export async function runSession(browser: Browser, plan: SessionPlan, env: Sessi
     }
   }
 
+  // Sessione interrotta durante la revoca: senza un esito, il momento segnato non vale come revoca
+  if (revocation?.outcome !== 'eseguita') collector.undoRevoke();
   const { cookies, storage, requests, visits } = collector.results();
   return {
     id: plan.id,

@@ -83,7 +83,10 @@ test('C1: se il comando della pagina corrente non apre nulla, la revoca si tenta
     const page = await ctx.newPage();
     await page.goto('http://revoca.test/fine');
     const marks: string[] = [];
-    const rev = await performRevocation(page, undefined, 300, 2000, undefined, undefined, { page: 'http://revoca.test/', leave: () => marks.push('leave'), arrive: () => marks.push('arrive') });
+    const rev = await performRevocation(page, undefined, 300, 2000, undefined, undefined, 'http://revoca.test/', {
+      before: async () => void marks.push(`revoca su ${page.url()}`),
+      undo: () => marks.push('annullata'),
+    });
     assert.equal(rev.outcome, 'eseguita', rev.how);
     assert.equal(rev.via, 'link', rev.how);
     assert.equal(rev.otherPage, 'http://revoca.test/');
@@ -91,7 +94,9 @@ test('C1: se il comando della pagina corrente non apre nulla, la revoca si tenta
     // la sonda descrive il primo clic, sulla pagina in cui si trovava l'utente
     assert.equal(rev.probe?.urlBefore, 'http://revoca.test/fine');
     assert.deepEqual(rev.probe?.uiOpened, []);
-    assert.deepEqual(marks, ['leave', 'arrive'], 'il cambio di pagina non è "dopo la revoca"');
+    // sulla prima pagina nessun comando di rifiuto è stato cliccato: si segna solo il rifiuto riuscito, dopo il cambio di pagina
+    assert.equal(marks.at(-1), 'revoca su http://revoca.test/');
+    assert.equal(marks.filter((m) => m.startsWith('revoca')).length, 1, 'il cambio di pagina non è "dopo la revoca"');
   } finally {
     await browser.close();
   }

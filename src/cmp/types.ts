@@ -1,5 +1,6 @@
 import type { Frame, Page } from 'playwright';
 import type { ChoiceLayer, DeclaredItem } from '../types.js';
+import type { OnGesture } from './dom.js';
 
 export type Choice = 'rifiuta' | 'accetta';
 
@@ -38,8 +39,9 @@ export interface CmpAdapter {
    * Esegue la scelta. In modalità "click" usa i pulsanti reali (come farebbe l'utente);
    * in modalità "api" chiama l'API del CMP, usata solo come ultimo ripiego.
    * Ritorna null se l'adattatore non supporta la modalità (es. TCF, che espone solo lo stato).
+   * Ogni adattatore deve attendere `gesture` subito prima di ogni click e di ogni chiamata all'API che cambia il consenso.
    */
-  choose(page: Page, choice: Choice, mode: 'click' | 'api'): Promise<ChoiceResult | null>;
+  choose(page: Page, choice: Choice, mode: 'click' | 'api', gesture?: OnGesture): Promise<ChoiceResult | null>;
   /** Stato del consenso letto dal CMP, da registrare come evidenza. */
   consentState(page: Page): Promise<unknown>;
   /** Verifica che lo stato registrato dopo la scelta corrisponda alla scelta. */
