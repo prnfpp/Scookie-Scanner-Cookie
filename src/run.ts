@@ -1,7 +1,7 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { trimHar } from './browser/har.js';
-import { basename, dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, type Browser, type LaunchOptions, type Page } from 'playwright';
@@ -22,7 +22,7 @@ import { evidenceFingerprint, FINGERPRINT_RULE, NOT_IN_FINGERPRINT } from './rep
 import { buildFilters } from './report/filtri.js';
 import { buildQuadro } from './report/quadro.js';
 import { writeCsvs } from './report/csv.js';
-import { REVIEW_FILE, writeReviewTemplate } from './report/review.js';
+import { executedConfig, REVIEW_FILE, writeReviewTemplate } from './report/review.js';
 import { DEFAULT_NORMS_FILE, evaluateRules, loadNorms, resolveRefs } from './rules/engine.js';
 import type { ComparisonRow, DeclaredSet, Finding, ScenarioName, SessionResult } from './types.js';
 import { closeSafely, sha256, sha256File, sleep, slug, timestampForPath } from './util/misc.js';
@@ -317,10 +317,14 @@ function readRecording(path: string): RecordedPath | null {
   }
 }
 
+/**
+ * File della cartella, con percorsi relativi scritti sempre con `/` (anche su Windows): sono quelli del manifest e
+ * dell'impronta delle prove, e i confronti con `evidenze/` e l'ordine dell'elenco non dipendono dal sistema.
+ */
 function listFiles(dir: string, base = dir): string[] {
   return readdirSync(dir).flatMap((f) => {
     const p = join(dir, f);
-    return statSync(p).isDirectory() ? listFiles(p, base) : [relative(base, p)];
+    return statSync(p).isDirectory() ? listFiles(p, base) : [relative(base, p).split(sep).join('/')];
   });
 }
 
@@ -328,7 +332,7 @@ async function hashFiles(runDir: string, paths: string[]) {
   const out = [];
   for (const p of paths.sort()) {
     const abs = join(runDir, p);
-    out.push({ path: p.split('\\').join('/'), sha256: await sha256File(abs), bytes: statSync(abs).size });
+    out.push({ path: p, sha256: await sha256File(abs), bytes: statSync(abs).size });
   }
   return out;
 }
@@ -416,6 +420,24 @@ function failedHosts(s: SessionResult): string {
 /** Navigazioni manuali senza dati di prova dichiarati: vale l'identità fittizia predefinita. */
 const usesDefaultIdentity = (config: AuditConfig) => !config.datiDiProva?.length && config.siti.some((s) => s.navigazioneManuale);
 
+/** Id di una ripetizione, mai già usato: due sessioni con lo stesso id si sovrascriverebbero le prove. */
+export function retryId(planId: string, used: Iterable<string>): string {
+  const taken = new Set(used);
+  let id = `${planId}_ripetuta`;
+  for (let n = 2; taken.has(id); n++) id = `${planId}_ripetuta${n}`;
+  return id;
+}
+
+/**
+ * Ripetizione bloccata o senza accesso al sito: resta la prima sessione, che è valida. Lo dicono la ripetizione (nei dati,
+ * tra le scartate) e la sessione rimasta (nel rapporto, tra le anomalie), perché il tentativo fallito non vada perso.
+ */
+function noteFailedRetry(first: SessionResult, retry: SessionResult, what: string, kept: string) {
+  const why = retry.blocked ? `accesso bloccato da ${retry.blocked.provider}` : 'sito non raggiungibile';
+  retry.errors.unshift(`${what} non riuscita: resta la prima sessione, ${kept}.`);
+  first.errors.push(`${first.id}: ${retry.id.endsWith('_conferma') ? 'la sessione di conferma' : 'la ripetizione'} ${retry.id} non è riuscita (${why}); resta questa sessione, ${kept}.`);
+}
+
 export async function runAudit(loaded: LoadedConfig, opts: RunOptions = {}): Promise<RunResult> {
   const config = opts.onlySites?.length
     ? { ...loaded.config, siti: loaded.config.siti.filter((s) => opts.onlySites!.some((u) => new URL(u).hostname === new URL(s.url).hostname)) }
@@ -482,7 +504,7 @@ async function runAuditInner(loaded: LoadedConfig, opts: RunOptions, config: Aud
   const sessions: SessionResult[] = [];
   const discovery: DiscoveryResult[] = [];
   const declared: DeclaredSet[] = [];
-  /** Sessioni sostituite da una ripetizione (restano nei dati e nelle evidenze). */
+  /** Sessioni sostituite da una ripetizione, o ripetizioni non riuscite (restano nei dati e nelle evidenze). */
   const discarded: SessionResult[] = [];
   let userAgent = '';
   let browserVersion = '';
@@ -822,6 +844,11 @@ async function runAuditInner(loaded: LoadedConfig, opts: RunOptions, config: Aud
             confirm.errors.unshift(`Ripetizione di ${first.id}: in quella sessione il banner non è comparso${failedHosts(first) ? `; richieste senza risposta verso ${failedHosts(first)}` : ''}.`);
             discarded.push(first);
             results.set(plan, confirm);
+          } else if (!valid0(confirm)) {
+            // conferma bloccata o senza accesso al sito: non dice nulla sul banner, resta la prima sessione
+            noteFailedRetry(first, confirm, `Sessione di conferma di ${first.id}`, 'senza banner');
+            log(`    ${confirm.id}: conferma non riuscita, resta ${first.id}`);
+            discarded.push(confirm);
           } else {
             // conferma senza banner: è una sessione valida in più, con le sue prove
             confirm.errors.unshift(`Sessione di conferma di ${first.id}: nessun banner, come nella prima; gli scenari con scelta non si eseguono.`);
@@ -876,7 +903,7 @@ async function runAuditInner(loaded: LoadedConfig, opts: RunOptions, config: Aud
         const retry = await exec(job, { ...plan, id: `${plan.id}_ripetuta`, timeoutFactor: 2 });
         const note = `sessione fermata dal tetto di durata (passo in corso: ${first.truncated})`;
         if (retry.blocked || retry.unreachable) {
-          retry.errors.unshift(`Ripetizione di ${first.id} (${note}) non riuscita: resta la prima sessione, incompleta.`);
+          noteFailedRetry(first, retry, `Ripetizione di ${first.id} (${note})`, 'incompleta');
           discarded.push(retry);
           continue;
         }
@@ -891,6 +918,8 @@ async function runAuditInner(loaded: LoadedConfig, opts: RunOptions, config: Aud
       // La sessione scartata resta tra i dati e le evidenze, per trasparenza.
       // Non si ripetono le sessioni bloccate da un sistema anti-bot (ripetere non aiuta e insiste sul sito),
       // e le ripetizioni si fermano se una ripetizione non mostra il banner o dopo MAX_RETRIES tentativi.
+      // Una ripetizione bloccata o senza accesso al sito non sostituisce la prima sessione, che è valida: va tra le
+      // scartate, e non si insiste con le altre.
       const MAX_RETRIES = 3;
       let retries = 0;
       const valid = (s: SessionResult) => !s.blocked && !s.unreachable;
@@ -903,15 +932,20 @@ async function runAuditInner(loaded: LoadedConfig, opts: RunOptions, config: Aud
           if (!plan) continue;
           log(`    banner assente solo in questa sessione: ripetizione di ${first.id}`);
           progress.extra(d.site);
-          const retry = await exec(job, { ...plan, id: `${plan.id}_ripetuta${first.retryOf ? '2' : ''}` });
-          retry.retryOf = first.id;
+          const retry = await exec(job, { ...plan, id: retryId(plan.id, [...siteResults, ...discarded].map((s) => s.id)) });
           const failed = failedHosts(first);
-          retry.errors.unshift(
-            `Ripetizione di ${first.id}: in quella sessione il banner non è comparso${failed ? `; richieste senza risposta verso ${failed}` : ''}.`,
-          );
+          const note = `in quella sessione il banner non è comparso${failed ? `; richieste senza risposta verso ${failed}` : ''}`;
+          if (!valid(retry)) {
+            noteFailedRetry(first, retry, `Ripetizione di ${first.id} (${note})`, 'senza banner');
+            log(`    ${retry.id}: ripetizione non riuscita, resta ${first.id}`);
+            discarded.push(retry);
+            break;
+          }
+          retry.retryOf = first.id;
+          retry.errors.unshift(`Ripetizione di ${first.id}: ${note}.`);
           discarded.push(first);
           siteResults[k] = retry;
-          if (!retry.interaction.bannerVisibleBefore || retry.blocked) break;
+          if (!retry.interaction.bannerVisibleBefore) break;
         }
       }
       siteResults.push(...job.manual);
@@ -998,6 +1032,7 @@ async function runAuditInner(loaded: LoadedConfig, opts: RunOptions, config: Aud
   // la raccolta (si rigenera con il comando "rigenera").
   const collected: Collected = {
     configurazione: { file: loaded.path, contenuto: loaded.raw },
+    sitiEseguiti: config.siti.map((s) => s.url),
     startedAt,
     endedAt: new Date().toISOString(),
     ...(usesDefaultIdentity(config) ? { identitaPredefinita: true } : {}),
@@ -1033,6 +1068,11 @@ function markStopped(runDir: string, log: (m: string) => void): AuditStopped {
 export const COLLECTED_FILE = 'raccolta.json';
 export interface Collected {
   configurazione: { file: string; contenuto: string };
+  /**
+   * Siti su cui l'audit è stato eseguito (con `onlySites` sono una parte di quelli della configurazione, che si conserva
+   * intera). Assente nelle rilevazioni precedenti: valgono i siti della scoperta (vedi {@link executedConfig}).
+   */
+  sitiEseguiti?: string[];
   startedAt: string;
   /** Fine della raccolta (le rigenerazioni la riusano, non la sostituiscono con l'ora della rigenerazione). */
   endedAt?: string;
@@ -1183,7 +1223,7 @@ async function finishRun(
   findings.splice(0, findings.length, ...resolveRefs(findings));
   linkEvidenceToFindings(runDir, findings, sessions);
 
-  const evidenceFiles = await hashFiles(runDir, listFiles(join(runDir, 'evidenze')).map((p) => join('evidenze', p)));
+  const evidenceFiles = await hashFiles(runDir, listFiles(join(runDir, 'evidenze')).map((p) => `evidenze/${p}`));
   const endedAt = collected.endedAt ?? new Date().toISOString();
 
   // Stato dei cookie degli strumenti di statistica ospitati sul sito (Matomo/Piwik), per sito
@@ -1401,5 +1441,5 @@ export async function regenerateRun(runDir: string, o: { copy?: boolean; pdf?: b
   setTestData(collected.identitaPredefinita ? identitaDiProva() : loaded.config.datiDiProva);
   setRevealTypedData(loaded.config.report.mostraDatiDigitati);
   log(`Rigenerazione del rapporto in ${target} (dati raccolti il ${collected.startedAt})…`);
-  return finishRun(loaded, loaded.config, target, collected, { pdf: o.pdf, log, regeneratedAt: new Date().toISOString() });
+  return finishRun(loaded, executedConfig(loaded.config, collected), target, collected, { pdf: o.pdf, log, regeneratedAt: new Date().toISOString() });
 }

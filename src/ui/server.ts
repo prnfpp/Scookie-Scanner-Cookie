@@ -14,7 +14,7 @@ import { writeComparison } from '../report/compare.js';
 import { applyReview, readReview, readReviewRows, REVIEW_FILE, writeReviewRows } from '../report/review.js';
 import type { Progress } from '../progress.js';
 import { AuditStopped, COLLECTED_FILE, launchOptions, recordingFile, regenerateRun, resolveUserAgent, runAudit } from '../run.js';
-import { closeSafely } from '../util/misc.js';
+import { closeSafely, withTimeout } from '../util/misc.js';
 import { TOOL_VERSION } from '../version.js';
 import { checkUpdates, restartWithUpdate } from './update.js';
 
@@ -43,6 +43,8 @@ export interface UiOptions {
   log?: (msg: string) => void;
   /** Chiusura del programma dall'interfaccia ("Chiudi Scookie"); senza, i pulsanti di chiusura e riavvio sono disattivi. */
   onQuit?: () => void;
+  /** Solo test: attesa dopo l'arresto forzato prima di dare il lavoro per fermo (millisecondi). */
+  stopGraceMs?: number;
 }
 
 interface Job {
@@ -210,6 +212,11 @@ export async function startUi(opts: UiOptions): Promise<{ server: Server; url: s
   let jobSeq = 0;
   /** Il lavoro è ancora in esecuzione, anche se dopo un arresto forzato è già stato dato per fermo. */
   let workRunning = false;
+  /**
+   * È in corso la generazione di un rapporto rivisto. I dati di prova e l'opzione che mostra quelli digitati valgono per
+   * tutto il processo (util/pii.ts): una revisione e un lavoro insieme se li cambierebbero a vicenda.
+   */
+  let reviewRunning = false;
   /** Chiude la navigazione manuale in corso (pulsante "Ho finito" dell'interfaccia). */
   let manualFinish: (() => void) | null = null;
   let port = opts.port;
@@ -254,10 +261,14 @@ export async function startUi(opts: UiOptions): Promise<{ server: Server; url: s
   /** Arresto forzato del lavoro in corso (pulsante "Interrompi"). */
   let stopJob: (() => void) | null = null;
   /** Oltre questo tempo dall'arresto, il lavoro si considera fermo anche se non ha ancora risposto. */
-  const STOP_GRACE_MS = 30000;
+  const STOP_GRACE_MS = opts.stopGraceMs ?? 30000;
+
+  /** Oltre questo tempo la generazione del rapporto rivisto si dà per fallita e non blocca più gli altri lavori. */
+  const REVIEW_MAX_MS = 300000;
 
   const startJob = (kind: Job['kind'], file: string, work: (j: Job, signal: AbortSignal) => Promise<void>) => {
     if (job?.status === 'in-corso' || workRunning) throw new HttpError(409, 'È già in corso un\'altra operazione: attendere che finisca.');
+    if (reviewRunning) throw new HttpError(409, 'È in corso la generazione di un rapporto rivisto: attendere che finisca (pochi secondi) e riprovare.');
     workRunning = true;
     const j: Job = {
       id: ++jobSeq,
@@ -455,9 +466,14 @@ export async function startUi(opts: UiOptions): Promise<{ server: Server; url: s
     }
     if ((path === '/api/esci' || path === '/api/aggiorna') && method === 'POST') {
       if (!opts.onQuit) throw new HttpError(404, 'Chiusura dall\'interfaccia non disponibile');
-      if (job?.status === 'in-corso') throw new HttpError(409, 'Un audit è in corso: interrompilo o aspetta la fine prima di chiudere Scookie.');
+      const checkIdle = () => {
+        if (job?.status === 'in-corso') throw new HttpError(409, 'Un audit è in corso: interrompilo o aspetta la fine prima di chiudere Scookie.');
+        if (reviewRunning) throw new HttpError(409, 'È in corso la generazione di un rapporto rivisto: aspetta la fine prima di chiudere Scookie.');
+      };
+      checkIdle();
       if (path === '/api/aggiorna') {
         if (!(await checkUpdates()).canRestart) throw new HttpError(409, 'Aggiornamento automatico disponibile solo avviando Scookie dall\'icona su Mac.');
+        checkIdle(); // durante la verifica degli aggiornamenti può essere partito un lavoro
         restartWithUpdate();
       }
       json(res, 200, { ok: true });
@@ -486,7 +502,8 @@ export async function startUi(opts: UiOptions): Promise<{ server: Server; url: s
       return json(res, 200, { ok: true });
     }
     if (path === '/api/lavoro' && method === 'GET') {
-      return json(res, 200, job);
+      // `attivo`: il lavoro gira ancora, anche se dopo un arresto forzato è già dato per fermo
+      return json(res, 200, job && { ...job, attivo: workRunning });
     }
     if (path === '/api/esecuzioni' && method === 'GET') {
       return json(res, 200, listRuns(runsDir));
@@ -509,9 +526,20 @@ export async function startUi(opts: UiOptions): Promise<{ server: Server; url: s
       const body = (await readBody(req)) as { esecuzione?: unknown };
       const n = body.esecuzione;
       if (typeof n !== 'string' || !RUN_RE.test(n) || n === '.' || n === '..' || !existsSync(join(runsDir, n, REVIEW_FILE))) throw new HttpError(400, 'Esecuzione non valida o senza revisione.csv');
-      const r = await applyReview(join(runsDir, n)).catch((e: Error) => {
-        throw new HttpError(422, e.message);
-      });
+      // Nessuna attesa tra il controllo e l'assegnazione: un lavoro non può partire nel mezzo
+      if (job?.status === 'in-corso' || workRunning) {
+        throw new HttpError(409, 'È in corso un\'altra operazione: il rapporto rivisto si genera quando è finita. Nel frattempo la bozza della revisione si può salvare.');
+      }
+      if (reviewRunning) throw new HttpError(409, 'È già in corso la generazione di un rapporto rivisto: attendere che finisca.');
+      reviewRunning = true;
+      // I dati di prova servono solo prima del PDF, l'unico passo che può non rispondere: allo scadere il blocco si toglie
+      const r = await withTimeout(applyReview(join(runsDir, n)), REVIEW_MAX_MS, 'rapporto rivisto')
+        .catch((e: Error) => {
+          throw new HttpError(422, e.message);
+        })
+        .finally(() => {
+          reviewRunning = false;
+        });
       const v = [...r.review.values()];
       return json(res, 200, {
         html: 'report-rivisto.html',

@@ -2,6 +2,17 @@
 
 ## Non rilasciato
 
+- **Revisione, ripetizioni, impronta delle prove e siti eseguiti.**
+  - **Rapporto rivisto durante un audit**: generarlo cambiava i dati di prova dell'audit in corso (sono comuni a tutto il
+    processo). Ora le due operazioni non si sovrappongono: il pulsante è disattivato con il motivo e la bozza della
+    revisione si può sempre salvare.
+  - **Ripetizione non riuscita**: se la ripetizione di una sessione senza banner, o la sessione di conferma, è bloccata o
+    non raggiunge il sito, resta la prima sessione, che è valida; il tentativo è tra le scartate e nelle anomalie.
+  - **Impronta delle prove su Windows**: i file di `evidenze/` erano contati due volte e l'impronta in copertina non era
+    quella ricalcolabile dal manifest. Per le rilevazioni già fatte il rapporto rivisto riporta quella corretta e lo dice.
+  - **Audit su una parte dei siti**: il rapporto rigenerato, rivisto o consegnato elencava anche i siti non visitati. I
+    siti eseguiti sono ora in `raccolta.json` (`sitiEseguiti`); per le rilevazioni precedenti valgono quelli della scoperta.
+
 - **Rapporto pronto per la consegna al DPO e al cliente.**
   - **Prima pagina con le risposte in breve**: per ogni sito, tracciamenti attivi prima della scelta, dopo il rifiuto e
     dopo la revoca (con i fornitori e le ripetizioni, collegati alle schede), dati inseriti nei moduli inviati a terzi, e
