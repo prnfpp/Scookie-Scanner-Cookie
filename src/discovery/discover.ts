@@ -383,7 +383,7 @@ export async function discoverSite(
   }
   if (robotsExcluded) notes.push(`URL escluse perché vietate da robots.txt: ${robotsExcluded}`);
   if (!candidates.length && !site.soloPagineExtra && !extras.length) {
-    notes.push('Nessuna pagina scoperta automaticamente (es. applicazione web o pagina di accesso): indicare le pagine chiave in "Pagine da includere sempre" (pagineExtra).');
+    notes.push('Nessuna pagina scoperta automaticamente (es. applicazione web o pagina di accesso): indicare le pagine chiave in "Pagine da includere sempre".');
   }
   const s = sample(candidates, home, extras, cfg.campionamento);
   const byType: Record<string, number> = {};
@@ -396,7 +396,7 @@ export async function discoverSite(
   if (revokePages.length) notes.push(`Pagina di gestione dei cookie trovata: ${revokePages[0]}`);
   // Campione molto piccolo (es. la home rimanda al login): il perimetro automatico copre poco del sito
   if (s.length < 4 && !site.soloPagineExtra) {
-    notes.push(`Campione ridotto: ${s.length === 1 ? '1 pagina' : `${s.length} pagine`}. Le pagine chiave (es. l'inizio del preventivo, i moduli) vanno indicate tra le pagine da includere sempre (pagineExtra).`);
+    notes.push(`Campione ridotto: ${s.length === 1 ? '1 pagina' : `${s.length} pagine`}. Le pagine che non si raggiungono da sitemap e link (es. i moduli) sono coperte solo se indicate a mano o percorse nelle navigazioni guidate.`);
   }
   // Pagine di informativa tra le URL scoperte (sitemap e link): candidate per la cookie policy
   const policyPages = candidates.map((c) => c.url).filter((u) => POLICY_WORDS.test(new URL(u).pathname)).slice(0, 10);

@@ -78,6 +78,10 @@ export const dichiaratiNonOsservati: Rule = {
     for (const [site, rows] of groupBy(comparison.filter((r) => r.status === 'dichiarato-non-osservato'), (r) => r.site)) {
       const src = declared.find((d) => d.site === site)?.source ?? 'elenco dichiarato';
       const accepted = sessions.some((s) => s.site === site && s.scenario === 'accetta' && executedScenario(s));
+      // sito senza banner e senza accettazione: l'elenco è di un altro sito (es. la cookie policy del dominio principale)
+      // e nessuna sessione poteva attivarne le voci; contarle come "non osservate" non dice nulla di questo sito
+      const noBanner = sessions.filter((s) => s.site === site).every((s) => !s.interaction.bannerVisibleBefore && !s.interaction.detectedCmps.length);
+      if (!accepted && noBanner) continue;
       const where = accepted ? 'in nessuna sessione, compresa quella con "Accetta"' : 'in nessuna sessione (su questo sito non è stata eseguita un\'accettazione)';
       out.push({
         site,
@@ -118,7 +122,11 @@ export const categoriaIncoerente: Rule = {
       const observed = [...new Set(list.map((x) => CATEGORY_LABEL[x.observedCategory ?? 'sconosciuta']))].join(', ');
       if (r.categoryIssue === 'incoerente') {
         const cat = r.declaredCategories.join(', ');
+        // sempre attiva e strumenti visti senza consenso (prima della scelta, dopo il rifiuto): la collocazione è la causa
+        // di quei rilievi e non può avere priorità più bassa delle sue conseguenze
+        const cause = r.declaredAlwaysActive && list.some((x) => x.scenarios.includes('nessuna-azione') || x.scenarios.includes('rifiuta'));
         out.push({
+          ...(cause ? { severityVariant: 'causaSenzaConsenso' } : {}),
           site: r.site,
           scenario: null,
           pageUrl: null,
@@ -136,7 +144,8 @@ export const categoriaIncoerente: Rule = {
               ? ` Il sito descrive così la categoria nel centro preferenze: «${reasonOf(r.site, r.declaredCategories[0] ?? '')}». La descrizione va confrontata con quanto osservato (identificativi persistenti, destinatari dei dati).`
               : r.declaredAlwaysActive
                 ? ' La descrizione con cui il sito motiva la categoria non è stata letta in questa rilevazione: va consultata nel centro preferenze («Gestisci Cookie» o equivalente).'
-                : ''),
+                : '') +
+            (cause ? ' Gli elementi sono attivi anche senza consenso (prima della scelta o dopo il rifiuto): questa collocazione è la causa di quei rilievi e ne ha la stessa priorità.' : ''),
           details: names,
           evidence: [],
         });

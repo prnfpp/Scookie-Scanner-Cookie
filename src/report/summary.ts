@@ -1,5 +1,6 @@
 import type { Finding, Severity } from '../types.js';
 import { repeatsShort } from './repeats.js';
+import { groupBy } from '../rules/helpers.js';
 import { labelled } from '../util/text.js';
 import { expandFindings } from './parts.js';
 
@@ -217,13 +218,21 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
     const certain = pii.filter((f) => f.severity === 'alta');
     const base = certain.length ? certain : pii;
     const who = vendors(base) || 'terze parti';
-    const afterReject = base.some((f) => /dopo il rifiuto/.test(f.headline ?? ''));
+    const isReject = (f: Finding) => /dopo il rifiuto/.test(f.headline ?? '');
+    const afterReject = base.some(isReject);
     const replay = base.some((f) => /Session Replay/.test(f.headline ?? ''));
+    // fornitori diversi in momenti diversi: il titolo dice chi riceve i dati anche dopo il rifiuto e chi solo dopo
+    // l'accettazione, invece di attribuire a tutti il momento più grave
+    const rejWho = vendors(base.filter(isReject));
+    const vk = (f: Finding) => vendorKey((f.subjects ?? [])[0] ?? '');
+    const rejKeys = new Set(base.filter(isReject).map(vk));
+    const onlyAfter = vendors(base.filter((f) => !isReject(f) && !rejKeys.has(vk(f))));
+    const split = afterReject && rejWho && onlyAfter ? `Dati inseriti nei moduli arrivano a terzi: a ${rejWho} anche dopo il rifiuto; a ${onlyAfter} dopo l'accettazione` : '';
     items.push(
       boost(
         item(
           certain.length
-            ? `Dati inseriti nei moduli arrivano a ${who}${afterReject ? ', anche dopo il rifiuto' : ''}${replay ? ' (anche nella registrazione della sessione)' : ''}`
+            ? `${split || `Dati inseriti nei moduli arrivano a ${who}${afterReject ? ', anche dopo il rifiuto' : ''}`}${replay ? ' (anche nella registrazione della sessione)' : ''}`
             : `Valori che possono essere dati personali (dai moduli) inviati a ${who}${afterReject ? ', anche dopo il rifiuto' : ''}: da verificare`,
           pii,
         ),
@@ -331,10 +340,16 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
     items.push(boost(item(`Script e contenuti scaricati ${who ? `da ${who} ` : ''}${weakOnes.every((f) => f.noBanner) ? 'in assenza di banner' : whenOf(weakOnes)}, senza raccolta di dati osservata`, weakOnes), -15));
     take(weakOnes);
   }
-  const rareOnes = findings.filter((f) => free(f) && TRACKING.includes(f.ruleId) && rare(f));
-  for (const f of rareOnes) {
-    items.push(boost(item(`${stripHosts(f)} (osservato in ${f.repeats!.seen} su ${f.repeats!.of} esecuzioni)`, [f]), -20));
-    take([f]);
+  // Fatti poco ripetuti con la stessa ripetibilità (es. 1 su 3): di norma nascono nelle stesse sessioni, quindi sono un
+  // punto solo, non uno per scheda; mai più che a priorità media, finché una nuova visita non li conferma
+  const rareOnes = findings.filter((f) => free(f) && f.headline && rare(f));
+  for (const fs of groupBy(rareOnes, (f) => `${f.repeats!.seen}/${f.repeats!.of}`).values()) {
+    const { seen, of } = fs[0].repeats!;
+    const what = [...new Set(fs.map(stripHosts))];
+    const title = what.length === 1 ? `${what[0]} (osservato in ${seen} su ${of} ripetizioni)` : `In ${seen} ripetizion${seen === 1 ? 'e' : 'i'} su ${of}: ${what.map((t, k) => (k ? t.charAt(0).toLowerCase() + t.slice(1) : t)).join('; ')}`;
+    const it = boost(item(`${title}, da confermare`, fs), -20);
+    items.push(it.severity === 'alta' ? { ...it, severity: 'media' } : it);
+    take(fs);
   }
 
   // Nessun banner: se i tracciamenti dello stesso sito sono già in sintesi "senza alcun meccanismo di consenso", l'assenza

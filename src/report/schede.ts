@@ -145,7 +145,12 @@ export function reproduction(f: Finding, ctx: SchedaCtx): { steps: string[]; coo
       break;
     }
     default:
-      steps.push('Ripeti la sequenza dello scenario indicato nella sezione «Dove».');
+      steps.push(
+        scenario
+          ? 'Ripeti la sequenza dello scenario indicato nella sezione «Dove».'
+          : // fatto che nasce dal confronto tra sessioni o siti: non c'è una scelta da ripetere
+            `Senza toccare il banner, apri la prima pagina di ${(f.sites?.length ?? 0) > 1 ? 'ciascuno dei siti indicati, ognuno in un profilo nuovo,' : 'questo sito'} e confronta con quanto descritto nel fatto e nei dettagli.`,
+      );
   }
   if (f.ruleId === 'dati-personali-a-terzi') {
     const form = f.pageUrl ? ` (nella rilevazione: ${trunc(f.pageUrl, 110)})` : '';

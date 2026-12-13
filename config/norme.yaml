@@ -153,6 +153,9 @@ regole:
   categoria-incoerente:
     norme: [gdpr13, garante2021, art122]
     gravita: media
+    # categoria sempre attiva con strumenti attivi anche senza consenso: è la causa di quei rilievi, stessa priorità
+    causaSenzaConsenso:
+      gravita: alta
   elementi-non-classificati:
     norme: [art122, eprivacy53, garante2021]
     gravita: bassa
