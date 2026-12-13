@@ -230,7 +230,7 @@ test('E: tono — nessun giudizio e nessun consiglio nei testi generati; le fras
   for (const frase of ['Il sito non è conforme alla norma.', 'È una violazione.', 'La situazione è grave.', 'Si raccomanda di rimuovere il cookie.', 'Il banner dovrebbe offrire il rifiuto.']) {
     assert.ok(lintTone(frase).length >= 1, frase);
   }
-  for (const frase of ['Il rapporto non contiene valutazioni di conformità né indicazioni correttive.', 'Non è una valutazione di conformità.', 'Si osserva un cookie impostato prima della scelta.']) {
+  for (const frase of ['Il rapporto non contiene valutazioni di conformità né indicazioni correttive.', 'Non è una valutazione di conformità.', 'Si osserva un cookie impostato prima della scelta.', 'Il sito descrive così la categoria: «garantiscono la sicurezza contro condotte illecite».']) {
     assert.deepEqual(lintTone(frase), [], frase);
   }
   // avviso nel testo di una scheda: compare tra gli avvisi, non tra gli errori

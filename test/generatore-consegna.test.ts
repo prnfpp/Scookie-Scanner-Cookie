@@ -22,9 +22,8 @@ test('impronta: ogni report*.html e report*.pdf resta fuori, come dice la regola
   for (const p of ['dati.json', 'evidenze/report.html', 'LEGGIMI-CONSEGNA.txt']) assert.doesNotMatch(p, NOT_IN_FINGERPRINT);
 });
 
-test('tono: il testo citato dal sito non conta', () => {
+test('tono: il testo citato dal sito tra «» non conta', () => {
   assert.equal(lintTone('Il sito descrive la categoria così: «cookie che devono essere sempre attivi».').length, 0);
-  assert.equal(lintTone('La categoria "Strettamente necessari" dice: “devono restare attivi”.').length, 0);
   assert.ok(lintTone('Si consiglia di rimuovere il cookie.').length > 0);
 });
 

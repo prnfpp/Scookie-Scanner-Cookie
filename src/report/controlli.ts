@@ -76,9 +76,11 @@ const TONE: [RegExp, string][] = [
 /** Frasi di tono che spiegano la natura del documento (negano il giudizio): non sono giudizi. */
 const DISCLAIMER = /(?:non\s+(?:contiene|è|valuta|indica|esprime)[^.]*?(?:conformità|correttiv\w+|correzion\w+|giudizi\w*))|(?:né\s+indicazioni\s+correttive)/gi;
 
+/** Citazioni testuali del sito tra «»: sono parole del sito, non del rapporto. */
+const QUOTE = /«[^»]*»/g;
+
 export function lintTone(text: string): { frase: string; motivo: string }[] {
-  // il testo citato dal sito (tra «», "" o “”, es. la descrizione di una categoria) non è tono del rapporto
-  const clean = text.replace(/«[^»]*»|"[^"\n]*"|“[^”]*”/g, ' ').replace(DISCLAIMER, ' ');
+  const clean = text.replace(QUOTE, ' ').replace(DISCLAIMER, ' ');
   const out: { frase: string; motivo: string }[] = [];
   for (const [re, motivo] of TONE) {
     const m = re.exec(clean);
