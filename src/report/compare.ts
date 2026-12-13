@@ -2,7 +2,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { parse } from 'yaml';
 import type { Finding, Severity } from '../types.js';
-import { CSS, esc, fmt, sevBadge } from './html.js';
+import { CSS, esc, findingKey, fmt, sevBadge } from './html.js';
+import { readReview } from './review.js';
 import { nWords } from '../util/text.js';
 import { expandFindings } from './parts.js';
 
@@ -62,7 +63,15 @@ export function loadRun(dir: string): RunSummary {
       // configurazione non leggibile: restano i trattini
     }
   }
-  return { dir, name: basename(dir), cliente, inizio, findings: data.findings ?? [], condizioni };
+  // i rilievi esclusi alla revisione (falsi positivi) non sono "risolti" né "nuovi": non entrano nel confronto
+  let findings = data.findings ?? [];
+  try {
+    const review = readReview(dir);
+    if (review) findings = findings.filter((f) => review.get(findingKey(f))?.esito !== 'falso positivo');
+  } catch {
+    // revisione non leggibile: si confrontano tutti i rilievi
+  }
+  return { dir, name: basename(dir), cliente, inizio, findings, condizioni };
 }
 
 const sitesOf = (fs: Finding[]) => new Set(fs.flatMap((f) => (f.sites?.length ? f.sites : [f.site])));

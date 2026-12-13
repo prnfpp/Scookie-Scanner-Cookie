@@ -63,7 +63,10 @@ export const datiPersonaliATerzi: Rule = {
     for (const [, group] of groupBy(items, (i) => `${i.s.site}|${i.r.tracker?.company ?? i.r.host}|${i.form ? 'modulo' : i.certainty}`)) {
       const { s, r, form, certainty } = group[0];
       const company = r.tracker?.company ?? r.host;
-      const who = r.tracker ? `${r.tracker.company} (${CATEGORY_LABEL[r.tracker.category]})` : r.host;
+      // tutte le categorie dei domini del fornitore che ricevono i dati (es. Stonly: widget e statistiche d'uso), non
+      // solo quella della prima richiesta: altrimenti la stessa azienda risulta di categorie diverse tra le schede
+      const cats = [...new Set(group.map((g) => g.r.tracker?.category).filter((c): c is NonNullable<typeof c> => !!c))].map((c) => CATEGORY_LABEL[c]);
+      const who = r.tracker ? `${r.tracker.company} (${cats.join(' e ')})` : r.host;
       const kinds = [...new Set(group.flatMap((g) => g.r.pii.map((p) => p.kind)))];
       const allHits = [...new Map(group.flatMap((g) => g.r.pii.map((p) => [`${p.kind}|${p.param}|${p.masked}`, p]))).values()];
       // lo stesso valore trovato con e senza nome del parametro conta una volta, col parametro
@@ -115,7 +118,7 @@ export const datiPersonaliATerzi: Rule = {
             .filter(([, w]) => w)
             .map(([h, w]) => `Il codice fiscale ${h.masked} inizia con le lettere del cognome di prova "${w}": probabilmente è il codice calcolato dal sito a partire dai dati inseriti; il valore completo va confrontato nel file HAR.`),
           ...[...new Set(group.map((g) => g.r.purpose).filter(Boolean))].map((p) => `Natura delle richieste: ${p}.`),
-          ...hits.slice(0, 10).map((h) => `${h.kind}: ${h.masked}${h.param ? ` (parametro "${h.param}")` : ''}${h.test ? ' — dato di prova' : ''}`),
+          ...hits.slice(0, 10).map((h) => `${h.kind}: ${h.masked}${h.param ? ` (${h.param.includes('", "') ? 'parametri' : 'parametro'} "${h.param}")` : ''}${h.test ? ' — dato di prova' : ''}`),
           `Pagine: ${pages.slice(0, 8).join(', ')}`,
           `Scenari: ${scen.join(', ')}`,
         ],

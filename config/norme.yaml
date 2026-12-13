@@ -58,6 +58,10 @@ regole:
     # (alta | media | bassa | informativa).
     primaParteSenzaCookie:
       gravita: bassa
+    # Monitoraggio statistico che parte solo dall'interno di un contenuto di terza parte incorporato (es. l'agente
+    # New Relic del widget di chat Genesys), senza cookie: è del fornitore del widget, non delle pagine del sito.
+    nelWidget:
+      gravita: media
   consent-mode-senza-consenso:
     norme: [art122, eprivacy53, edpb2_2023]
     gravita: media

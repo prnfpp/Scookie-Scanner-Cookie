@@ -158,6 +158,17 @@ export function quadroOf(r: ReportInput, findings: Finding[]): Quadro {
  * Testo per il cliente: i nomi interni dei metodi di scelta (`adattatore:onetrust`, `euristica`) diventano descrizioni,
  * anche quando arrivano dentro le descrizioni dei rilievi o dalle rilevazioni passate. I dati grezzi restano invariati.
  */
+/**
+ * Parte di una nota di revisione destinata al rapporto: il testo dopo «Nel rapporto:». Per il motivo di un'esclusione
+ * (`motive`) vale tutta la nota, perché un rilievo tolto va sempre spiegato; le note automatiche non sono mai testo.
+ */
+export function publicNote(nota: string | undefined, motive = false): string {
+  const n = (nota ?? '').trim();
+  if (!n || isAutoNote(n)) return '';
+  const m = /(?:^|\s)nel rapporto:\s*(.+)$/is.exec(n);
+  return m ? m[1].trim() : motive ? n : '';
+}
+
 export function clientText(html: string): string {
   const name = (id: string) => ADAPTERS.find((a) => a.id === id)?.name ?? id;
   return html
@@ -479,8 +490,16 @@ ${findings.some((f) => (f.sites?.length ?? 1) > 1) ? `<p class="muted">Una sched
   /** Immagini dello stesso sito e scenario (anche di altre ripetizioni): se ne mostra una sola per scheda, le altre si elencano. */
   const shotKey = (file: string) => file.replace(/S\d+_/, '').replace(/-r\d+(?=_)/, '').replace(/_[^_]+\.png$/, '');
   let shown = new Set<string>();
+  // Screenshot identici (stessa impronta) in sessioni di scenari diversi: non mostrano lo stato del sito (pagina vuota,
+  // di errore o di servizio) e non si portano come prova
+  const scenarioOfShot = (f: string) => /^evidenze\/(?:rilievi\/R-\d+_)?S\d+_[^_]+_([a-z-]+?)(?:-manuale|-r\d+|-bis|_)/.exec(f)?.[1] ?? '';
+  const shaScenarios = new Map<string, Set<string>>();
+  for (const f of r.files.filter((x) => x.path.endsWith('.png') && !x.path.startsWith('evidenze/rilievi/'))) shaScenarios.set(f.sha256, new Set([...(shaScenarios.get(f.sha256) ?? []), scenarioOfShot(f.path)]));
+  // solo la pagina di fine percorso: il banner all'arrivo è identico in tutte le sessioni per natura
+  const uninformative = (file: string) => /3-fine\.png$/.test(file) && (shaScenarios.get(hashes.get(file) ?? '')?.size ?? 0) > 1;
   const shotsOf = (p: Finding) => {
-    const all = p.evidence.filter((e) => e.file.endsWith('.png'));
+    const blank = p.evidence.filter((e) => e.file.endsWith('.png') && uninformative(e.file));
+    const all = p.evidence.filter((e) => e.file.endsWith('.png') && !blank.includes(e));
     const images: typeof all = [];
     for (const e of all) {
       if (shown.has(shotKey(e.file))) continue;
@@ -492,7 +511,7 @@ ${findings.some((f) => (f.sites?.length ?? 1) > 1) ? `<p class="muted">Una sched
     // senza banner sul sito la prima immagine mostra solo la pagina all'arrivo
     const shotText = (e: Finding['evidence'][number]) => (e.label === '1-banner' && (bannerless.has(p.site) || [...bannerless].some((x) => e.file.includes(`_${host(x)}_`))) ? "la pagina all'arrivo: nessun banner" : (SHOT_TEXT[e.label] ?? e.label));
     const cap = (e: Finding['evidence'][number]) => `${esc(shotText(e))} — <code>${esc(e.file)}</code>${hashes.get(e.file) ? ` · SHA-256 ${esc(hashes.get(e.file)!.slice(0, 16))}…` : ''}`;
-    return `${images.length ? `<div class="shots">${images.map((e) => `<figure><img src="${esc(e.file)}" alt="${esc(shotText(e))}"><figcaption>${cap(e)}</figcaption></figure>`).join('')}</div><p class="muted">${esc(note.trim())}</p>` : ''}${rest.length ? `<p class="muted">Altri screenshot equivalenti (altre ripetizioni o già riportati sopra), non ripetuti: ${rest.map((e) => `<code>${esc(e.file)}</code>`).join(', ')}.</p>` : ''}`;
+    return `${images.length ? `<div class="shots">${images.map((e) => `<figure><img src="${esc(e.file)}" alt="${esc(shotText(e))}"><figcaption>${cap(e)}</figcaption></figure>`).join('')}</div><p class="muted">${esc(note.trim())}</p>` : ''}${rest.length ? `<p class="muted">Altri screenshot equivalenti (altre ripetizioni o già riportati sopra), non ripetuti: ${rest.map((e) => `<code>${esc(e.file)}</code>`).join(', ')}.</p>` : ''}${blank.length ? `<p class="muted">Non riportati come prova, perché identici (stessa impronta) a quelli di sessioni con scelte diverse e quindi privi dello stato della pagina: ${blank.map((e) => `<code>${esc(e.file)}</code>`).join(', ')}.</p>` : ''}`;
   };
   /** I file HAR sono citati senza estensione di compressione: il file in cartella è .har.gz. */
   const realPath = (file: string) => (hashes.has(file) ? file : hashes.has(`${file}.gz`) ? `${file}.gz` : file);
@@ -509,13 +528,14 @@ ${findings.some((f) => (f.sites?.length ?? 1) > 1) ? `<p class="muted">Una sched
   for (const f of findings) {
     shown = new Set<string>();
     const rv = reviewOf(f);
-    // Revisione: nel rapporto compaiono solo l'indicazione «da confermare» e le note scritte da chi ha rivisto; le conferme
-    // automatiche del triage restano in revisione.csv e non producono testo.
-    const human = rv?.nota && !isAutoNote(rv.nota) ? rv.nota : '';
+    // Revisione: le note di revisione.csv sono di lavoro (promemoria, domande ai colleghi) e non vanno al committente.
+    // Nel rapporto compaiono l'indicazione «da confermare» e, solo se la nota comincia con «Nel rapporto:», il testo che
+    // segue, scritto per chi legge.
+    const forClient = publicNote(rv?.nota);
     const review = unverified.has(f.id)
-      ? `<p class="muted"><span class="unverified">da confermare</span>${human ? ` ${esc(human)}` : ''}</p>`
-      : human
-        ? `<p class="muted"><strong>Nota di revisione.</strong> ${esc(human)}</p>`
+      ? `<p class="muted"><span class="unverified">da confermare</span>${forClient ? ` ${esc(forClient)}` : ''}</p>`
+      : forClient
+        ? `<p class="muted"><strong>Nota di revisione.</strong> ${esc(forClient)}</p>`
         : '';
     const norms = f.norms.length ? `<p class="muted">Norme pertinenti indicate dallo strumento, senza qualificare il fatto: la qualificazione giuridica è a cura del DPO.</p><ul>${f.norms.map((n) => `<li>${n.url ? `<a href="${esc(n.url)}">${esc(n.title)}</a>` : esc(n.title)} — ${esc(n.reference)}</li>`).join('')}</ul>` : '<p class="muted">Nessun riferimento normativo collegato a questa scheda.</p>';
     const unverifiable = f.unverifiable?.length ? `<p><strong>Condizioni rilevanti non verificabili dal browser.</strong></p><ul>${f.unverifiable.map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` : '';
@@ -581,8 +601,8 @@ ${sec(1, 'Fatto', fatto)}${sec(2, 'Come riprodurlo', comeRiprodurlo)}${sec(3, 'D
   }
 
   if (excluded.length) {
-    partB.push(`<h3>Rilievi esclusi dopo la revisione manuale</h3><p class="muted">Segnalati dalle regole ma giudicati falsi positivi da chi ha revisionato il rapporto; restano nei dati (dati.json, rilievi.csv).</p>
-<table><tr><th>Rilievo</th><th>Regola</th><th>Sito</th><th>Motivo</th></tr>${excluded.map((f) => `<tr><td>${esc(f.id)}</td><td>${esc(f.ruleTitle)}</td><td>${esc(f.site)}</td><td>${esc(reviewOf(f)!.nota || '—')}</td></tr>`).join('')}</table>`);
+    partB.push(`<!--escluse--><h3>Rilievi esclusi dopo la revisione manuale</h3><p class="muted">Segnalati dalle regole ma giudicati falsi positivi da chi ha revisionato il rapporto; restano nei dati (dati.json, rilievi.csv).</p>
+<table><tr><th>Rilievo</th><th>Regola</th><th>Sito</th><th>Motivo</th></tr>${excluded.map((f) => `<tr><td>${esc(f.id)}</td><td>${esc(f.ruleTitle)}</td><td>${esc(f.site)}</td><td>${esc(publicNote(reviewOf(f)!.nota, true) || 'non indicato')}</td></tr>`).join('')}</table><!--/escluse-->`);
   }
 
   // 4. Inventario e confronto con l'elenco dichiarato

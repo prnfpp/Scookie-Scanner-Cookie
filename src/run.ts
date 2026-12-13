@@ -18,6 +18,7 @@ import { discoverSite, type DiscoveryResult } from './discovery/discover.js';
 import { detectExit, type ExitInfo } from './browser/exit.js';
 import { runSession, type SessionPlan } from './browser/session.js';
 import { emitReports, surveyId } from './report/emit.js';
+import { setAsideFailedAttempts } from './report/tentativi.js';
 import { evidenceFingerprint, FINGERPRINT_RULE, NOT_IN_FINGERPRINT } from './report/impronta.js';
 import { buildFilters } from './report/filtri.js';
 import { buildQuadro } from './report/quadro.js';
@@ -1145,10 +1146,13 @@ async function finishRun(
   // su app): le parti delle sessioni su altri host diventano sessioni di quei siti. L'elenco dichiarato letto dal
   // gestore di un'altra pagina non vale per il sito.
   const attributed = attributeByHost(collected.sessions);
-  const sessions = attributed.sessions;
+  // scelte non riuscite (scelta per categoria impossibile, X assente…): non sono prove di "prima della scelta"
+  // (raccolta.json conserva i dati come raccolti)
+  const aside = setAsideFailedAttempts(attributed.sessions);
+  const sessions = aside.sessions;
   const checked = checkDeclared(collected.declared, sessions);
   const declared = checked.declared;
-  const attributionNotes = [...attributed.notes, ...checked.notes];
+  const attributionNotes = [...attributed.notes, ...checked.notes, ...aside.notes];
   for (const n of attributionNotes) o.log(`Attribuzione: ${n}`);
   const log = o.log;
   const progress = o.progress ?? new ProgressTracker(() => {}, 0);
@@ -1270,7 +1274,7 @@ async function finishRun(
   );
   // Modulo per la revisione manuale delle schede (con i giudizi già dati nell'esecuzione precedente, se ci sono)
   const rev = writeReviewTemplate(runDir, findings, config.cliente);
-  if (rev.prefilled) log(`Revisione: ${rev.prefilled} schede precompilate dalla revisione di ${rev.from}`);
+  if (rev.prefilled) log(`Revisione: per ${rev.prefilled} schede il giudizio dato nella revisione di ${rev.from} è riportato nella colonna "motivo", come promemoria: l'esito va ridato su questa rilevazione`);
   log(`Revisione: ${rev.auto} schede ripetute in tutte le ripetizioni, senza cautele (esito "confermato" precompilato, da rivedere se serve); ${rev.toLook ? `${rev.toLook} da guardare, con il motivo nella colonna "motivo" di revisione.csv` : 'nessuna da guardare'}.`);
   // Impronta delle prove: dati, CSV e prove (non i rapporti): è quella che porta la copertina del PDF
   const nonEvidence = await hashFiles(runDir, listFiles(runDir).filter((p) => !p.startsWith('evidenze/') && !NOT_IN_FINGERPRINT.test(p)));

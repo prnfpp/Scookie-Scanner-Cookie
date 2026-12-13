@@ -78,12 +78,15 @@ test('revisione.csv: conferme automatiche precompilate, rapporto rivisto le dist
   // nessun riquadro di revisione: una frase neutra nella natura del documento, le note delle persone nelle schede
   assert.doesNotMatch(html, /Rapporto rivisto\.|non guardat|Non è stato guardato|onfermat[oi] automaticamente/);
   assert.match(html, /Prima della consegna i rilievi sono stati esaminati sulle prove raccolte\. Un rilievo non accertato è escluso, con il motivo, in fondo alla Parte B\./);
-  assert.match(html, /Nota di revisione\.<\/strong> navigazione ripetuta/);
+  // le note di revisione sono di lavoro: nel rapporto solo il testo dopo «Nel rapporto:»
+  assert.doesNotMatch(html, /navigazione ripetuta/);
   assert.doesNotMatch(html, /Ripetuto in 3 ripetizioni su 3, senza cautele/);
-  // esecuzione successiva: i giudizi della persona si riportano, le conferme automatiche si rifanno dal triage
+  // esecuzione successiva: i giudizi della persona restano un promemoria (altre prove), le conferme automatiche si
+  // rifanno dal triage
   const b = run('2026-12-11_0900_cliente');
   const pre = writeReviewTemplate(b, findings, 'Cliente');
   assert.equal(pre.prefilled, 2);
   assert.equal(pre.auto, 1);
-  assert.equal(readReview(b)!.get(rare.key!)!.esito, 'falso positivo');
+  assert.equal(readReview(b)!.get(rare.key!)!.esito, '');
+  assert.match(readReviewRows(b).find((x) => x.chiave === rare.key)!.motivo, /Nella revisione 2026-12-10_0900_cliente: falso positivo/);
 });

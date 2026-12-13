@@ -65,7 +65,7 @@ export const cookieDatiPersonali: Rule = {
           description: byValue
             ? `${group.length === 1 ? '1 elemento memorizzato nel browser ha' : `${group.length} elementi memorizzati nel browser hanno`} un valore che per forma è riconosciuto come dato personale (${[...new Set(group.flatMap((g) => g.kinds))].join(', ')}). I valori sono riportati sempre mascherati. Lo strumento non stabilisce se il dato appartenga a una persona reale né a chi sia associato.`
             : `${group.length === 1 ? '1 elemento memorizzato nel browser ha' : `${group.length} elementi memorizzati nel browser hanno`} un nome che richiama un dato personale (${[...new Set(group.map((g) => g.term))].join(', ')}); il valore non è riconosciuto come tale da una forma nota. Il nome è un indizio, non una prova del contenuto.`,
-          details: group.map((g) => `${g.label} — ${g.party === 'prima' ? 'prima parte' : 'terza parte'}, ${g.where}${g.term ? `, nome che richiama «${g.term}»` : ''}${g.kinds.length ? `, riconosciuto: ${g.kinds.join(', ')}` : ''}; valore (mascherato): ${g.preview ? (g.preview.includes('•') ? g.preview : maskValue(g.preview)) : '(vuoto)'}`),
+          details: group.map((g) => `${g.label} — ${g.party === 'prima' ? 'prima parte' : 'terza parte'}, ${g.where}${g.term ? `, nome che richiama «${g.term}»` : ''}${g.kinds.length ? `, riconosciuto: ${g.kinds.join(', ')}` : ''}; ${valueText(g.preview)}`),
           evidence: sessionEvidence(first.s, ['3-fine']).filter((e) => !e.file.endsWith('.har')),
         });
       }
@@ -73,3 +73,11 @@ export const cookieDatiPersonali: Rule = {
     return out;
   },
 };
+
+/** Valore del cookie per la scheda: i dati di prova dichiarati restano in chiaro e lo si dice; gli altri sono mascherati. */
+function valueText(preview: string | undefined): string {
+  if (!preview) return 'valore: (vuoto)';
+  if (preview.includes('•')) return `valore (mascherato): ${preview}`;
+  const shown = maskValue(preview);
+  return shown === preview ? `valore: ${preview} (dato di prova fittizio, vedi «Dati di prova» nel metodo)` : `valore (mascherato): ${shown}`;
+}

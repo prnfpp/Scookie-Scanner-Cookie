@@ -75,11 +75,13 @@ export function momentsOf(fs: Finding[]): string[] {
 
 const TRACKING = ['cookie-prima-del-consenso', 'richiesta-tracker-prima-del-consenso', 'consent-mode-senza-consenso', 'attivazione-dopo-rifiuto', 'attivazione-dopo-chiusura', 'attivazione-dopo-revoca', 'personalizzazione-non-rispettata', 'tecnico-solo-dopo-consenso'];
 const DECLARED_TECH = ['categoria-incoerente', 'tecnico-solo-dopo-consenso'];
+const CONSENT_SIGNALS = ['consenso-concesso-dopo-rifiuto', 'consent-mode-predefinito-concesso'];
 const BANNER = ['evidenza-asimmetrica', 'struttura-banner', 'rifiuto-non-al-primo-livello', 'categorie-preattivate', 'categorie-non-presentate', 'revoca-non-trovata'];
 const PHASE: Record<string, string> = {
   'cookie-prima-del-consenso': 'prima della scelta',
   'richiesta-tracker-prima-del-consenso': 'prima della scelta',
   'consent-mode-senza-consenso': 'prima della scelta',
+  'consent-mode-predefinito-concesso': 'prima della scelta',
   'attivazione-dopo-rifiuto': 'dopo il rifiuto',
   'attivazione-dopo-chiusura': 'dopo la chiusura con la X',
   'attivazione-dopo-revoca': 'dopo la revoca',
@@ -242,7 +244,8 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
     take(pii);
   }
 
-  const granted = findings.filter((f) => f.ruleId === 'consenso-concesso-dopo-rifiuto');
+  // ripetuto: un punto a sé; visto in poche ripetizioni o in una sola navigazione manuale: va con i fatti da confermare
+  const granted = findings.filter((f) => f.ruleId === 'consenso-concesso-dopo-rifiuto' && !rare(f) && !f.repeats?.manual);
   if (granted.length) {
     items.push(boost(item('Dopo il rifiuto, Google riceve "consenso pubblicitario concesso"', granted), 50));
     take(granted);
@@ -327,7 +330,7 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
   }
 
   // Fatti osservati solo nella navigazione manuale: un punto a sé, da confermare, invece di abbassare i fatti ripetuti
-  const manualOnes = findings.filter((f) => free(f) && f.ruleId !== 'tecnico-solo-dopo-consenso' && manualOnly(f));
+  const manualOnes = findings.filter((f) => free(f) && f.ruleId !== 'tecnico-solo-dopo-consenso' && f.headline && (manualOnly(f) || (!!f.repeats?.manual && f.ruleId === 'consenso-concesso-dopo-rifiuto')));
   if (manualOnes.length) {
     items.push(boost(item(labelled(`Osservato solo nella navigazione manuale, ${whenOf(manualOnes)}, da confermare`, vendors(manualOnes)), manualOnes), -10));
     take(manualOnes);
@@ -346,8 +349,12 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
   for (const fs of groupBy(rareOnes, (f) => `${f.repeats!.seen}/${f.repeats!.of}`).values()) {
     const { seen, of } = fs[0].repeats!;
     const what = [...new Set(fs.map(stripHosts))];
-    const title = what.length === 1 ? `${what[0]} (osservato in ${seen} su ${of} ripetizioni)` : `In ${seen} ripetizion${seen === 1 ? 'e' : 'i'} su ${of}: ${what.map((t, k) => (k ? t.charAt(0).toLowerCase() + t.slice(1) : t)).join('; ')}`;
-    const it = boost(item(`${title}, da confermare`, fs), -20);
+    // un titolo breve: cosa (segnali di consenso, identificativi o dati) e di chi; il dettaglio è nelle schede
+    const signals = fs.some((f) => CONSENT_SIGNALS.includes(f.ruleId));
+    const tracking = fs.filter((f) => TRACKING.includes(f.ruleId));
+    const parts = [signals ? 'Google riceve segnali di consenso "concesso"' : '', tracking.length ? `${tracking.some((f) => f.evidenceLevel === 'identificativo') ? 'identificativi e dati inviati' : 'dati inviati'} a ${vendors(tracking) || 'strumenti non tecnici'}` : ''].filter(Boolean);
+    const title = what.length === 1 ? `${what[0]} (osservato in ${seen} su ${of} ripetizioni)` : `Solo in ${seen} ripetizion${seen === 1 ? 'e' : 'i'} su ${of}, ${whenOf(fs)}: ${parts.length ? parts.join('; ') : what[0]}`;
+    const it = boost(item(title, fs), -20);
     items.push(it.severity === 'alta' ? { ...it, severity: 'media' } : it);
     take(fs);
   }

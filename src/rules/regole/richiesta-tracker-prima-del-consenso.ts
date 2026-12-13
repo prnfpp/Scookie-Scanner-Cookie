@@ -1,4 +1,5 @@
 import { NON_TECHNICAL } from '../../types.js';
+import { hostOf, registrableDomain } from '../../util/domains.js';
 import { describeGoogleConsent, originLines, pagesOf, perSession, requestVendor, googleConsentSummary, strongestRequest, requestEvidenceLevel, nReq, CATEGORY_LABEL, groupBy, hostsSummary, isConsentModeDeniedPing, requestExcerpt, sessionEvidence, uetConsentSummary, momentScreenshots, stageWhen, noBannerSites, beforeChoice, scenariosLine } from '../helpers.js';
 import type { RawFinding, Rule } from '../types.js';
 import type { RequestRecord, Stage } from '../../types.js';
@@ -89,17 +90,24 @@ export const richiestaTrackerPrimaDelConsenso: Rule = {
       const ownMatomo = isMatomo(vendor) && reqs.every((x) => x.party === 'prima');
       const mode = ownMatomo ? matomoCookieMode(sessions.filter((x) => x.site === s.site)) : null;
       const cookieless = mode?.state === 'senza-cookie';
+      // tutte le richieste partono dall'interno di un contenuto di terza parte incorporato (iframe di un altro dominio),
+      // per statistica e senza cookie del fornitore: monitoraggio del widget, non delle pagine del sito
+      const site = registrableDomain(hostOf(s.site));
+      const frameHost = (x: RequestRecord) => (x.frameUrl ? registrableDomain(hostOf(x.frameUrl)) : '');
+      const inWidget = r.tracker!.category === 'statistica' && reqs.every((x) => frameHost(x) && frameHost(x) !== site && frameHost(x) !== registrableDomain(x.host));
+      const widget = inWidget ? hostOf(reqs[0].frameUrl!) : '';
       out.push({
         site: s.site,
         scenario: s.scenario,
         pageUrl: r.pageUrl,
         title: `${trackerTitle(reqs, nb)}${cookieless ? ': Matomo di prima parte, in modalità senza cookie' : ''}`,
-        ...(cookieless ? { severityVariant: 'primaParteSenzaCookie', subjectNote: 'di prima parte, senza cookie' } : {}),
+        ...(cookieless ? { severityVariant: 'primaParteSenzaCookie', subjectNote: 'di prima parte, senza cookie' } : inWidget ? { severityVariant: 'nelWidget' } : {}),
         ...(mode && mode.state !== 'con-cookie' ? { unverifiable: UNVERIFIABLE } : {}),
         ...(nb ? { noBanner: true } : {}),
         description:
           `${when[0].toUpperCase()}${when.slice(1)}, ${sentPhrase(reqs, `${vendor} (${CATEGORY_LABEL[r.tracker!.category]})`)}: ${hostsSummary(reqs)}${perSession(reqs, sessions.filter((x) => x.site === s.site))}.` +
           (level === 'risorsa' ? ' Le richieste scaricano risorse del fornitore: non è stato osservato un invio di dati di raccolta.' : '') +
+          (inWidget ? ` Tutte le richieste partono dall'interno di un contenuto incorporato di un altro fornitore (${widget}), senza cookie: è il monitoraggio di quel contenuto, che il sito carica ma non configura direttamente.` : '') +
           (cookieless ? ' Matomo è di prima parte (endpoint sul dominio del sito), in modalità senza cookie: nessun cookie scritto e identificativo del visitatore vuoto negli hit; i dati di navigazione sono comunque inviati.' : ''),
         // Solo script o contenuti scaricati: prova più debole di una raccolta di dati
         severity: level === 'risorsa' ? 'media' : undefined,

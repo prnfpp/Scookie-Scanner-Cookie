@@ -238,7 +238,14 @@ export function runChecks(i: ControlliInput): ControlliResult {
     eseguiti++;
     if (!elementIds.has(m)) err('rimandi', `Collegamento a #${m}, che nel rapporto non esiste.`);
   }
-  for (const id of new Set(text.match(/\bR-\d{3}\b/g) ?? [])) {
+  // un rilievo tolto dal rapporto va spiegato a chi legge: il motivo è la nota della revisione
+  for (const f of i.excluded ?? []) {
+    eseguiti++;
+    if (new RegExp(`<td>${f.id}</td>(?:(?!</tr>)[\\s\\S])*<td>non indicato</td></tr>`).test(i.html)) err('revisione', `${f.id} è escluso senza motivo: scrivere il motivo nella colonna "nota" di revisione.csv.`);
+  }
+  // la tabella dei rilievi esclusi li nomina per dire che sono esclusi: non è un rimando
+  const citing = visibleText(i.html.replace(/<!--escluse-->[\s\S]*?<!--\/escluse-->/g, ' '));
+  for (const id of new Set(citing.match(/\bR-\d{3}\b/g) ?? [])) {
     eseguiti++;
     if (!ids.has(id) && !excluded.has(id)) err('rimandi', `Il testo cita ${id}, che non è una scheda del rapporto.`);
     else if (!ids.has(id)) err('rimandi', `Il testo cita ${id}, escluso dopo la revisione manuale: il rimando non porta a una scheda.`);

@@ -16,8 +16,15 @@ const probeOpened = (pr: NonNullable<Revocation['probe']>) => pr.uiOpened.length
  * ogni scheda con il racconto dei tentativi: sta una volta sola nel rilievo "revoca non eseguita da interfaccia".
  */
 function revocationHow(r: Revocation): string {
-  return r.via === 'api' ? `revoca simulata via API, non eseguita da interfaccia: ${refTo('revoca-non-eseguibile', 'revoca')}` : r.how;
+  if (r.via === 'api') return `revoca simulata via API, non eseguita da interfaccia: ${refTo('revoca-non-eseguibile', 'revoca')}`;
+  // tornati alla prima pagina dopo un comando che non apriva nulla: per chi legge basta dove è riuscita (il tentativo
+  // ha la sua scheda); il resoconto completo dei tentativi resta nei dati (sessioni.csv)
+  if (r.otherPage && r.probe) return `dal comando ${cmdLabel(r.probe.command)} della prima pagina del percorso, ${r.otherPage}, perché sulla pagina in cui ci si trovava lo stesso comando non apriva nulla: ${refTo('revoca-non-eseguibile', 'revoca')}`;
+  return r.how.replace(/\s*\(?Tentativi:[^)]*\)?/g, '');
 }
+
+/** Comando come lo vede l'utente: «Impostazioni Cookie», senza il tipo di elemento (link, pulsante) davanti. */
+export const cmdLabel = (c: string) => `«${c.replace(/^(?:link|pulsante|bottone|elemento)\s+/i, '').replace(/^["«]|["»]$/g, '')}»`;
 
 /** Dopo la revoca del consenso: nuovi cookie o chiavi di storage non tecnici o richieste a tracker. */
 export const attivazioneDopoRevoca: Rule = {
@@ -30,24 +37,39 @@ export const attivazioneDopoRevoca: Rule = {
     // Fornitori ancora attivi dopo il rifiuto, per sito: se dopo la revoca succede lo stesso, non è un fatto nuovo.
     const afterReject = activeAfterReject(sessions);
     for (const s of sessions.filter((x) => x.scenario === 'revoca' && x.revocation?.outcome === 'eseguita')) {
+      // Momento della revoca e primo caricamento di pagina dopo: ciò che avviene sulla stessa pagina nei primi secondi
+      // (scritture e invii già in corso al clic) non prova che lo strumento continui; dopo il cambio di pagina o dopo
+      // REVOKE_GRACE_MS sì.
+      const atOf = (t: string | undefined) => (t ? Date.parse(t) : NaN);
+      const anchor = s.requests.find((r) => r.msFromRevoke != null);
+      const revokeAt = anchor ? atOf(anchor.at) - anchor.msFromRevoke! : NaN;
+      const navTimes = s.requests.filter((r) => r.afterRevokeNav).map((r) => atOf(r.at)).filter(Number.isFinite);
+      const navAt = navTimes.length ? Math.min(...navTimes) : NaN;
+      const late = (t: number) => !Number.isFinite(t) || !Number.isFinite(revokeAt) || t >= navAt || t - revokeAt >= REVOKE_GRACE_MS;
+      const whenRevoke = (x: { stage?: string; firstSeenAt: string; renewals?: { stage: string; at: string }[] }) => (x.stage === 'revoca' ? atOf(x.firstSeenAt) : atOf(x.renewals?.find((r) => r.stage === 'revoca')?.at));
       // scritti dopo la revoca, oppure già presenti e riscritti dopo la revoca
-      const cookies = s.cookies.filter((c) => cookieActivity(c, 'revoca'));
+      const cookiesAll = s.cookies.filter((c) => cookieActivity(c, 'revoca'));
+      const cookies = cookiesAll.filter((c) => late(whenRevoke(c)));
       // chiavi di storage con gli stessi criteri dei cookie
-      const stores = (s.storage ?? []).filter((st) => storageActivity(st, 'revoca'));
+      const storesAll = (s.storage ?? []).filter((st) => storageActivity(st, 'revoca'));
+      const stores = storesAll.filter((st) => late(whenRevoke(st)));
+      const earlyIds = [...cookiesAll.filter((c) => !cookies.includes(c)).map((c) => c.name), ...storesAll.filter((st) => !stores.includes(st)).map((st) => st.key)];
       const reqs = s.requests.filter((r) => r.stage === 'revoca' && r.tracker && NON_TECHNICAL.has(r.tracker.category) && !isConsentModeDeniedPing(r));
-      const keys = new Set([...cookies.map(cookieVendor), ...stores.map(storageVendor), ...reqs.map(requestVendor)]);
+      const keys = new Set([...cookies.map(cookieVendor), ...stores.map(storageVendor), ...reqs.map(requestVendor), ...cookiesAll.map(cookieVendor), ...storesAll.map(storageVendor)]);
       for (const key of keys) {
         const cs = cookies.filter((c) => cookieVendor(c) === key);
         const ss = stores.filter((st) => storageVendor(st) === key);
         const ssNew = ss.filter((st) => storageActivity(st, 'revoca') === 'nuovo');
         const ssAgain = ss.filter((st) => storageActivity(st, 'revoca') === 'rinnovato');
         const ids = cs.length + ss.length;
+        const early = [...new Set([...cookiesAll.filter((c) => cookieVendor(c) === key && !cs.includes(c)).map((c) => c.name), ...storesAll.filter((st) => storageVendor(st) === key && !ss.includes(st)).map((st) => st.key)])].filter((n) => earlyIds.includes(n));
         const all = reqs.filter((r) => requestVendor(r) === key);
+        if (!ids && !all.length && !early.length) continue;
         // Invio residuo (sulla pagina in cui si revoca, es. dati già raccolti inviati alla chiusura della pagina)
         // e nuova raccolta (sulle pagine visitate dopo la revoca) sono fatti di peso diverso.
         const fresh = all.filter((r) => r.afterRevokeNav);
         const residual = all.filter((r) => !r.afterRevokeNav);
-        const onlyResidual = !ids && !fresh.length && residual.length > 0;
+        const onlyResidual = !ids && !fresh.length && (residual.length > 0 || early.length > 0);
         const rs = fresh.length ? fresh : all;
         const level = ids ? 'identificativo' : requestEvidenceLevel(rs);
         const sample = rs.length ? strongestRequest(rs) : undefined;
@@ -69,6 +91,7 @@ export const attivazioneDopoRevoca: Rule = {
               (Number.isFinite(first) ? ` (la prima ${first} ms dopo la revoca)` : ''),
           );
         }
+        if (early.length) parts.push(`subito dopo la revoca, sulla stessa pagina, ${early.length === 1 ? 'viene aggiornato' : 'vengono aggiornati'} ${early.join(', ')} (scrittura compatibile con un'operazione già in corso al clic)`);
         out.push({
           site: s.site,
           scenario: s.scenario,
@@ -145,15 +168,15 @@ export const revocaNonEseguibile: Rule = {
           severity: 'media',
           subjects: ['revoca'],
           groupKey: 'nessuna-interfaccia-altra-pagina',
-          headline: `Il comando ${pr!.command} non ha aperto alcuna interfaccia per revocare il consenso (pagina ${pr!.urlBefore}); dalla prima pagina del percorso la revoca è riuscita`,
-          description: `Nello scenario "revoca" è stato cliccato il comando ${pr!.command} sulla pagina ${pr!.urlBefore}, in cui si trovava l'utente: dopo il clic non è comparsa alcuna finestra, pannello o pagina del gestore del consenso (stesso indirizzo, nessun elemento nuovo riconosciuto, nessun banner visibile). Tornati alla prima pagina del percorso (${r.otherPage}), il comando ha aperto l'interfaccia e il consenso è stato revocato con un clic, come farebbe un utente: i comportamenti osservati dopo la revoca hanno quindi prova piena. Il fatto riguarda la pagina indicata: chi si trova lì non può revocare da quel comando e deve cambiare pagina. Va confermato a vista in un browser normale.`,
+          headline: `Il comando ${cmdLabel(pr!.command)} non ha aperto alcuna interfaccia per revocare il consenso (pagina ${pr!.urlBefore}); dalla prima pagina del percorso la revoca è riuscita`,
+          description: `Nello scenario "revoca" è stato cliccato il comando ${cmdLabel(pr!.command)} sulla pagina ${pr!.urlBefore}, in cui si trovava l'utente: dopo il clic non è comparsa alcuna finestra, pannello o pagina del gestore del consenso (stesso indirizzo, nessun elemento nuovo riconosciuto, nessun banner visibile). Tornati alla prima pagina del percorso (${r.otherPage}), il comando ha aperto l'interfaccia e il consenso è stato revocato con un clic, come farebbe un utente: i comportamenti osservati dopo la revoca hanno quindi prova piena. Il fatto riguarda la pagina indicata: chi si trova lì non può revocare da quel comando e deve cambiare pagina. Va confermato a vista in un browser normale.`,
           details: [`Percorso della revoca: ${r.how}`, `Indirizzo prima/dopo il clic: ${pr!.urlBefore} / ${pr!.urlAfter}`],
           evidence: sessionEvidence(s, ['4a-dopo-clic', '4-dopo-revoca']).filter((e) => !e.file.endsWith('.har')),
         });
         continue;
       }
       const state = !pr ? 'senza-sonda' : opened ? 'interfaccia-aperta' : 'nessuna-interfaccia';
-      const cmd = pr?.command ?? '';
+      const cmd = pr?.command ? cmdLabel(pr.command) : '';
       const headline =
         state === 'nessuna-interfaccia'
           ? `Il comando ${cmd} non ha aperto alcuna interfaccia per revocare il consenso${pr?.urlBefore ? ` (pagina ${pr.urlBefore})` : ''}`
@@ -289,9 +312,19 @@ export const personalizzazioneNonRispettata: Rule = {
  * Cosa fa il fornitore dopo la revoca, in parole precise: scrive identificativi nuovi, riscrive quelli già presenti
  * (nominandoli se sono pochi), invia la registrazione della sessione, riceve dati o è solo caricato.
  */
+/** Scritture e invii sulla pagina della revoca entro questo tempo dal clic: residui di operazioni già in corso. */
+const REVOKE_GRACE_MS = 3000;
+
 function revokeActions(newC: { name: string }[], again: { name: string }[], rs: { purpose?: string }[], level: string): string {
-  const names = (cs: { name: string }[]) => (cs.length <= 3 ? ` (${cs.map((c) => c.name).join(', ')})` : '');
+  // lo stesso nome come cookie e come chiave di storage (es. rxvt) si nomina una volta
+  const names = (cs: { name: string }[]) => {
+    const ns = [...new Set(cs.map((c) => c.name))];
+    return ns.length <= 3 ? ` (${ns.join(', ')})` : '';
+  };
   const acts: string[] = [];
+  const uniq = (cs: { name: string }[]) => [...new Map(cs.map((c) => [c.name, c])).values()];
+  newC = uniq(newC);
+  again = uniq(again);
   if (newC.length) acts.push(`scrive ${newC.length === 1 ? 'un nuovo identificativo' : `${newC.length} nuovi identificativi`}${names(newC)}`);
   if (again.length) acts.push(`riscrive ${again.length === 1 ? "l'identificativo già presente" : `${again.length} identificativi già presenti`}${names(again)}`);
   if (rs.some((r) => /Session Replay|registrazione della sessione/i.test(r.purpose ?? ''))) acts.push('invia la registrazione della sessione (Session Replay)');

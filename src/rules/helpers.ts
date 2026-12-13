@@ -34,7 +34,8 @@ export function requestExcerpt(r: RequestRecord, s: SessionResult): Record<strin
     har: s.har,
     seq: r.seq,
     momento: r.at,
-    msDallaScelta: r.msFromChoice,
+    // solo per le richieste partite dopo una scelta: un valore negativo (richiesta precedente al clic) confonde chi legge
+    ...(r.msFromChoice != null && r.msFromChoice >= 0 && s.scenario !== 'nessuna-azione' ? { msDallaScelta: r.msFromChoice } : {}),
     ...(r.msFromRevoke != null ? { msDallaRevoca: r.msFromRevoke } : {}),
     metodo: r.method,
     url: r.url.length > 500 ? `${r.url.slice(0, 500)}…` : r.url,
