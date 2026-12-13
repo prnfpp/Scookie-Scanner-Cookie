@@ -1,7 +1,7 @@
 import type { Locator, Page } from 'playwright';
 import { normalizeDeclaredCategory } from '../classify/classifier.js';
 import { readToggles } from './analysis.js';
-import { clickFirst, describeElement, findVisible, waitFor, type ClickedElement } from './dom.js';
+import { clickFirst, describeElement, findVisible, waitFor, type ClickedElement, type OnGesture } from './dom.js';
 import { TEXTS, clickCandidate, consentFrames, isPreferences, scan } from './heuristic.js';
 import type { ChoiceResult, ConsentCheck } from './types.js';
 
@@ -10,8 +10,11 @@ import type { ChoiceResult, ConsentCheck } from './types.js';
  * Implementato solo per i CMP in cui la scelta per categoria si può eseguire e verificare in modo affidabile.
  */
 export interface Personalizer {
-  /** Esegue la scelta: modalità click (come un utente) o API (ripiego, dichiarato nel report). */
-  choose(page: Page, mode: 'click' | 'api'): Promise<ChoiceResult | null>;
+  /**
+   * Esegue la scelta: modalità click (come un utente) o API (ripiego, dichiarato nel report). Come negli adattatori,
+   * `gesture` si attende subito prima di ogni click o chiamata: la scelta inizia dal primo interruttore cambiato.
+   */
+  choose(page: Page, mode: 'click' | 'api', gesture?: OnGesture): Promise<ChoiceResult | null>;
   /** Verifica sullo stato registrato dal CMP: solo statistica attiva. */
   check(page: Page): Promise<ConsentCheck>;
 }
@@ -20,14 +23,17 @@ export interface Personalizer {
 const STATS_RE = /statist|analytic|analitic|\banalisi\b|prestazion|performance|misurazion|measurement/i;
 
 /** Imposta una casella o un interruttore, anche quando l'input è nascosto dietro un elemento grafico. */
-async function setToggle(page: Page, input: Locator, on: boolean, name?: string): Promise<string | null> {
+async function setToggle(page: Page, input: Locator, on: boolean, gesture: OnGesture | undefined, name?: string): Promise<string | null> {
   if ((await input.count()) === 0) return null;
   const el = input.first();
   const checked = await el.isChecked().catch(() => null);
   if (checked === on) return null;
   const label = name ? `"${name}"` : await describeElement(el);
+  // L'attesa di un input nascosto dietro un elemento grafico si fa prima di segnare la scelta, non dopo
+  const shown = !gesture || (await el.waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false));
+  await gesture?.('scelta');
   try {
-    await el.setChecked(on, { force: true, timeout: 3000 });
+    await el.setChecked(on, { force: true, timeout: shown ? 3000 : 250 });
   } catch {
     const id = await el.getAttribute('id');
     const forLabel = id ? page.locator(`label[for="${id}"]`).first() : null;
@@ -68,28 +74,29 @@ const statsGroup = (groups: OtGroupInfo[]) =>
   groups.find((g) => !g.always && g.size > 0 && STATS_RE.test(g.name) && normalizeDeclaredCategory(g.name) === 'statistica');
 
 const onetrust: Personalizer = {
-  async choose(page, mode) {
+  async choose(page, mode, gesture) {
     const groups = await otGroups(page);
     const stats = statsGroup(groups);
     if (!stats) return { ok: false, layer: null, via: null, detail: 'nessuna categoria statistica separata e rifiutabile nella configurazione OneTrust' };
     const others = groups.filter((g) => !g.always && g.size > 0 && g.id !== stats.id);
     if (mode === 'api') {
+      await gesture?.('scelta');
       const ok = await page
         .evaluate(`(() => { OneTrust.RejectAll(); OneTrust.UpdateConsent('Category', '${stats.id}:1'); return true; })()`)
         .catch(() => false);
       return ok ? result('api', `OneTrust.RejectAll() e UpdateConsent('Category', '${stats.id}:1')`, []) : null;
     }
-    const open = await clickFirst(page, ['#onetrust-pc-btn-handler', '.ot-sdk-show-settings']);
+    const open = await clickFirst(page, ['#onetrust-pc-btn-handler', '.ot-sdk-show-settings'], 'apertura', gesture);
     if (!open) return { ok: false, layer: null, via: null, detail: 'pulsante delle preferenze OneTrust non trovato' };
     const steps: string[] = [open.label];
     await waitFor(async () => !!(await findVisible(page, '#onetrust-pc-sdk')), 5000, 300);
-    const s = await setToggle(page, page.locator(`#onetrust-pc-sdk input#ot-group-id-${stats.id}`), true);
+    const s = await setToggle(page, page.locator(`#onetrust-pc-sdk input#ot-group-id-${stats.id}`), true, gesture);
     if (s) steps.push(s);
     for (const g of others) {
-      const o = await setToggle(page, page.locator(`#onetrust-pc-sdk input#ot-group-id-${g.id}`), false);
+      const o = await setToggle(page, page.locator(`#onetrust-pc-sdk input#ot-group-id-${g.id}`), false, gesture);
       if (o) steps.push(o);
     }
-    const save = await clickFirst(page, ['#onetrust-pc-sdk .save-preference-btn-handler']);
+    const save = await clickFirst(page, ['#onetrust-pc-sdk .save-preference-btn-handler'], 'scelta', gesture);
     if (!save) return { ok: false, layer: null, via: null, detail: 'pulsante "Conferma le mie scelte" OneTrust non trovato' };
     steps.push(save.label);
     return result('click', `categoria "${stats.name}" (${stats.id}) attivata, le altre lasciate disattive`, steps);
@@ -118,26 +125,27 @@ const CB = {
 };
 
 const cookiebot: Personalizer = {
-  async choose(page, mode) {
+  async choose(page, mode, gesture) {
     if (mode === 'api') {
+      await gesture?.('scelta');
       const ok = await page.evaluate('(window.Cookiebot || window.CookieConsent).submitCustomConsent(false, true, false), true').catch(() => false);
       return ok ? result('api', 'Cookiebot.submitCustomConsent(preferenze: no, statistica: sì, marketing: no)', []) : null;
     }
     const steps: string[] = [];
     // Le caselle possono essere al primo livello o nella scheda "Dettagli/Personalizza".
     if (!(await findVisible(page, CB.stats))) {
-      const open = await clickFirst(page, ['#CybotCookiebotDialogBodyLevelButtonCustomize', '#CybotCookiebotDialogNavDetails']);
+      const open = await clickFirst(page, ['#CybotCookiebotDialogBodyLevelButtonCustomize', '#CybotCookiebotDialogNavDetails'], 'apertura', gesture);
       if (open) steps.push(open.label);
       await waitFor(async () => !!(await findVisible(page, CB.stats)), 4000, 300);
     }
-    const stat = await setToggle(page, page.locator(CB.stats).filter({ visible: true }), true);
+    const stat = await setToggle(page, page.locator(CB.stats).filter({ visible: true }), true, gesture);
     if (stat === null && !(await page.locator(CB.stats).count())) return { ok: false, layer: null, via: null, detail: 'casella "Statistiche" di Cookiebot non trovata' };
     if (stat) steps.push(stat);
     for (const sel of [CB.prefs, CB.mkt]) {
-      const o = await setToggle(page, page.locator(sel).filter({ visible: true }), false);
+      const o = await setToggle(page, page.locator(sel).filter({ visible: true }), false, gesture);
       if (o) steps.push(o);
     }
-    const save = await clickFirst(page, ['#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowallSelection', '#CybotCookiebotDialogBodyButtonAcceptSelected']);
+    const save = await clickFirst(page, ['#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowallSelection', '#CybotCookiebotDialogBodyButtonAcceptSelected'], 'scelta', gesture);
     if (!save) return { ok: false, layer: null, via: null, detail: 'pulsante "Consenti la selezione" di Cookiebot non trovato' };
     steps.push(save.label);
     return result('click', 'solo la categoria statistica selezionata', steps);
@@ -157,14 +165,14 @@ const cookiebot: Personalizer = {
 /* ---------------- vanilla-cookieconsent ---------------- */
 
 const vanilla: Personalizer = {
-  async choose(page, mode) {
+  async choose(page, mode, gesture) {
     if (mode === 'api') return null;
     const steps: string[] = [];
     const open: ClickedElement | null = await clickFirst(page, [
       '#cc_div #cm [data-cc="c-settings"]',
       '#cc_div #cm #c-s-bn:text-matches("impostaz|preferenz|personalizz|gestisci|settings|customi", "i")',
       '#cc-main .cm [data-role="show"]',
-    ]);
+    ], 'apertura', gesture);
     if (!open) return { ok: false, layer: null, via: null, detail: 'pulsante delle preferenze non trovato' };
     steps.push(open.label);
     const toggles = page.locator('#s-cnt input.c-tgl, #cc-main .pm input.section__toggle');
@@ -178,11 +186,11 @@ const vanilla: Personalizer = {
       const block = await t.evaluate((el) => (el.closest('.c-bl, .pm__section') as HTMLElement | null)?.innerText ?? '').catch(() => '');
       const isStats = STATS_RE.test(value) || STATS_RE.test(block.split('\n')[0] ?? '');
       statsFound ||= isStats;
-      const s = await setToggle(page, t, isStats);
+      const s = await setToggle(page, t, isStats, gesture);
       if (s) steps.push(s);
     }
     if (!statsFound) return { ok: false, layer: null, via: null, detail: 'nessuna categoria statistica tra le preferenze' };
-    const save = await clickFirst(page, ['#s-cnt #s-sv-bn', '#cc-main .pm [data-role="save"]']);
+    const save = await clickFirst(page, ['#s-cnt #s-sv-bn', '#cc-main .pm [data-role="save"]'], 'scelta', gesture);
     if (!save) return { ok: false, layer: null, via: null, detail: 'pulsante di salvataggio delle preferenze non trovato' };
     steps.push(save.label);
     return result('click', 'solo la categoria statistica selezionata', steps);
@@ -223,23 +231,23 @@ async function cmplzBox(page: Page, cat: string): Promise<Locator> {
 }
 
 const complianz: Personalizer = {
-  async choose(page, mode) {
+  async choose(page, mode, gesture) {
     if (mode === 'api') return null;
     const steps: string[] = [];
-    const open = await clickFirst(page, ['.cmplz-cookiebanner .cmplz-view-preferences']);
+    const open = await clickFirst(page, ['.cmplz-cookiebanner .cmplz-view-preferences'], 'apertura', gesture);
     if (!open) return { ok: false, layer: null, via: null, detail: 'pulsante "Visualizza le preferenze" di Complianz non trovato' };
     steps.push(open.label);
     await waitFor(async () => (await (await cmplzBox(page, CMPLZ.stats)).count()) > 0, 4000, 300);
     const stats = await cmplzBox(page, CMPLZ.stats);
     if (!(await stats.count())) return { ok: false, layer: null, via: null, detail: 'nessuna categoria statistica (cmplz_statistics) tra le preferenze di Complianz' };
-    const on = await setToggle(page, stats, true, await cmplzName(stats, 'Statistiche'));
+    const on = await setToggle(page, stats, true, gesture, await cmplzName(stats, 'Statistiche'));
     if (on) steps.push(on);
     for (const cat of CMPLZ.others) {
       const box = await cmplzBox(page, cat);
-      const off = await setToggle(page, box, false, await cmplzName(box, cat));
+      const off = await setToggle(page, box, false, gesture, await cmplzName(box, cat));
       if (off) steps.push(off);
     }
-    const save = await clickFirst(page, ['.cmplz-cookiebanner .cmplz-save-preferences']);
+    const save = await clickFirst(page, ['.cmplz-cookiebanner .cmplz-save-preferences'], 'scelta', gesture);
     if (!save) return { ok: false, layer: null, via: null, detail: 'pulsante "Salva preferenze" di Complianz non trovato' };
     steps.push(save.label);
     return result('click', 'solo la categoria statistica selezionata (Statistiche attiva; Marketing e Preferenze disattive)', steps);
@@ -291,10 +299,10 @@ export function checkAvacyStats(s: { purposes?: Record<string, boolean> | null; 
 }
 
 const avacyPersonalizer: Personalizer = {
-  async choose(page, mode) {
+  async choose(page, mode, gesture) {
     if (mode === 'api') return null;
     const steps: string[] = [];
-    const open = await clickFirst(page, ['.as-oil #as-oil-first-layer .as-js-advanced-settings']);
+    const open = await clickFirst(page, ['.as-oil #as-oil-first-layer .as-js-advanced-settings'], 'apertura', gesture);
     if (!open) return { ok: false, layer: null, via: null, detail: 'pulsante "Maggiori informazioni" di Avacy non trovato' };
     steps.push(open.label);
     if (!(await waitFor(async () => (await page.locator(`${AVACY_CPC} input[type=checkbox]`).count()) > 0, 5000, 300))) {
@@ -302,6 +310,7 @@ const avacyPersonalizer: Personalizer = {
     }
     // Gli interruttori stanno in schede diverse (Finalità, Finalità IAB, Terze parti…): si cambiano con un click
     // sull'input, che fa scattare gli stessi eventi dell'interruttore grafico anche nelle schede non visibili.
+    await gesture?.('scelta');
     const changed = (await page
       .locator(`${AVACY_CPC} input[type=checkbox]`)
       .evaluateAll(
@@ -333,7 +342,7 @@ const avacyPersonalizer: Personalizer = {
       .catch(() => null)) as string[] | null;
     if (!changed) return { ok: false, layer: null, via: null, detail: 'interruttori del centro preferenze di Avacy non leggibili' };
     steps.push(...changed);
-    const save = await clickFirst(page, [`${AVACY_CPC} .as-js-optin`]);
+    const save = await clickFirst(page, [`${AVACY_CPC} .as-js-optin`], 'scelta', gesture);
     if (!save) return { ok: false, layer: null, via: null, detail: 'pulsante "Salva" di Avacy non trovato' };
     steps.push(save.label);
     return result('click', 'solo statistica: Google Analytics (Consent Mode analytics_storage, finalità TCF 1, 8, 9, terze parti di statistica); pubblicità, profilazione e altre terze parti disattivate', steps);
@@ -361,12 +370,12 @@ export const PERSONALIZERS: Record<string, Personalizer> = {
  * si attiva solo la categoria statistica, si disattivano le altre modificabili e si salva. Dichiarato come euristica.
  */
 export const genericPersonalizer: Personalizer = {
-  async choose(page, mode) {
+  async choose(page, mode, gesture) {
     if (mode === 'api') return null;
     const steps: string[] = [];
     const prefs = (await scan(page)).candidates.find(isPreferences);
     if (!prefs) return { ok: false, layer: null, via: null, detail: 'pulsante delle preferenze non trovato nel banner' };
-    steps.push(await clickCandidate(prefs));
+    steps.push(await clickCandidate(prefs, 'apertura', gesture));
     let found: { frame: import('playwright').Frame; t: { label: string; checked: boolean; disabled: boolean; index?: number } }[] = [];
     await waitFor(
       async () => {
@@ -383,12 +392,13 @@ export const genericPersonalizer: Personalizer = {
       const want = STATS_RE.test(t.label);
       if (t.checked === want) continue;
       const el = frame.locator(`[data-scookie-t="${t.index}"]`).first();
+      await gesture?.('scelta');
       await el.click({ force: true, timeout: 3000 }).catch(() => el.evaluate((n) => (n as HTMLElement).click()));
       steps.push(`${want ? 'attivazione' : 'disattivazione'} di "${t.label}"`);
     }
     const save = (await scan(page)).candidates.find((c) => TEXTS.preferencesSave.test(c.text));
     if (!save) return { ok: false, layer: null, via: null, detail: 'pulsante per salvare le preferenze non trovato' };
-    steps.push(await clickCandidate(save));
+    steps.push(await clickCandidate(save, 'scelta', gesture));
     return result('click', 'solo la categoria statistica selezionata (euristica sull\'interfaccia)', steps);
   },
   async check(page) {

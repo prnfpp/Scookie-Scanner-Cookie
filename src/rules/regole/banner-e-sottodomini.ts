@@ -103,15 +103,21 @@ export const sottodominiDisomogenei: Rule = {
       }));
       const signatures = new Set(profile.map((p) => `${p.banner}|${p.cmps.join(',')}`));
       if (signatures.size < 2) continue;
-      out.push({
-        site: domain,
-        scenario: null,
-        pageUrl: null,
-        headline: `I siti del dominio ${domain} non gestiscono il consenso nello stesso modo`,
-        description: `I siti del dominio ${domain} non gestiscono il consenso nello stesso modo.`,
-        details: profile.map((p) => `${p.site}: banner ${p.banner ? 'visibile' : 'non rilevato'}; CMP: ${p.cmps.join(', ') || 'nessuno'}`),
-        evidence: [],
-      });
+      // una scheda per sito con la stessa chiave: il motore le riunisce in una sola, con tutti i siti (pagine da aprire,
+      // sessioni in «Dove») invece del solo nome di dominio, che non è una pagina
+      for (const p of profile) {
+        const first = bySite.get(p.site)!.find((s) => s.scenario === 'nessuna-azione') ?? bySite.get(p.site)![0];
+        out.push({
+          site: p.site,
+          scenario: null,
+          pageUrl: first.pages[0] ?? null,
+          groupKey: `disomogenei|${domain}`,
+          headline: `I siti del dominio ${domain} non gestiscono il consenso nello stesso modo`,
+          description: `I siti del dominio ${domain} non gestiscono il consenso nello stesso modo: banner e gestore del consenso cambiano da un sito all'altro.`,
+          details: [`${p.site}: banner ${p.banner ? 'visibile' : 'non rilevato'}; gestore del consenso: ${p.cmps.join(', ') || 'nessuno'}`],
+          evidence: sessionEvidence(first, ['1-banner']),
+        });
+      }
     }
     for (const site of config.siti) {
       if (!site.cookiePolicy) continue;

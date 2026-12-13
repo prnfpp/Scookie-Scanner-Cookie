@@ -210,7 +210,7 @@ test('fix 5: classificazione di Spotify, Sentry, Gravatar e risorse dei temi; el
   const sp = c.classifyName('sp_t', '.spotify.com');
   assert.equal(sp.category, 'marketing');
   assert.equal(sp.platform, emb);
-  assert.equal(sp.source, 'elenco curato Scookie');
+  assert.equal(sp.source, 'elenco di domini curato');
   assert.notEqual(c.classifyName('sp_landing', '.spotify.com').category, 'funzionalita');
   assert.equal(c.classifyName('sentryReplaySession', 'open.spotify.com').category, 'registrazione-sessioni');
 });

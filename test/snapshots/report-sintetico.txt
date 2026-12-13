@@ -64,7 +64,7 @@ Perché è rilevante Nessun riferimento normativo collegato a questo fatto.
 Solidità della prova Ripetibilità non determinata.
 Chi deve guardarlo DPO Marketing · schede tecniche:
 R-002 3.
-Hotjar presenta un fatto (osservato in 1 su 3 esecuzioni) alta Cosa succede Si osserva dopo il rifiuto, su www.x.test.
+Hotjar presenta un fatto (osservato in 1 su 3 ripetizioni), da confermare media Cosa succede Si osserva dopo il rifiuto, su www.x.test.
 Perché è rilevante Nessun riferimento normativo collegato a questo fatto.
 Solidità della prova Osservato in 1 delle 3 ripetizioni; prova: identificativi scritti nel browser.
 Chi deve guardarlo DPO Marketing · schede tecniche:
@@ -144,7 +144,7 @@ Non sono stati valutati dalle altre regole. 2.
 Come riprodurlo Apri un profilo di browser nuovo e vuoto (finestra anonima o profilo temporaneo, senza estensioni; la rilevazione è stata fatta con Chromium 1, va bene un Chrome o Chromium recente), con uscita di rete nel paese IT.
 Apri gli strumenti per sviluppatori (F12):
 Network con «Preserve log» e cache disattivata; tieni aperta anche Application → Cookies. www.x.test Vai a https://www.x.test/.
-Ripeti la sequenza dello scenario indicato nella sezione «Dove».
+Senza toccare il banner, apri la prima pagina di questo sito e confronta con quanto descritto nel fatto e nei dettagli.
 Cosa si osserva:
 Confronta con la descrizione del fatto e con gli screenshot indicati in «Prove»: in Network e Application → Cookies si vede lo stesso stato. 3.
 Da dove nasce Nessuna richiesta di rete collegata a questo fatto: per cookie e archivi il browser non registra chi li ha scritti.
@@ -218,7 +218,7 @@ Aree riservate: le pagine che richiedono un accesso (area clienti, account) non 
 Variabilità: ogni sessione parte da un profilo browser pulito.
 Il risultato può variare con test A/B, aste pubblicitarie, geolocalizzazione, configurazioni del gestore del consenso diverse per paese e modifiche del sito nel tempo; la ripetibilità indicata in ogni rilievo misura questa variabilità nelle esecuzioni fatte.
 Assenza di rilievi: un rilievo trovato ha le sue prove, ma l'assenza di rilievi non esclude tracciamenti attivati più tardi del tempo di osservazione indicato nel protocollo (timer, script caricati con ritardo), solo da interazioni non simulate (clic su contenuti, digitazione, video) o diversi per i browser automatizzati, che alcuni siti riconoscono e trattano diversamente da un visitatore.
-Per quest'ultimo caso serve un'esecuzione di controllo con l'opzione uaNormale (appendice «Metodo e perimetro», riga "User agent").
+Le sessioni automatiche si dichiarano come browser automatizzato (appendice «Metodo e perimetro», riga "User agent"): i tracciamenti riportati sono stati osservati nonostante questo, mentre tracciamenti attivati solo per i visitatori comuni non sono esclusi.
 Tracciamento lato server: se il sito invia dati a un proprio endpoint (es. /g/collect su un sottodominio proprio), i destinatari finali non sono visibili dal browser.
 Classificazione: cookie e domini sono classificati con Open Cookie Database e un elenco di domini curato; gli elementi "non classificati" sono elencati e vanno valutati caso per caso.
 Paese di uscita: rilevato una volta all'avvio tramite un servizio esterno; la geolocalizzazione per IP può essere imprecisa.

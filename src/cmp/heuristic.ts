@@ -2,7 +2,7 @@ import type { Frame, Page } from 'playwright';
 import type { ChoiceLayer } from '../types.js';
 import { CMP_CONTAINERS, CMP_FRAME_URL } from './containers.js';
 import { withTimeout } from '../util/misc.js';
-import { describeElement, frames, waitFor } from './dom.js';
+import { describeElement, frames, press, waitFor, type Gesture, type OnGesture } from './dom.js';
 import type { Choice, ChoiceResult } from './types.js';
 
 // Testi dei pulsanti (italiano e inglese). Il confronto avviene sul testo intero, normalizzato.
@@ -213,14 +213,10 @@ export async function heuristicBannerVisible(page: Page): Promise<boolean> {
 }
 
 /** Clicca un candidato e ritorna la descrizione dell'elemento cliccato. */
-export async function clickCandidate(c: Candidate): Promise<string> {
+export async function clickCandidate(c: Candidate, kind: Gesture, gesture?: OnGesture): Promise<string> {
   const loc = c.frame.locator(`[${SCAN_ATTR}="${c.index}"]`).first();
   const label = await describeElement(loc);
-  try {
-    await loc.click({ timeout: 5000 });
-  } catch {
-    await loc.click({ timeout: 5000, force: true });
-  }
+  await press(loc, kind, gesture);
   return label;
 }
 
@@ -236,7 +232,7 @@ const done = (layer: ChoiceLayer, ...labels: string[]): ChoiceResult => ({
   clicked: labels,
 });
 
-export async function heuristicChoose(page: Page, choice: Choice): Promise<ChoiceResult> {
+export async function heuristicChoose(page: Page, choice: Choice, gesture?: OnGesture): Promise<ChoiceResult> {
   const { banner, candidates } = await scan(page);
   if (!banner) return { ok: false, layer: null, via: null, detail: 'nessun banner riconosciuto (elemento sovrapposto con testo su cookie/consenso)' };
   const list = candidates.map((c) => `"${c.text}"`).join(', ');
@@ -244,20 +240,20 @@ export async function heuristicChoose(page: Page, choice: Choice): Promise<Choic
   if (choice === 'accetta') {
     const c = pick(candidates, TEXTS.accept);
     if (!c) return { ok: false, layer: null, via: null, detail: `pulsante "Accetta" non trovato; pulsanti nel banner: ${list || 'nessuno'}` };
-    return done('primo-livello', await clickCandidate(c));
+    return done('primo-livello', await clickCandidate(c, 'scelta', gesture));
   }
 
   const reject = pick(candidates, TEXTS.reject);
   if (reject) {
-    return done('primo-livello', await clickCandidate(reject));
+    return done('primo-livello', await clickCandidate(reject, 'scelta', gesture));
   }
   const close = pick(candidates, TEXTS.close);
   if (close) {
-    return done('chiusura-x', await clickCandidate(close));
+    return done('chiusura-x', await clickCandidate(close, 'scelta', gesture));
   }
   const prefs = candidates.find(isPreferences);
   if (prefs) {
-    const first = await clickCandidate(prefs);
+    const first = await clickCandidate(prefs, 'apertura', gesture);
     let second: Candidate | undefined;
     await waitFor(
       async () => {
@@ -269,7 +265,7 @@ export async function heuristicChoose(page: Page, choice: Choice): Promise<Choic
       500,
     );
     if (second) {
-      const secondLabel = await clickCandidate(second);
+      const secondLabel = await clickCandidate(second, 'scelta', gesture);
       // Alcuni pannelli trattano "Rifiuta tutto" come un interruttore collettivo che non chiude da solo il banner:
       // serve un salvataggio a parte, a volte raggiungibile solo passando per un'offerta a pagamento (pay or
       // consent wall). Se il banner resta visibile oltre l'attesa, si cerca un secondo pulsante di salvataggio,
@@ -288,7 +284,7 @@ export async function heuristicChoose(page: Page, choice: Choice): Promise<Choic
           };
         }
         if (save) {
-          return done('secondo-livello', first, secondLabel, await clickCandidate(save));
+          return done('secondo-livello', first, secondLabel, await clickCandidate(save, 'scelta', gesture));
         }
         return {
           ok: false,

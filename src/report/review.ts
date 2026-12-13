@@ -4,14 +4,14 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { parse } from 'yaml';
 import type { ExitInfo } from '../browser/exit.js';
-import { configSchema } from '../config/schema.js';
+import { configSchema, type AuditConfig } from '../config/schema.js';
 import type { DiscoveryResult } from '../discovery/discover.js';
 import type { ComparisonRow, DeclaredSet, Finding, SessionResult } from '../types.js';
 import { detectSeparator, parseCsv, toCsv } from '../util/csv.js';
 import { sha256File } from '../util/misc.js';
 import { emitReports } from './emit.js';
 import { findingKey, type ReportInput, type ReviewEntry, type ReviewOutcome } from './html.js';
-import { evidenceFingerprint } from './impronta.js';
+import { evidenceFingerprint, FINGERPRINT_RULE } from './impronta.js';
 import { autoNote, isAutoNote, triage } from './triage.js';
 
 export const REVIEW_FILE = 'revisione.csv';
@@ -179,12 +179,44 @@ interface Manifest {
   norme: { file: string };
   file: { path: string; sha256: string; bytes: number }[];
   idRilevazione?: string;
-  improntaProve?: { sha256: string; file: number };
+  improntaProve?: { sha256: string; file: number; calcolo?: string };
 }
+
+/**
+ * Configurazione con i soli siti su cui l'audit è stato eseguito: il testo salvato con la rilevazione è quello intero,
+ * anche quando l'audit ne ha visitata una parte. Le rilevazioni senza l'elenco usano i siti della scoperta, che si fa
+ * per ogni sito eseguito. Senza un'indicazione utilizzabile la configurazione resta com'è.
+ */
+export function executedConfig(config: AuditConfig, run: { sitiEseguiti?: string[]; discovery?: { site: string }[] }): AuditConfig {
+  // ogni sito è identificato dal suo host, unico nella configurazione (vedi configSchema)
+  const host = (u: string) => (URL.canParse(u) ? new URL(u).host : u);
+  for (const list of [run.sitiEseguiti ?? [], (run.discovery ?? []).map((d) => d.site)]) {
+    const hosts = new Set(list.map(host));
+    const siti = config.siti.filter((s) => hosts.has(host(s.url)));
+    if (siti.length) return { ...config, siti };
+  }
+  return config;
+}
+
+/**
+ * Impronta delle prove di una rilevazione, per la copertina del rapporto rivisto. Le rilevazioni fatte su Windows fino
+ * alla 0.1.2 hanno nel manifest un'impronta sbagliata (prove contate due volte): se la regola è quella attuale si
+ * ricalcola dall'elenco dei file, così è sempre quella verificabile. Con un'altra regola resta quella del manifest.
+ */
+function fingerprintOf(m: Manifest): { sha256: string; files: number } {
+  const saved = m.improntaProve;
+  return saved && saved.calcolo !== FINGERPRINT_RULE ? { sha256: saved.sha256, files: saved.file } : evidenceFingerprint(m.file);
+}
+
+/** Da dire nel rapporto rivisto (Limiti) quando l'impronta ricalcolata non è quella del manifest e del primo rapporto. */
+const wrongFingerprintNote = (saved: string, good: string) =>
+  `L'impronta delle prove riportata in questo rapporto rivisto (${good}) è ricalcolata dall'elenco dei file di manifest.json. Il campo improntaProve del manifest e il rapporto originale ne riportano un'altra (${saved}), sbagliata per un difetto delle versioni precedenti dello strumento su Windows, che contavano due volte i file delle prove. Le impronte dei singoli file nel manifest sono corrette.`;
 
 /**
  * Applica la revisione: genera report-rivisto.html (e .pdf) dai dati dell'esecuzione, con l'esito di ogni scheda
  * e i falsi positivi spostati in coda. Report, dati e prove originali non vengono toccati.
+ * Imposta i dati di prova del processo (util/pii.ts) su quelli di questa rilevazione: non va chiamata mentre nello stesso
+ * processo è in corso un audit (l'interfaccia lo impedisce).
  */
 export async function applyReview(runDir: string, opts: { pdf?: boolean } = {}): Promise<{ html: string; pdf: string | null; review: Map<string, ReviewEntry> }> {
   const review = readReview(runDir);
@@ -200,20 +232,24 @@ export async function applyReview(runDir: string, opts: { pdf?: boolean } = {}):
     idRilevazione?: string;
   };
   const m = JSON.parse(readFileSync(join(runDir, 'manifest.json'), 'utf8')) as Manifest;
-  const config = configSchema.parse(parse(m.configurazione.contenuto));
+  const fullConfig = configSchema.parse(parse(m.configurazione.contenuto));
   // dati di prova di questa rilevazione (non dell'ultima eseguita in questo processo): il rapporto rivisto maschera i
   // valori digitati come il rapporto originale
-  let defaultIdentity = false;
+  let raccolta: { identitaPredefinita?: boolean; sitiEseguiti?: string[] } = {};
   try {
-    defaultIdentity = !!(JSON.parse(readFileSync(join(runDir, 'raccolta.json'), 'utf8')) as { identitaPredefinita?: boolean }).identitaPredefinita;
+    raccolta = JSON.parse(readFileSync(join(runDir, 'raccolta.json'), 'utf8')) as typeof raccolta;
   } catch {
     // raccolta.json assente o illeggibile (rilevazioni vecchie): valgono i dati di prova della configurazione
   }
+  const defaultIdentity = !!raccolta.identitaPredefinita;
+  const config = executedConfig(fullConfig, { sitiEseguiti: raccolta.sitiEseguiti, discovery: dati.discovery });
   setTestData(defaultIdentity ? identitaDiProva() : config.datiDiProva);
   setRevealTypedData(config.report.mostraDatiDigitati);
   for (const e of dati.datiDigitati ?? []) registerTypedEntry(e);
+  const improntaProve = fingerprintOf(m);
+  const differs = !!m.improntaProve && m.improntaProve.sha256 !== improntaProve.sha256;
   const reportInput: ReportInput = {
-    config,
+    config: differs ? { ...config, report: { ...config.report, noteLimiti: [...config.report.noteLimiti, wrongFingerprintNote(m.improntaProve!.sha256, improntaProve.sha256)] } } : config,
     configFile: m.configurazione.file,
     configSha256: m.configurazione.sha256,
     toolCommit: m.strumento.commit ?? null,
@@ -235,7 +271,7 @@ export async function applyReview(runDir: string, opts: { pdf?: boolean } = {}):
     exit: m.ambiente.uscita,
     review,
     idRilevazione: dati.idRilevazione ?? m.idRilevazione,
-    improntaProve: m.improntaProve ? { sha256: m.improntaProve.sha256, files: m.improntaProve.file } : evidenceFingerprint(m.file),
+    improntaProve,
   };
   // stessi tre formati del rapporto (HTML, HTML interattivo, PDF), dagli stessi dati di dati.json
   const emitted = await emitReports({ runDir, input: reportInput, prefix: 'report-rivisto', pdf: opts.pdf !== false, log: (m2) => console.log(m2) });

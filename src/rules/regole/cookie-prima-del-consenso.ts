@@ -1,5 +1,5 @@
 import { NON_TECHNICAL } from '../../types.js';
-import { CATEGORY_LABEL, originLines, fmtDate, groupBy, hostsSummary, nReq, perSession, requestEvidenceLevel, requestExcerpt, sessionEvidence, stageLabel, stageWhen, strongestRequest, requestVendor, noBannerSites, beforeChoice, scenariosLine } from '../helpers.js';
+import { CATEGORY_LABEL, originLines, fmtDate, groupBy, hostsSummary, nReq, perSession, requestEvidenceLevel, requestExcerpt, sessionEvidence, momentScreenshots, stageLabel, stageWhen, strongestRequest, requestVendor, noBannerSites, beforeChoice, scenariosLine } from '../helpers.js';
 import { stageBreakdown } from './richiesta-tracker-prima-del-consenso.js';
 import type { RawFinding, Rule } from '../types.js';
 
@@ -49,7 +49,7 @@ export const cookiePrimaDelConsenso: Rule = {
       const names = [...new Set(group.map((g) => g.what))];
       const pages = [...new Set(group.map((g) => g.url))];
       const nb = noBanner.has(first.s.site);
-      const { when, onlyAfterScroll } = stageWhen(group.map((g) => g.stage), nb);
+      const { when, lead } = stageWhen(group.map((g) => g.stage), nb);
       // Per la sintesi: cookie nascosti o classificati dal sito come tecnici sono due valutazioni diverse
       const rows = [...new Set(group.map((g) => g.name))].map((n) => declRow(first.s.site, n));
       const hasDeclared = comparison.some((c) => c.site === first.s.site);
@@ -86,9 +86,13 @@ export const cookiePrimaDelConsenso: Rule = {
           `${when}. ${first.cls.platform ? `Fornitore: ${first.cls.platform}. ` : ''}${catText}, secondo ${[...new Set(group.map((g) => g.cls.source))].join(', ')}.` +
           (sent.length ? ` ${nb ? 'Nelle stesse pagine' : 'Prima della scelta'} il browser invia anche dati di navigazione a ${vendor}: ${nReq(sent.length)} di raccolta a ${hostsSummary(sent)}${perSession(sent, siteSessions)}${sent.every((r) => r.party === 'prima') ? ' (endpoint sul dominio del sito)' : ''}.` : ''),
         details: [
-          ...[...new Map(group.map((g) => [g.what, g])).values()].map((g) => {
+          ...[...groupBy(group, (g) => g.what)].map(([, same]) => {
+            // lo stesso elemento può comparire al caricamento o con lo scroll in una sessione e, in un'altra, solo
+            // dopo l'apertura delle preferenze: si riporta il primo caso, e il secondo se aggiunge qualcosa
+            const g = same.filter((x) => x.stage !== 'preferenze').at(-1) ?? same[same.length - 1];
+            const alsoPrefs = g.stage === 'scroll' && same.some((x) => x.stage === 'preferenze') ? "; in altre sessioni dopo l'apertura delle preferenze" : '';
             const decl = declaredAs(g.s.site, g.name);
-            return `${g.what} — dominio/origine ${g.where}; ${g.extra}; ${stageLabel(g.stage, nb)}${decl ? `; ${decl}` : ''}${g.cls.note ? ` — nota: ${g.cls.note}` : ''}`;
+            return `${g.what} — dominio/origine ${g.where}; ${g.extra}; ${stageLabel(g.stage, nb)}${alsoPrefs}${decl ? `; ${decl}` : ''}${g.cls.note ? ` — nota: ${g.cls.note}` : ''}`;
           }),
           `Pagine: ${pages.join(', ')}`,
           ...(sentSample ? [`Dati inviati ${nb ? 'in assenza di banner' : 'prima della scelta'}: ${nReq(sent.length)} di raccolta${perSession(sent, siteSessions)}; richiesta di esempio: ${sentSample.method} ${sentSample.url.slice(0, 200)}`] : []),
@@ -102,8 +106,8 @@ export const cookiePrimaDelConsenso: Rule = {
         ...(sentSample ? { requestExcerpt: requestExcerpt(sentSample, sessions.find((x) => x.requests.includes(sentSample))!) } : {}),
         subjects: [first.cls.platform ?? first.where],
         groupKey: `${first.cls.platform ?? first.where}|${first.cls.category}`,
-        headline: `${first.cls.platform ?? `Un fornitore (${first.where})`} scrive ${names.length === 1 ? 'un identificativo' : 'identificativi'} nel browser ${onlyAfterScroll ? 'dopo lo scroll, ' : ''}${beforeChoice(nb)}${declNote}`,
-        evidence: sessionEvidence(first.s, onlyAfterScroll ? ['1-banner', '3-fine'] : ['1-banner']),
+        headline: `${first.cls.platform ?? `Un fornitore (${first.where})`} scrive ${names.length === 1 ? 'un identificativo' : 'identificativi'} nel browser ${lead}${beforeChoice(nb)}${declNote}`,
+        evidence: sessionEvidence(first.s, lead ? momentScreenshots(group.filter((g) => g.s === first.s).map((g) => g.stage)) : ['1-banner']),
       });
     }
     return out;

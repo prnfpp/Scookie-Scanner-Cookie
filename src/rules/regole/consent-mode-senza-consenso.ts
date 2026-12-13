@@ -47,8 +47,8 @@ export const consentModeSenzaConsenso: Rule = {
 };
 
 /**
- * Segnali di Consent Mode dichiarati "concessi" nelle richieste che partono prima di qualsiasi scelta sul banner (prima
- * del primo tentativo di scelta: la raccolta passa a "dopo" già al primo clic, anche se fallito). Due fatti distinti:
+ * Segnali di Consent Mode dichiarati "concessi" nelle richieste che partono prima di qualsiasi scelta sul banner (cioè
+ * prima del clic che la esprime; aprire le preferenze non è una scelta). Due fatti distinti:
  * concesso nell'impostazione predefinita (gcd: t, u, v) e concesso da un aggiornamento senza alcuna scelta (r, n).
  * I ping con tutti i segnali negati hanno la loro regola.
  */

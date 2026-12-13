@@ -86,7 +86,7 @@ export function normalizeDeclaredCategory(label: string): Category {
 }
 
 /** Fonte delle classificazioni di data/cookies.yaml: hanno la precedenza su Open Cookie Database. */
-export const CURATED_SOURCE = 'elenco curato Scookie';
+export const CURATED_SOURCE = 'elenco di domini curato';
 
 /** Voce dell'elenco curato data/cookies.yaml. */
 interface CuratedCookie {

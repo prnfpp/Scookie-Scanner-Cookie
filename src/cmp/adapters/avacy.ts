@@ -61,11 +61,11 @@ export function checkAvacy(state: unknown, choice: Choice): ConsentCheck {
 
 export const avacy: CmpAdapter = {
   ...base,
-  async choose(page, choice, mode) {
+  async choose(page, choice, mode, gesture) {
     // Menu dello scudo aperto (revoca): "Preferenze sui cookie" apre il centro preferenze
     const opened: string[] = [];
     if (choice === 'rifiuta' && mode !== 'api' && !(await anyShown(page, [FIRST, CPC]))) {
-      const link = await clickFirst(page, ['#avacy-floating-resurface [onclick*="showPreferenceCenter"]']);
+      const link = await clickFirst(page, ['#avacy-floating-resurface [onclick*="showPreferenceCenter"]'], 'apertura', gesture);
       if (link) {
         opened.push(link.label);
         await waitFor(() => anyShown(page, [CPC]), 4000, 300);
@@ -73,10 +73,10 @@ export const avacy: CmpAdapter = {
     }
     // Centro preferenze aperto (dal pulsante "Maggiori informazioni" o riaperto per revocare): "Disattiva tutto", poi "Salva"
     if (choice === 'rifiuta' && mode !== 'api' && !(await anyShown(page, [FIRST])) && (await anyShown(page, [CPC]))) {
-      const off = await clickFirst(page, [`${CPC} .as-js-btn-deactivate-all`]);
+      const off = await clickFirst(page, [`${CPC} .as-js-btn-deactivate-all`], 'scelta', gesture);
       if (off) {
         const got: { save: ClickedElement | null } = { save: null };
-        await waitFor(async () => !!(got.save = await clickFirst(page, [`${CPC} .as-js-optin`])), 3000, 300);
+        await waitFor(async () => !!(got.save = await clickFirst(page, [`${CPC} .as-js-optin`], 'scelta', gesture)), 3000, 300);
         const save = got.save;
         if (save) {
           return {
@@ -90,6 +90,6 @@ export const avacy: CmpAdapter = {
       }
       return { ok: false, layer: null, via: null, detail: 'centro preferenze aperto ma "Disattiva tutto" o "Salva" non trovati' };
     }
-    return base.choose(page, choice, mode);
+    return base.choose(page, choice, mode, gesture);
   },
 };

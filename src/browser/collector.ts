@@ -8,6 +8,13 @@ import { preview, withTimeout } from '../util/misc.js';
 
 /** Attesa massima per leggere lo storage di un frame. */
 const FRAME_TIMEOUT_MS = 5000;
+/**
+ * Fotografia subito prima della scelta o della revoca: tempi massimi della lettura dei frame, della seconda lettura (solo
+ * se un frame non ha risposto) e dei cookie. Nel caso peggiore il clic ritarda della somma (3 s).
+ */
+const BEFORE_FRAMES_MS = 1000;
+const BEFORE_AGAIN_MS = 500;
+const BEFORE_COOKIES_MS = 1500;
 /** Scarto massimo tra l'evento del protocollo di Chromium e quello di Playwright per la stessa richiesta. */
 const INITIATOR_MATCH_MS = 5000;
 
@@ -81,6 +88,13 @@ function piiKindsOf(name: string, value: string): { piiKinds?: string[] } {
   return kinds.length ? { piiKinds: kinds } : {};
 }
 
+/** Inizio di una lettura di cookie o storage. */
+interface ReadStart {
+  seq: number;
+  moment: number;
+  epoch: number;
+}
+
 export class Collector {
   phase: Phase = 'prima';
   stage: Stage = 'caricamento';
@@ -139,10 +153,48 @@ export class Collector {
   /** Inizio della lettura precedente: una scrittura più vecchia riguarda un cookie che allora non c'era già più. */
   private prevSnapshotEpoch = 0;
 
+  /** Aumenta a ogni scelta o revoca: una lettura iniziata prima e finita dopo non si sa a quale momento appartenga. */
+  private moment = 0;
+  private readSeq = 0;
+  /** Ultima lettura registrata per ogni fonte (i cookie, o lo storage di un'origine). */
+  private readonly lastRead = new Map<string, number>();
+
+  private startRead(): ReadStart {
+    return { seq: ++this.readSeq, moment: this.moment, epoch: Date.now() };
+  }
+
+  /**
+   * Le fotografie possono sovrapporsi (quella periodica della navigazione manuale, quella prima della scelta). La lettura
+   * a cavallo di una scelta o di una revoca si scarta: il suo contenuto non è attribuibile né a prima né a dopo. Di quella
+   * superata da una più recente valgono solo gli elementi mai visti: il confronto dei valori farebbe sembrare riscritto un
+   * valore vecchio.
+   */
+  private readOutcome(source: string, start: ReadStart): 'valida' | 'superata' | 'scartata' {
+    if (start.moment !== this.moment) return 'scartata';
+    if (start.seq < (this.lastRead.get(source) ?? 0)) return 'superata';
+    this.lastRead.set(source, start.seq);
+    return 'valida';
+  }
+
+  /** Numero della scheda: sessionStorage è separato per scheda, anche sulla stessa origine. */
+  private readonly tabs = new WeakMap<Page, number>();
+  private tabCount = 0;
+  private tabOf(f: Frame): number {
+    const p = f.page();
+    if (!this.tabs.has(p)) this.tabs.set(p, ++this.tabCount);
+    return this.tabs.get(p)!;
+  }
+
+  /** Risposte di cui si attendono ancora le intestazioni: un annullamento nel frattempo deve valere anche per loro. */
+  private readonly pendingWrites = new Set<{ phase: Phase; stage: Stage; epoch: number }>();
+  private *cookieWrites() {
+    yield* this.pendingWrites;
+    for (const list of this.setCookieSeen.values()) yield* list;
+  }
+
   private noteSetCookie(res: Response) {
     if (this.paused) return;
     const epoch = Date.now();
-    const { phase, stage } = this;
     const url = this.currentUrl;
     let host: string;
     try {
@@ -150,6 +202,8 @@ export class Collector {
     } catch {
       return;
     }
+    const write = { epoch, phase: this.phase, stage: this.stage };
+    this.pendingWrites.add(write);
     void res
       .headerValues('set-cookie')
       .then((values) => {
@@ -163,13 +217,14 @@ export class Collector {
           if (exp && Date.parse(exp) < epoch) continue;
           const domain = (/;\s*domain=\.?([^;\s]+)/.exec(lower)?.[1] ?? host).replace(/\.$/, '');
           const list = this.setCookieSeen.get(name) ?? [];
-          list.push({ epoch, domain, phase, stage, url });
+          list.push({ ...write, domain, url });
           this.setCookieSeen.set(name, list);
         }
       })
       .catch(() => {
         // risposta non più disponibile (pagina chiusa): resta il momento della lettura
-      });
+      })
+      .finally(() => this.pendingWrites.delete(write));
   }
 
   /**
@@ -218,9 +273,9 @@ export class Collector {
     this.navPending = true;
     this.currentUrl = url;
     this.leavingStage = this.stage;
-    // Pagina nuova, nessuna interazione ancora: prima della scelta si torna "al caricamento" (lo scroll della pagina
-    // precedente non vale per questa). Dopo la scelta o la revoca lo stadio resta quello.
-    if (this.phase === 'prima' && this.stage === 'scroll') this.stage = 'caricamento';
+    // Pagina nuova, nessuna interazione ancora: prima della scelta si torna "al caricamento" (lo scroll o l'apertura
+    // delle preferenze della pagina precedente non valgono per questa). Dopo la scelta o la revoca lo stadio resta quello.
+    if (this.phase === 'prima' && (this.stage === 'scroll' || this.stage === 'preferenze')) this.stage = 'caricamento';
     this.visits.push({ url: maskPii(url), at: new Date().toISOString() });
   }
 
@@ -255,29 +310,68 @@ export class Collector {
   }
 
   markChoice() {
+    if (this.choiceEpoch !== null) return;
     this.phase = 'dopo';
     this.stageBeforeChoice = this.stage;
     this.stage = 'scelta';
     this.choiceEpoch = Date.now();
+    this.moment++;
+  }
+
+  /**
+   * Da attendere subito prima del clic che esprime la scelta: fotografa cookie e storage e, senza altre attese, segna la
+   * scelta. Senza la fotografia, ciò che uno script ha scritto dopo l'ultima lettura si vedrebbe solo dopo il clic e
+   * sembrerebbe "dopo la scelta". Non fallisce e non si blocca: ritorna ciò che non è stato possibile leggere.
+   */
+  async beforeChoice(page: Page): Promise<string[]> {
+    const missing = await this.snapshotBefore(page);
+    this.markChoice();
+    return missing;
   }
 
   /** Revoca del consenso: da qui in poi gli elementi sono "dopo la revoca". */
   revokeEpoch: number | null = null;
-  private stageBeforeRevoke: Stage | null = null;
+  private stageBeforeRevoke: Stage = 'scelta';
   markRevoke() {
-    if (this.stage !== 'revoca') this.stageBeforeRevoke = this.stage;
+    if (this.revokeEpoch !== null) return;
+    this.stageBeforeRevoke = this.stage;
     this.stage = 'revoca';
     this.revokeEpoch = Date.now();
+    this.moment++;
+  }
+
+  /** Come `beforeChoice`, per il clic che ritira il consenso: fino a quel clic il consenso è ancora quello dato. */
+  async beforeRevoke(page: Page): Promise<string[]> {
+    const missing = await this.snapshotBefore(page);
+    this.markRevoke();
+    return missing;
   }
 
   /**
-   * Cambio di pagina durante la revoca, prima del nuovo tentativo (es. ritorno alla prima pagina del percorso): il
-   * consenso è ancora quello dato, quindi ciò che si carica non è "dopo la revoca". Si riprende con `markRevoke`.
+   * Annulla la marcatura di un tentativo di revoca non riuscito: il consenso è ancora quello dato, quindi nulla è "dopo
+   * la revoca" e non resta un momento della revoca. Il tentativo successivo la segna di nuovo.
    */
-  suspendRevoke() {
-    if (this.stage !== 'revoca' || this.stageBeforeRevoke === null) return;
-    this.stage = this.stageBeforeRevoke;
+  undoRevoke() {
+    if (this.revokeEpoch === null) return;
+    const back = this.stageBeforeRevoke;
+    for (const r of this.requests) if (r.stage === 'revoca') r.stage = back;
+    for (const w of this.cookieWrites()) if (w.stage === 'revoca') w.stage = back;
+    for (const x of [...this.cookies.values(), ...this.storage.values()]) {
+      if (x.stage === 'revoca') x.stage = back;
+      this.undoRenewals(x, 'revoca', x.phase === 'prima' ? back : null);
+    }
+    this.stage = back;
     this.revokeEpoch = null;
+  }
+
+  /** Toglie la riscrittura registrata in uno stadio annullato; con `to`, la riporta a quello stadio se non c'è già. */
+  private undoRenewals(x: CookieRecord | StorageRecord, stage: Stage, to: Stage | null) {
+    const undone = x.renewals?.find((r) => r.stage === stage);
+    if (!undone) return;
+    const kept = x.renewals!.filter((r) => r !== undone);
+    if (to && !kept.some((r) => r.stage === to)) kept.push({ ...undone, stage: to } as never);
+    if (kept.length) x.renewals = kept as never;
+    else delete x.renewals;
   }
 
   /** Primo caricamento di pagina dopo la revoca: le richieste da qui in poi sono raccolta sulle pagine successive. */
@@ -296,7 +390,19 @@ export class Collector {
   markScroll() {
     const v = this.visits[this.visits.length - 1];
     if (v && !v.interactionAt) v.interactionAt = new Date().toISOString();
-    if (this.stage === 'caricamento') this.stage = 'scroll';
+    if (this.stage === 'caricamento' || this.stage === 'preferenze') this.stage = 'scroll';
+  }
+
+  /**
+   * Da attendere subito prima del clic che apre le preferenze del banner: fotografa ciò che c'è già e passa allo stadio
+   * "preferenze". Non è una scelta: la fase resta "prima".
+   */
+  async beforePreferences(page: Page) {
+    await this.snapshotBefore(page);
+    if (this.phase !== 'prima') return;
+    const v = this.visits[this.visits.length - 1];
+    if (v && !v.interactionAt) v.interactionAt = new Date().toISOString();
+    this.stage = 'preferenze';
   }
 
   /** Annulla la marcatura se la scelta non è stata eseguita: tutto resta "prima". */
@@ -310,16 +416,16 @@ export class Collector {
         r.stage = back;
       }
     }
-    for (const list of this.setCookieSeen.values()) {
-      for (const w of list) {
-        if (w.epoch < since) continue;
-        w.phase = 'prima';
-        w.stage = back;
-      }
+    for (const w of this.cookieWrites()) {
+      if (w.epoch < since) continue;
+      w.phase = 'prima';
+      w.stage = back;
     }
     for (const x of [...this.cookies.values(), ...this.storage.values()]) {
       x.phase = 'prima';
       if (Date.parse(x.firstSeenAt) >= since) x.stage = back;
+      delete x.presentAfterChoice;
+      this.undoRenewals(x, 'scelta', null);
     }
     this.phase = 'prima';
     this.stage = back;
@@ -398,15 +504,59 @@ export class Collector {
   /** Fotografa cookie (inclusi HttpOnly) e storage di tutti i frame, registrando i nuovi elementi. */
   async snapshot(page: Page) {
     if (this.paused) return;
-    const now = new Date().toISOString();
+    this.recordCookies(await this.readCookies());
+    for (const f of page.frames()) this.recordStorage(await this.readStorage(f, FRAME_TIMEOUT_MS));
+  }
+
+  /**
+   * Fotografia subito prima di una scelta o di una revoca, entro un tempo massimo. I frame si leggono insieme; se uno non
+   * risponde, l'attesa ha reso vecchie le altre letture e si rileggono quelli che rispondono. I cookie per ultimi: sono
+   * la prova più importante e la loro lettura è la più vicina al clic. Ritorna ciò che non è stato letto (cookie, pagina
+   * principale): quanto scritto lì poco prima del clic può risultare dopo, e va detto.
+   */
+  async snapshotBefore(page: Page): Promise<string[]> {
+    if (this.paused) return [];
+    const missing: string[] = [];
+    try {
+      const all = page.frames();
+      const read = async (list: Frame[], ms: number) => {
+        const got = await Promise.all(list.map((f) => this.readStorage(f, ms)));
+        got.forEach((x) => this.recordStorage(x));
+        return list.filter((_, i) => got[i] !== null);
+      };
+      const alive = await read(all, BEFORE_FRAMES_MS);
+      if (alive.length < all.filter(readableFrame).length) await read(alive, BEFORE_AGAIN_MS);
+      if (!alive.includes(page.mainFrame())) missing.push('storage della pagina');
+    } catch {
+      missing.push('storage della pagina');
+    }
+    try {
+      this.recordCookies(await this.readCookies(BEFORE_COOKIES_MS));
+    } catch {
+      missing.push('cookie');
+    }
+    return missing;
+  }
+
+  private async readCookies(ms?: number) {
+    const start = this.startRead();
+    const reading = this.context.cookies();
+    return { start, list: await (ms ? withTimeout(reading, ms, 'lettura dei cookie') : reading) };
+  }
+
+  private recordCookies({ start, list }: Awaited<ReturnType<Collector['readCookies']>>) {
+    const outcome = this.readOutcome('cookie', start);
+    if (outcome === 'scartata') return;
+    const now = new Date(start.epoch).toISOString();
     const since = this.prevSnapshotEpoch;
-    this.prevSnapshotEpoch = Date.now();
-    for (const c of await this.context.cookies()) {
+    if (outcome === 'valida') this.prevSnapshotEpoch = start.epoch;
+    for (const c of list) {
       const key = `${c.name}|${c.domain}|${c.path}`;
       const state = `${c.value}|${c.expires}`;
+      const known = this.cookies.get(key);
+      if (known && outcome === 'superata') continue;
       const prev = this.cookieState.get(key);
       this.cookieState.set(key, state);
-      const known = this.cookies.get(key);
       if (known) {
         // Già presente prima della scelta (o, dopo la revoca, scritto durante il consenso): si registra se c'è ancora
         // e se è stato riscritto o rinnovato
@@ -439,62 +589,73 @@ export class Collector {
         ...piiKindsOf(c.name, c.value),
       });
     }
-    for (const f of page.frames()) {
-      if (!readableFrame(f)) continue;
-      // Un frame che non risponde (es. a metà di una navigazione) non deve bloccare la sessione
-      const data = await withTimeout(
-        f.evaluate(() => {
-          const read = (s: Storage) => {
-            const out: [string, string][] = [];
-            for (let i = 0; i < s.length; i++) {
-              const k = s.key(i);
-              if (k !== null) out.push([k, s.getItem(k) ?? '']);
-            }
-            return out;
-          };
-          try {
-            return { origin: location.origin, local: read(localStorage), session: read(sessionStorage) };
-          } catch {
-            return null;
+  }
+
+  /** Storage di un frame; null se il frame non ha un documento o non risponde entro il tempo indicato. */
+  private async readStorage(f: Frame, ms: number) {
+    if (!readableFrame(f)) return null;
+    const start = this.startRead();
+    // Un frame che non risponde (es. a metà di una navigazione) non deve bloccare la sessione
+    return withTimeout(
+      f.evaluate(() => {
+        const read = (s: Storage) => {
+          const out: [string, string][] = [];
+          for (let i = 0; i < s.length; i++) {
+            const k = s.key(i);
+            if (k !== null) out.push([k, s.getItem(k) ?? '']);
           }
-        }),
-        FRAME_TIMEOUT_MS,
-        'lettura dello storage del frame',
-      ).catch(() => null);
-      if (!data || !data.origin || data.origin === 'null') continue;
-      const host = hostOf(data.origin);
-      for (const [kind, entries] of [['localStorage', data.local], ['sessionStorage', data.session]] as const) {
-        for (const [k, v] of entries) {
-          const key = `${data.origin}|${kind}|${k}`;
-          const state = createHash('sha256').update(v).digest('base64');
-          const prev = this.storageState.get(key);
-          this.storageState.set(key, state);
-          const known = this.storage.get(key);
-          if (known) {
-            // come per i cookie: già presente prima della scelta (o, nella revoca, scritta durante il consenso), si
-            // registra se c'è ancora e se è stata riscritta con un valore diverso
-            if (this.phase === 'dopo' && (known.phase === 'prima' || (this.stage === 'revoca' && known.stage !== 'revoca'))) {
-              if (known.phase === 'prima') known.presentAfterChoice = true;
-              if (prev !== undefined && prev !== state && !known.renewals?.some((r) => r.stage === this.stage)) {
-                known.renewals = [...(known.renewals ?? []), { stage: this.stage, at: now, url: maskPii(this.currentUrl) }];
-              }
-            }
-            continue;
-          }
-          this.storage.set(key, {
-            origin: data.origin,
-            kind,
-            key: k,
-            valuePreview: preview(personalNameTerm(k) ? maskValue(v) : maskPii(v)),
-            party: this.party.party(host),
-            phase: this.phase,
-            stage: this.stage,
-            firstSeenUrl: maskPii(this.currentUrl),
-            firstSeenAt: now,
-            classification: this.classifier.classifyName(k, host),
-            ...piiKindsOf(k, v),
-          });
+          return out;
+        };
+        try {
+          return { origin: location.origin, local: read(localStorage), session: read(sessionStorage) };
+        } catch {
+          return null;
         }
+      }),
+      ms,
+      'lettura dello storage del frame',
+    ).then((data) => ({ start, data, tab: this.tabOf(f) }), () => null);
+  }
+
+  private recordStorage(read: Awaited<ReturnType<Collector['readStorage']>>) {
+    const data = read?.data;
+    if (!read || !data || !data.origin || data.origin === 'null') return;
+    const now = new Date(read.start.epoch).toISOString();
+    const host = hostOf(data.origin);
+    for (const [kind, entries] of [['localStorage', data.local], ['sessionStorage', data.session]] as const) {
+      const outcome = this.readOutcome(kind === 'localStorage' ? data.origin : `${data.origin}|${read.tab}`, read.start);
+      if (outcome === 'scartata') return;
+      for (const [k, v] of entries) {
+        const key = `${data.origin}|${kind}|${k}`;
+        const state = createHash('sha256').update(v).digest('base64');
+        const known = this.storage.get(key);
+        if (known && outcome === 'superata') continue;
+        const prev = this.storageState.get(key);
+        this.storageState.set(key, state);
+        if (known) {
+          // come per i cookie: già presente prima della scelta (o, nella revoca, scritta durante il consenso), si
+          // registra se c'è ancora e se è stata riscritta con un valore diverso
+          if (this.phase === 'dopo' && (known.phase === 'prima' || (this.stage === 'revoca' && known.stage !== 'revoca'))) {
+            if (known.phase === 'prima') known.presentAfterChoice = true;
+            if (prev !== undefined && prev !== state && !known.renewals?.some((r) => r.stage === this.stage)) {
+              known.renewals = [...(known.renewals ?? []), { stage: this.stage, at: now, url: maskPii(this.currentUrl) }];
+            }
+          }
+          continue;
+        }
+        this.storage.set(key, {
+          origin: data.origin,
+          kind,
+          key: k,
+          valuePreview: preview(personalNameTerm(k) ? maskValue(v) : maskPii(v)),
+          party: this.party.party(host),
+          phase: this.phase,
+          stage: this.stage,
+          firstSeenUrl: maskPii(this.currentUrl),
+          firstSeenAt: now,
+          classification: this.classifier.classifyName(k, host),
+          ...piiKindsOf(k, v),
+        });
       }
     }
   }
@@ -513,7 +674,7 @@ export class Collector {
       ...r,
       ...((i) => (i ? { initiator: i } : {}))(initiatorOf(rawUrl, epoch)),
       msFromChoice: choice === null ? null : epoch - choice,
-      ...(revoke !== null && epoch >= revoke ? { msFromRevoke: epoch - revoke } : {}),
+      ...(revoke !== null && r.stage === 'revoca' ? { msFromRevoke: epoch - revoke } : {}),
       ...(this.revokeNavEpoch !== null && epoch >= this.revokeNavEpoch ? { afterRevokeNav: true } : {}),
     }));
     return { cookies: [...this.cookies.values()], storage: [...this.storage.values()], requests, visits: this.visits };

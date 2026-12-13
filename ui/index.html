@@ -1141,14 +1141,32 @@ async function startJob(kind, extra = {}) {
 $('#preview').onclick = (e) => busy(e.currentTarget, 'Avvio dell\'anteprima…', () => startJob('scopri'));
 $('#run').onclick = (e) => busy(e.currentTarget, 'Avvio in corso…', () => startJob('avvia'));
 
+/** Il lavoro gira ancora: in corso, oppure dato per fermo dopo un'interruzione ma non ancora concluso. */
+const jobActive = (j) => !!j && (j.status === 'in-corso' || !!j.attivo);
+const REVIEW_LOCKED = 'È in corso un\'altra operazione: il rapporto rivisto si genera quando è finita. La bozza della revisione si può salvare.';
+const CLOSING = 'L\'operazione interrotta si sta ancora chiudendo: attendi. Se non finisce, chiudi e riapri Scookie.';
+const REVIEW_EMPTY = 'Valuta almeno un rilievo per generare il rapporto rivisto';
+/** Pulsante che genera il rapporto rivisto: disattivo senza rilievi valutati o durante un altro lavoro, con il motivo. */
+function lockReview(b, reviewed) {
+  if (b.classList.contains('busy')) return;
+  const active = jobActive(state.job);
+  b.disabled = active || !reviewed;
+  b.title = active ? (state.job.status === 'in-corso' ? REVIEW_LOCKED : CLOSING) : !reviewed ? REVIEW_EMPTY : '';
+}
+
 function lockButtons() {
   const running = !!state.job && state.job.status === 'in-corso';
+  const closing = !running && jobActive(state.job);
   for (const id of ['#save', '#preview', '#run']) {
     const b = $(id);
     if (b.classList.contains('busy')) continue;
-    b.disabled = running;
-    b.title = running ? 'Attendi la fine dell\'operazione in corso (indicatore in alto a destra)' : '';
+    // mentre l'operazione interrotta si chiude non se ne avvia un'altra, ma la configurazione si può salvare
+    const wait = closing && id !== '#save';
+    b.disabled = running || wait;
+    b.title = running ? 'Attendi la fine dell\'operazione in corso (indicatore in alto a destra)' : wait ? CLOSING : '';
   }
+  $$('#runs button[data-revisione]').forEach((b) => lockReview(b, Number(b.dataset.valutati) > 0));
+  if (state.review) lockReview($('#rev-apply'), reviewRows().some((r) => r.esito));
 }
 
 const PHASES = ['uscita', 'scoperta', 'manuale', 'automatiche', 'report', 'fine'];
@@ -1161,10 +1179,13 @@ async function refreshJob() {
   lockButtons();
   if (j && j.kind === 'scopri') renderPreview(j);
   renderAudit(j);
-  if (running && !state.polling) state.polling = setInterval(refreshJob, 1500);
+  // dopo un'interruzione si continua a leggere lo stato finché il lavoro non è davvero concluso (riattiva i pulsanti)
+  if (jobActive(j) && !state.polling) state.polling = setInterval(refreshJob, 1500);
   if (!running && state.polling) {
-    clearInterval(state.polling);
-    state.polling = null;
+    if (!jobActive(j)) {
+      clearInterval(state.polling);
+      state.polling = null;
+    }
     if (j && j.kind === 'audit' && was && was.status === 'in-corso') {
       if (j.status === 'completato') { toast('Audit completato: il rapporto è pronto.'); if (state.view !== 'audit') state.unseenDone = true; }
       if (j.status === 'interrotto') toast('Audit interrotto.');
@@ -1372,13 +1393,14 @@ function renderRuns() {
       <div class="flow">
         <div class="fs ${next !== 'leggi' ? 'done' : 'next'}"><span class="k">1 · Leggi</span><span class="small">Rapporto e allegati</span><div class="row" style="gap:6px"><a class="btn sm ${P('leggi')}" href="${base}report.html" target="_blank" rel="noopener">Apri il rapporto</a>${r.pdf ? `<a class="btn sm ghost" href="${base}report.pdf" target="_blank" rel="noopener">PDF</a>` : ''}${r.interattivo ? `<a class="btn sm ghost" href="${base}report-interattivo.html" target="_blank" rel="noopener">Interattivo</a>` : ''}<a class="btn sm ghost" href="${base}${esc(r.csv || 'rilievi.csv')}">CSV</a></div></div>
         <div class="fs ${r.revisione && total ? (revDone ? 'done' : next === 'revisiona' ? 'next' : '') : ''}"><span class="k">2 · Revisiona</span><span class="small">${r.revisione ? (total ? `${reviewed} rilievi su ${total} valutati` : 'Nessun rilievo da valutare') : 'Modulo non disponibile per questo rapporto'}</span>${r.revisione && total ? `<div class="row"><button class="btn sm ${P('revisiona')}" data-open-run="${esc(r.name)}">${reviewed ? 'Continua' : 'Inizia'} la revisione</button></div>` : ''}</div>
-        <div class="fs ${r.rivisto ? 'done' : next === 'rivisto' ? 'next' : ''}"><span class="k">3 · Rapporto rivisto</span><span class="small">${r.rivisto ? 'Generato' : 'Dopo la revisione'}</span><div class="row" style="gap:6px">${r.rivisto ? `<a class="btn sm ${P('fatto')}" href="${base}report-rivisto.html" target="_blank" rel="noopener">Apri</a>` : ''}${r.revisione && total ? `<button class="btn sm ${P('rivisto')}" data-revisione="${esc(r.name)}" ${reviewed ? '' : 'disabled title="Valuta almeno un rilievo per generare il rapporto rivisto"'}>${r.rivisto ? 'Rigenera' : 'Genera'}</button>` : ''}</div></div>
+        <div class="fs ${r.rivisto ? 'done' : next === 'rivisto' ? 'next' : ''}"><span class="k">3 · Rapporto rivisto</span><span class="small">${r.rivisto ? 'Generato' : 'Dopo la revisione'}</span><div class="row" style="gap:6px">${r.rivisto ? `<a class="btn sm ${P('fatto')}" href="${base}report-rivisto.html" target="_blank" rel="noopener">Apri</a>` : ''}${r.revisione && total ? `<button class="btn sm ${P('rivisto')}" data-revisione="${esc(r.name)}" data-valutati="${reviewed}">${r.rivisto ? 'Rigenera' : 'Genera'}</button>` : ''}</div></div>
         <div class="fs"><span class="k">4 · Confronta</span><span class="small">${prev ? `Con l'audit del ${esc(fmt(prev.inizio))}` : 'Nessun audit precedente dello stesso cliente'}</span>${prev ? `<div class="row"><button class="btn sm" data-prima="${esc(prev.name)}" data-dopo="${esc(r.name)}">Confronta con precedente</button></div>` : ''}</div>
       </div>
       <div class="cmp hidden" data-cmp="${esc(r.name)}"></div>
       <details class="more"><summary>Altre azioni</summary><div class="row"><button class="btn sm" data-rigenera="${esc(r.name)}" data-copia="1">Rigenera con la versione attuale di Scookie</button><span class="small muted">Applica le regole attuali ai dati già raccolti, in una copia: utile per confrontare a parità di strumento un audit passato con uno nuovo.</span></div></details>
     </article>`;
   }).join('') || '<div class="card empty">Nessun rapporto per questo cliente.</div>';
+  lockButtons();
 }
 $('#runs-filter').onchange = () => { store.set('scookie.runsFilter', $('#runs-filter').value); renderRuns(); };
 $('#refresh-runs').onclick = (e) => busy(e.currentTarget, 'Aggiornamento…', loadRuns);
@@ -1497,11 +1519,7 @@ function reviewCount() {
     tr.classList.toggle('set', !!r.esito);
     tr.classList.toggle('hidden', only && !!r.esito);
   });
-  const apply = $('#rev-apply');
-  if (!apply.classList.contains('busy')) {
-    apply.disabled = n === 0;
-    apply.title = n === 0 ? 'Valuta almeno un rilievo per generare il rapporto rivisto' : '';
-  }
+  lockReview($('#rev-apply'), n > 0);
 }
 $('#rev-rows').addEventListener('change', () => { setRevDirty(true); reviewCount(); });
 $('#rev-rows').addEventListener('input', () => setRevDirty(true));

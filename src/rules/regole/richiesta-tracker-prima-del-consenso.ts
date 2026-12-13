@@ -1,7 +1,7 @@
 import { NON_TECHNICAL } from '../../types.js';
-import { describeGoogleConsent, originLines, pagesOf, perSession, requestVendor, googleConsentSummary, strongestRequest, requestEvidenceLevel, nReq, CATEGORY_LABEL, groupBy, hostsSummary, isConsentModeDeniedPing, requestExcerpt, sessionEvidence, uetConsentSummary, stageWhen, noBannerSites, beforeChoice, scenariosLine } from '../helpers.js';
+import { describeGoogleConsent, originLines, pagesOf, perSession, requestVendor, googleConsentSummary, strongestRequest, requestEvidenceLevel, nReq, CATEGORY_LABEL, groupBy, hostsSummary, isConsentModeDeniedPing, requestExcerpt, sessionEvidence, uetConsentSummary, momentScreenshots, stageWhen, noBannerSites, beforeChoice, scenariosLine } from '../helpers.js';
 import type { RawFinding, Rule } from '../types.js';
-import type { RequestRecord } from '../../types.js';
+import type { RequestRecord, Stage } from '../../types.js';
 import { COOKIE_STATE_LABEL, isMatomo, matomoCookieMode, UNVERIFIABLE } from '../../classify/firstparty.js';
 
 const isCollect = (r: RequestRecord) => requestEvidenceLevel([r]) === 'raccolta';
@@ -22,10 +22,13 @@ export function sentPhrase(reqs: RequestRecord[], who: string): string {
 
 /**
  * Momento delle richieste, separato per tipo: le raccolte e gli script hanno ciascuno il proprio conteggio
- * "al caricamento" / "dopo lo scroll" (rispetto alla pagina in cui partono).
+ * "al caricamento" / "dopo lo scroll" (rispetto alla pagina in cui partono) e, solo se ce ne sono, "dopo l'apertura delle
+ * preferenze".
  */
 export function stageBreakdown(reqs: RequestRecord[]): string {
-  const part = (rs: RequestRecord[]) => `al caricamento: ${rs.filter((x) => x.stage === 'caricamento').length}, dopo lo scroll e il movimento del mouse: ${rs.filter((x) => x.stage === 'scroll').length}`;
+  const at = (rs: RequestRecord[], stage: Stage) => rs.filter((x) => x.stage === stage).length;
+  const part = (rs: RequestRecord[]) =>
+    `al caricamento: ${at(rs, 'caricamento')}, dopo lo scroll e il movimento del mouse: ${at(rs, 'scroll')}${at(rs, 'preferenze') ? `, dopo l'apertura delle preferenze: ${at(rs, 'preferenze')}` : ''}`;
   const col = reqs.filter(isCollect);
   const res = reqs.filter((r) => !isCollect(r));
   return [col.length ? `${nCol(col.length)} (${part(col)})` : '', res.length ? `${nRes(res.length)} (${part(res)})` : ''].filter(Boolean).join('; ').replace(/^./, (c) => c.toUpperCase());
@@ -71,7 +74,7 @@ export const richiestaTrackerPrimaDelConsenso: Rule = {
       const reqs = group.map((g) => g.r);
       const pages = [...new Set(reqs.map((x) => x.pageUrl))];
       const nb = noBanner.has(s.site);
-      const { when, onlyAfterScroll } = stageWhen(reqs.map((x) => x.stage), nb);
+      const { when, lead } = stageWhen(reqs.map((x) => x.stage), nb);
       // Come estratto si mostra la richiesta più significativa: una raccolta di dati, se c'è.
       const level = requestEvidenceLevel(reqs);
       const atLoad = reqs.filter((x) => x.stage === 'caricamento');
@@ -121,7 +124,7 @@ export const richiestaTrackerPrimaDelConsenso: Rule = {
           ...(pagesOf(reqs).exitLine ? [pagesOf(reqs).exitLine!] : []),
           scenariosLine([...new Set(group.map((g) => g.s))], nb),
         ],
-        evidence: sessionEvidence(s, onlyAfterScroll ? ['1-banner', '3-fine'] : ['1-banner']),
+        evidence: sessionEvidence(s, lead ? momentScreenshots(group.filter((g) => g.s === s).map((g) => g.r.stage)) : ['1-banner']),
         requestExcerpt: requestExcerpt(firstAtLoad, s),
       });
     }
