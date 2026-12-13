@@ -47,10 +47,18 @@ export function readReview(runDir: string): Map<string, ReviewEntry> | null {
   const out = new Map<string, ReviewEntry>();
   for (const r of data) {
     const key = r[iKey]?.trim();
-    if (key) out.set(key, { esito: normalizeOutcome(r[iEsito] ?? ''), nota: (iNota >= 0 ? r[iNota] : '')?.trim() ?? '' });
+    if (!key) continue;
+    const nota = (iNota >= 0 ? r[iNota] : '')?.trim() ?? '';
+    // moduli scritti fino alla 0.1.2: esito copiato da un'altra rilevazione e lasciato com'era. Non vale per questa: la
+    // scheda resta da rivedere (l'operatore che l'ha davvero rivista toglie il riferimento o cambia la nota)
+    const carried = CARRIED.test(nota) && !CARRIED.exec(nota)![1].includes(basename(runDir));
+    out.set(key, carried ? { esito: '', nota: '' } : { esito: normalizeOutcome(r[iEsito] ?? ''), nota });
   }
   return out;
 }
+
+/** Nota con cui i moduli fino alla 0.1.2 riportavano il giudizio di un'altra rilevazione. */
+const CARRIED = /\(da revisione ([^)]+)\)\s*$/;
 
 /**
  * Revisione dell'esecuzione precedente dello stesso cliente nella stessa cartella dei risultati:
@@ -92,11 +100,12 @@ export function writeReviewTemplate(runDir: string, findings: Finding[], cliente
       const olds = f.parts.map((p) => prev.review.get(findingKey(p))).filter((e): e is ReviewEntry => !!e?.esito);
       if (olds.length && olds.every((e) => e.esito === olds[0].esito)) old = { esito: olds[0].esito, nota: [...new Set(olds.map((e) => e.nota).filter(Boolean))].join(' / ') };
     }
-    // un giudizio dato da una persona nella revisione precedente vale più del triage; una conferma automatica precedente no
+    // un giudizio dato da una persona su un'altra rilevazione (altre sessioni, altre prove) non conferma né esclude le
+    // schede di questa: si riporta come promemoria nel motivo, con l'esito da ridare
     const human = !!old?.esito && !isAutoNote(old.nota);
     if (human) prefilled++;
     const t = triage(f);
-    const auto = !human && t.verifica === 'automatica';
+    const auto = t.verifica === 'automatica';
     if (auto) autoConfirmed++;
     return [
       f.id,
@@ -106,13 +115,13 @@ export function writeReviewTemplate(runDir: string, findings: Finding[], cliente
       f.severity,
       f.headline ?? f.description.slice(0, 200),
       t.verifica,
-      t.motivo,
-      human ? old!.esito : auto ? 'confermato' : '',
-      human ? `${old!.nota}${old!.nota ? ' ' : ''}(da revisione ${prev!.run})` : auto ? `${autoNote(t.ripetizioni ?? 0)}.` : '',
+      human ? `${t.motivo}${t.motivo ? ' · ' : ''}Nella revisione ${prev!.run}: ${old!.esito}${old!.nota ? ` («${old!.nota}»)` : ''}` : t.motivo,
+      auto ? 'confermato' : '',
+      auto ? `${autoNote(t.ripetizioni ?? 0)}.` : '',
     ];
   });
   writeFileSync(join(runDir, REVIEW_FILE), toCsv(HEADERS, rows));
-  return { prefilled, from: prefilled ? prev!.run : null, auto: autoConfirmed, toLook: findings.length - autoConfirmed - prefilled };
+  return { prefilled, from: prefilled ? prev!.run : null, auto: autoConfirmed, toLook: findings.length - autoConfirmed };
 }
 
 export interface ReviewRow {
@@ -266,6 +275,8 @@ export async function applyReview(runDir: string, opts: { pdf?: boolean } = {}):
     findings: dati.findings,
     attributionNotes: dati.noteAttribuzione,
     typedData: dati.datiDigitati,
+    // senza, il rapporto rivisto perdeva la riga "Dati di prova" del metodo, che dichiara fittizi i valori in chiaro
+    defaultIdentity,
     files: m.file.filter((f) => f.path.startsWith('evidenze/')),
     normsPath: m.norme.file,
     exit: m.ambiente.uscita,

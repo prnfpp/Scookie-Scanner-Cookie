@@ -75,7 +75,17 @@ export const dichiaratiNonOsservati: Rule = {
   defaultNorms: ['gdpr13'],
   evaluate({ comparison, declared, sessions }) {
     const out: RawFinding[] = [];
-    for (const [site, rows] of groupBy(comparison.filter((r) => r.status === 'dichiarato-non-osservato'), (r) => r.site)) {
+    // voci dichiarate per un altro host (es. un sottodominio fuori perimetro nello stesso elenco del gestore): non potevano
+    // comparire su questo sito e non si contano come "non osservate"
+    const appliesTo = (r: ComparisonRow) => {
+      const d = (r.domain ?? '').replace(/^\./, '').toLowerCase();
+      if (!d) return true;
+      const h = hostOf(r.site).toLowerCase();
+      // i domini di terze parti valgono sempre; dello stesso dominio, solo l'host del sito e i suoi domini superiori
+      if (registrableDomain(d) !== registrableDomain(h)) return true;
+      return h === d || h.endsWith(`.${d}`);
+    };
+    for (const [site, rows] of groupBy(comparison.filter((r) => r.status === 'dichiarato-non-osservato' && appliesTo(r)), (r) => r.site)) {
       const src = declared.find((d) => d.site === site)?.source ?? 'elenco dichiarato';
       const accepted = sessions.some((s) => s.site === site && s.scenario === 'accetta' && executedScenario(s));
       // sito senza banner e senza accettazione: l'elenco è di un altro sito (es. la cookie policy del dominio principale)

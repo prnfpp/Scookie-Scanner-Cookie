@@ -68,7 +68,9 @@ export const consentModePredefinitoConcesso: Rule = {
     const out: RawFinding[] = [];
     const label = (g: { signal: string; how: string }) => `${g.signal} (${g.how === 'predefinito' ? 'concesso per impostazione predefinita' : g.how === 'aggiornamento' ? 'concesso da un aggiornamento' : 'stato corrente, origine non distinguibile'})`;
     // una scheda per combinazione di segnali e origine: "solo analytics predefinito", "segnali pubblicitari" e "aggiornamento senza scelta" sono fatti diversi
-    for (const [, group] of groupBy(items, (i) => `${i.s.site}|${i.grants.map((g) => `${g.signal}:${g.how}`).sort().join('+')}`)) {
+    for (const [, group0] of groupBy(items, (i) => `${i.s.site}|${i.grants.map((g) => `${g.signal}:${g.how}`).sort().join('+')}`)) {
+      // l'esempio viene da una sessione senza azione, se c'è: il fatto è "prima della scelta", non dello scenario
+      const group = [...group0].sort((a, b) => Number(b.s.scenario === 'nessuna-azione') - Number(a.s.scenario === 'nessuna-azione'));
       const { s, r } = group[0];
       const reqs = group.map((g) => g.r);
       const grants = [...group[0].grants].sort((a, b) => a.signal.localeCompare(b.signal));

@@ -13,6 +13,9 @@ export const SYMBOL: Record<CellState, { sym: string; label: string }> = {
   'non-verificabile': { sym: '–', label: 'non verificabile: scenario non eseguito o non applicabile' },
 };
 
+/** Cella "attiva" solo per ping di Consent Mode con consenso negato: si distingue da chi scrive identificativi. */
+export const CM_SYMBOL = { sym: '◒', label: 'solo dati inviati con il consenso negato (Consent Mode), senza cookie né identificativi' };
+
 /** Avvertenza che accompagna ogni priorità: la priorità è una proposta tecnica, la qualificazione giuridica spetta al DPO. */
 export const PRIORITY_NOTE = 'Priorità tecnica proposta, qualificazione giuridica a cura del DPO';
 
@@ -102,7 +105,8 @@ ${q.scenari
   .join('')}</table>`);
 
   // A2: matrice
-  const legend = (Object.keys(SYMBOL) as CellState[]).map((k) => `<span class="sym">${SYMBOL[k].sym}</span> ${esc(SYMBOL[k].label)}`).join(' · ') + (q.matrice.rows.some((r) => Object.values(r.cells).some((cs) => cs.some((x) => x.simulated))) ? ' · † revoca simulata via API: comando dato al gestore del consenso, non clic sull\'interfaccia (prova più debole)' : '') + (q.matrice.rows.some((r) => Object.values(r.cells).some((cs) => cs.some((x) => x.manualSeen))) ? ' · «solo manuale»: visto solo nella navigazione manuale, non nelle ripetizioni automatiche' : '');
+  const anyCm = q.matrice.rows.some((r) => Object.values(r.cells).some((cs) => cs.some((x) => x.consentModeOnly)));
+  const legend = [...(Object.keys(SYMBOL) as CellState[]).map((k) => SYMBOL[k]), ...(anyCm ? [CM_SYMBOL] : [])].map((x) => `<span class="sym">${x.sym}</span> ${esc(x.label)}`).join(' · ') + (q.matrice.rows.some((r) => Object.values(r.cells).some((cs) => cs.some((x) => x.simulated))) ? ' · † revoca simulata via API: comando dato al gestore del consenso, non clic sull\'interfaccia (prova più debole)' : '') + (q.matrice.rows.some((r) => Object.values(r.cells).some((cs) => cs.some((x) => x.manualSeen))) ? ' · «solo manuale»: visto solo nella navigazione manuale, non nelle ripetizioni automatiche' : '');
   out.push(`<a id="qa-2" class="anchor"></a><h3>2. Mappa: chi fa cosa e quando</h3>
 <p class="muted">Righe: aziende e strumenti osservati. Colonne: momenti rispetto alla scelta. In ogni cella, per sito, lo stato e le ripetizioni in cui si è osservato (es. 3/3).</p>
 ${
@@ -115,7 +119,8 @@ ${q.matrice.rows
     return `<tr data-vendor="${esc(r.vendor)}" data-companies="${esc(tokens([r.vendor]))}" data-sites="${esc(tokens(rowSites))}"><td>${card ? `<a href="#${esc(card)}"><strong>${esc(r.vendor)}</strong></a>` : `<strong>${esc(r.vendor)}</strong>`}${r.tools.length > 1 || r.tools[0] !== r.vendor ? `<br><span class="muted">${esc(r.tools.join(', '))}</span>` : ''}</td><td>${esc(r.declared)}</td>${q.matrice.moments
       .map((m) => `<td>${r.cells[m.id]
         .map((cell) => {
-          const inner = `<div class="cell s-${cell.state}" title="${esc(SYMBOL[cell.state].label)}"><span class="sym">${SYMBOL[cell.state].sym}</span> ${esc(lbl(cell.site))}${repeatsOf(cell) ? ` <span class="muted">${esc(repeatsOf(cell))}</span>` : ''}${cell.simulated ? ' <span class="muted" title="revoca simulata via API">†</span>' : ''}</div>`;
+          const sym = cell.consentModeOnly ? CM_SYMBOL : SYMBOL[cell.state];
+          const inner = `<div class="cell s-${cell.state}${cell.consentModeOnly ? ' s-cm' : ''}" title="${esc(sym.label)}"><span class="sym">${sym.sym}</span> ${esc(lbl(cell.site))}${repeatsOf(cell) ? ` <span class="muted">${esc(repeatsOf(cell))}</span>` : ''}${cell.simulated ? ' <span class="muted" title="revoca simulata via API">†</span>' : ''}</div>`;
           // la cella porta alla scheda di quell'azienda in quel momento (anche nel PDF: il collegamento resta); le celle senza fatto non portano a nulla
           const target = cell.state === 'attivo' || cell.state === 'risorse' ? (c.cellCard ? c.cellCard(r.vendor, m.id) : card) : undefined;
           return target ? `<a class="cell-link" href="#${esc(target)}" title="Apri la scheda ${esc(target)}">${inner}</a>` : inner;
@@ -187,7 +192,7 @@ ${q.fatti
 }
 
 export const QUADRO_CSS = `
-.matrix td,.matrix th{font-size:11px;padding:2px 5px}.matrix td .muted{font-size:10px;line-height:1.25}.matrix .cell{line-height:1.3}.matrix th:nth-child(1){width:21%}.matrix th:nth-child(2){width:15%}.matrix th:nth-child(n+3){width:16%}.matrix{break-inside:avoid}a.cell-link{color:inherit;text-decoration:none}a.cell-link:hover .cell{background:#e8f0fe}.scen td,.scen th{padding:2px 5px;font-size:11.5px}.scen th:nth-child(1){width:19%}.scen th:nth-child(2){width:33%}.roles div{break-inside:avoid}.glossary dt{break-after:avoid}.sym{font-weight:700;display:inline-block;min-width:1em;text-align:center}.s-attivo .sym{color:var(--alta)}.s-risorse .sym{color:var(--media)}.legend{line-height:1.8}
+.matrix td,.matrix th{font-size:11px;padding:2px 5px}.matrix td .muted{font-size:10px;line-height:1.25}.matrix .cell{line-height:1.3}.matrix th:nth-child(1){width:21%}.matrix th:nth-child(2){width:15%}.matrix th:nth-child(n+3){width:16%}.matrix{break-inside:avoid}a.cell-link{color:inherit;text-decoration:none}a.cell-link:hover .cell{background:#e8f0fe}.scen td,.scen th{padding:2px 5px;font-size:11.5px}.scen th:nth-child(1){width:19%}.scen th:nth-child(2){width:33%}.roles div{break-inside:avoid}.glossary dt{break-after:avoid}.sym{font-weight:700;display:inline-block;min-width:1em;text-align:center}.s-attivo .sym{color:var(--alta)}.s-risorse .sym{color:var(--media)}.s-cm .sym{color:var(--media)}.legend{line-height:1.8}
 .scen td.na{color:var(--muted)}.unverified{display:inline-block;border:1px solid var(--line);color:var(--muted);border-radius:10px;padding:0 8px;font-size:11.5px;font-weight:600}.answers td,.answers th{font-size:12.5px}.answers th:first-child{width:30%}.answers .yes{color:var(--alta);font-weight:600}.fact{border:1px solid var(--line);border-left:5px solid var(--info);border-radius:6px;padding:6px 12px;margin:8px 0;page-break-inside:avoid}.fact-alta{border-left-color:var(--alta)}.fact-media{border-left-color:var(--media)}.fact h4{margin:2px 0 6px;font-size:14.5px}.fact dl{margin:0;display:grid;grid-template-columns:150px 1fr;gap:2px 10px}.fact dt{font-weight:600;color:var(--muted);font-size:12px}.fact dd{margin:0}
 .aud{display:inline-block;border:1px solid var(--fg);border-radius:10px;padding:0 8px;font-size:11.5px;font-weight:600}.roles div{border:1px solid var(--line);border-radius:6px;padding:6px 10px;margin:6px 0}.glossary{font-size:13px;line-height:1.4}.glossary dt{font-weight:600;margin-top:4px}.glossary dd{margin:0 0 0 0}.banner-fig .shots figure{width:calc(40% - 4px)}
 .sec h4{font-size:13.5px;margin:10px 0 3px}.sec p{margin:3px 0}.sec ol,.sec ul{margin:2px 0}.sec .part{margin-top:6px;padding-top:4px}.sec h5{font-size:12.5px;margin:6px 0 2px}.tabs .tab{border:1px solid var(--line);border-radius:6px;padding:8px 12px;margin:8px 0;page-break-inside:avoid}`;
@@ -226,7 +231,7 @@ export function renderAnswersHtml(q: Quadro, c: AnswersContext): string {
     const of = (state: CellState) =>
       q.matrice.rows.flatMap((r) => {
         const cell = r.cells[m.id].find((x) => x.site === h && x.state === state);
-        return cell ? [link(c.cellCard?.(r.vendor, m.id) ?? c.vendorCard.get(r.vendor), r.vendor) + (repeatsOf(cell) ? ` <span class="muted">${esc(repeatsOf(cell))}</span>` : '')] : [];
+        return cell ? [link(c.cellCard?.(r.vendor, m.id) ?? c.vendorCard.get(r.vendor), r.vendor) + (cell.consentModeOnly ? ' <span class="muted">(senza cookie, Consent Mode)</span>' : '') + (repeatsOf(cell) ? ` <span class="muted">${esc(repeatsOf(cell))}</span>` : '')] : [];
       });
     const active = of('attivo');
     const res = of('risorse');

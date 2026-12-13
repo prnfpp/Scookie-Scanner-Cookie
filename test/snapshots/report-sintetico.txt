@@ -64,7 +64,7 @@ Perché è rilevante Nessun riferimento normativo collegato a questo fatto.
 Solidità della prova Ripetibilità non determinata.
 Chi deve guardarlo DPO Marketing · schede tecniche:
 R-002 3.
-Hotjar presenta un fatto (osservato in 1 su 3 ripetizioni), da confermare media Cosa succede Si osserva dopo il rifiuto, su www.x.test.
+Hotjar presenta un fatto (osservato in 1 su 3 ripetizioni) media Cosa succede Si osserva dopo il rifiuto, su www.x.test.
 Perché è rilevante Nessun riferimento normativo collegato a questo fatto.
 Solidità della prova Osservato in 1 delle 3 ripetizioni; prova: identificativi scritti nel browser.
 Chi deve guardarlo DPO Marketing · schede tecniche:

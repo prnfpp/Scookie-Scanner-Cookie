@@ -36,6 +36,8 @@ export interface MatrixCell {
   simulated?: boolean;
   /** Livello di prova più forte osservato nella cella. */
   level?: EvidenceLevel;
+  /** "Attivo" solo per ping di Consent Mode con consenso negato: dati inviati, nessun cookie o identificativo. */
+  consentModeOnly?: boolean;
   /** Stato solo manuale: cosa si vede nelle ripetizioni automatiche (es. solo risorse in 3 su 3). */
   auto?: { state: CellState; seen: number; of: number };
 }
@@ -139,7 +141,8 @@ export function cellFor(sessions: SessionResult[], site: string, moment: (typeof
   if (!top) return { site: name, state, seen: 0, of: any.of, ...sim };
   const r = repeatsFor(sessions, site, match, moment.id, { atLeast: state === 'attivo' ? 'raccolta' : 'risorsa', repetitions: reps });
   const auto = r.manualOnly && r.autoLevel ? { auto: { state: (r.autoLevel === 'risorsa' ? 'risorse' : 'attivo') as CellState, seen: r.autoSeen, of: r.of } } : {};
-  return { site: name, state, seen: r.seen, of: r.of, level: top, ...(r.manualOnly ? { manualSeen: true } : {}), ...auto, ...sim };
+  const cm = state === 'attivo' && top === 'raccolta' && r.consentModeOnly ? { consentModeOnly: true } : {};
+  return { site: name, state, seen: r.seen, of: r.of, level: top, ...(r.manualOnly ? { manualSeen: true } : {}), ...auto, ...sim, ...cm };
 }
 
 /** Una voce della solidità di un fatto: strumento × momento × sito, con livello e ripetibilità (dalla scheda). */
@@ -240,7 +243,18 @@ function solidityText(fs: Finding[]): string {
     return sites.length > 1 && new Set(sites.map(one)).size > 1 ? sites.map((p) => `su ${p.host}: ${one(p)}`).join('; ') : one(r);
   };
   const reps = [...new Set(fs.filter((f) => f.repeats).map((f) => text(f.repeats!)))];
-  const parts: string[] = [reps.length ? `osservato ${reps.length === 1 && !reps[0].startsWith('su ') ? `in ${reps[0]}` : reps.join(' · ')}` : 'ripetibilità non determinata'];
+  const inIt = (t: string) => (t.startsWith('su ') || t.startsWith('una sola') ? t : `in ${t}`);
+  // ripetibilità diverse tra le schede (es. dati dei moduli a più fornitori): una voce per fornitore, mai un elenco anonimo
+  const byVendor = [...groupBy(fs.filter((f) => f.repeats && f.subjects?.length), (f) => f.subjects![0])].map(([v, list]) => `${v}: ${[...new Set(list.map((f) => inIt(text(f.repeats!))))].join(', ')}`);
+  const parts: string[] = [
+    !reps.length
+      ? 'ripetibilità non determinata'
+      : reps.length === 1
+        ? `osservato ${inIt(reps[0])}`
+        : byVendor.length > 1 && byVendor.length === new Set(fs.filter((f) => f.repeats).map((f) => f.subjects?.[0])).size
+          ? byVendor.join(' · ')
+          : `osservato ${reps.map(inIt).join(' · ')}`,
+  ];
   const levels = fs.map((f) => f.evidenceLevel).filter(Boolean);
   const kinds = new Set(levels);
   // livelli diversi tra le schede: non si dichiara il più forte per tutte
@@ -276,6 +290,33 @@ function normsText(fs: Finding[]): string {
   const list = [...count.values()].sort((a, b) => b.n - a.n);
   if (!list.length) return 'Nessun riferimento normativo collegato a questo fatto.';
   return `Il fatto è collegato a: ${list.map((x) => x.title).join('; ')}.`;
+}
+
+/**
+ * Dati dei moduli che il sito riporta nell'indirizzo della pagina (es. ?dataNascita=…&targa=…): ogni strumento che legge
+ * l'indirizzo li riceve. Se è così per i fornitori del fatto, lo si dice come causa comune; chi li riceve per altra via
+ * (es. registrazione della sessione) resta nominato a parte.
+ */
+function urlCause(fs: Finding[]): string {
+  const pii = fs.filter((f) => f.ruleId === 'dati-personali-a-terzi');
+  if (!pii.length) return '';
+  const viaUrl = (f: Finding) => {
+    const keys = [f.pageUrl, ...(f.parts ?? []).map((p) => p.pageUrl)].flatMap((u) => {
+      try {
+        return u ? [...new URL(u).searchParams.keys()] : [];
+      } catch {
+        return [];
+      }
+    });
+    const text = `${f.details.join(' ')} ${(f.parts ?? []).flatMap((p) => p.details).join(' ')}`;
+    return [...new Set(keys.filter((k) => text.includes(`"${k}"`)))];
+  };
+  const withUrl = pii.filter((f) => viaUrl(f).length);
+  if (!withUrl.length) return '';
+  const params = [...new Set(withUrl.flatMap(viaUrl))];
+  const who = [...new Set(withUrl.flatMap((f) => (f.subjects ?? []).slice(0, 1)))];
+  const others = [...new Set(pii.filter((f) => !withUrl.includes(f)).flatMap((f) => (f.subjects ?? []).slice(0, 1)))];
+  return ` Il sito riporta i dati inseriti nel modulo nell'indirizzo della pagina (${params.map((p) => `parametro «${p}»`).join(', ')}): ogni strumento che legge l'indirizzo della pagina li riceve. È la causa comune per ${who.length ? listIt(who) : 'i fornitori indicati'}${others.length ? `; ${listIt(others)} li ${others.length === 1 ? 'riceve' : 'ricevono'} per un'altra via (vedi le schede)` : ''}.`;
 }
 
 export interface QuadroInput {
@@ -367,15 +408,23 @@ export function buildQuadro(i: QuadroInput): Quadro {
     // solo le sezioni dei momenti del fatto: la scheda di un fornitore può contenerne di altri momenti
     // solo i rilievi scelti per il punto: non le altre sezioni (strumenti, momenti) della scheda che li contiene
     const flat = it.parts.filter((p) => momentsOf([p]).every((m) => it.moments.includes(m)));
-    const moments = it.moments.filter((m) => !/confronto tra tutte/.test(m)).map((m) => (m === 'arrivo senza scelta' ? "all'arrivo sul sito, senza alcuna scelta" : m));
+    // "arrivo senza scelta" (scenario) e "prima della scelta" (regola) sono lo stesso momento: si dice una volta
+    const moments = it.moments
+      .filter((m) => !/confronto tra tutte/.test(m))
+      .filter((m) => !(m === 'arrivo senza scelta' && it.moments.includes('prima della scelta')))
+      .map((m) => (m === 'arrivo senza scelta' ? "all'arrivo sul sito, senza alcuna scelta" : m));
     // gli strumenti già nominati nel titolo non si ripetono; gli altri si aggiungono, così titolo e testo dicono lo stesso
     const extra = [...new Set(flat.flatMap((p) => (p.subjects ?? []).slice(0, 1)).map(vendorKey))].filter((t) => !it.title.includes(t));
     // il titolo non cita il sito se il fatto riguarda più siti (lo dice "Si osserva…")
-    const title = plain(it.hosts.length > 1 ? it.title.replace(new RegExp(` \\((${it.hosts.map((h) => h.replace(/\./g, '\\.')).join('|')})\\)$`), '') : it.title);
+    // un titolo per sito («5 elementi… (www.x.it); 6 elementi… (app.x.it)») tiene tutti i siti: senza l'ultimo il secondo
+    // numero non direbbe più di quale sito è
+    const hostRe = it.hosts.map((h) => h.replace(/\./g, '\\.')).join('|');
+    const perHost = (it.title.match(new RegExp(` \\((${hostRe})\\)`, 'g')) ?? []).length > 1;
+    const title = plain(it.hosts.length > 1 && !perHost ? it.title.replace(new RegExp(` \\((${hostRe})\\)$`), '') : it.title);
     return {
       n: k + 1,
       title,
-      what: `Si osserva ${moments.length ? listIt(moments) : 'nel confronto tra tutte le sessioni'}, su ${listIt(it.hosts)}.${extra.length ? ` ${extra.length === 1 ? 'Altro strumento interessato' : 'Altri strumenti interessati'}: ${listIt(extra)}.` : ''}`,
+      what: `Si osserva ${moments.length ? listIt(moments) : 'nel confronto tra tutte le sessioni'}, su ${listIt(it.hosts)}.${extra.length ? ` ${extra.length === 1 ? 'Altro strumento interessato' : 'Altri strumenti interessati'}: ${listIt(extra)}.` : ''}${urlCause(flat)}`,
       why: normsText(flat),
       solidity: solidityText(flat),
       solidityItems: solidityItems(flat),

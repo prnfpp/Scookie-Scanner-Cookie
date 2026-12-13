@@ -1,3 +1,4 @@
+import { cmdLabel } from '../rules/regole/scenari-aggiuntivi.js';
 import type { AuditConfig } from '../config/schema.js';
 import { cookieActivity, cookieVendor, observedScenario, originLines, requestVendor, storageVendor } from '../rules/helpers.js';
 import type { Finding, SessionResult } from '../types.js';
@@ -139,7 +140,7 @@ export function reproduction(f: Finding, ctx: SchedaCtx): { steps: string[]; coo
       const rv = list.find((s) => s.revocation)?.revocation;
       steps.push(
         `Clicca ${cmd(fl?.accept)} (accettazione di tutto) e visita una o due pagine.`,
-        `Riapri la scelta dal comando che il sito mette a disposizione${rv?.probe?.command ? ` («${rv.probe.command}»)` : ' (di solito nel piè di pagina)'} e ritira il consenso${rv?.via === 'api' ? '. Nella rilevazione la revoca è stata simulata con l\'API del gestore del consenso: in un browser reale l\'esito può essere diverso' : ''}.`,
+        `Riapri la scelta dal comando che il sito mette a disposizione${rv?.probe?.command ? ` (${cmdLabel(rv.probe.command)})` : ' (di solito nel piè di pagina)'} e ritira il consenso${rv?.via === 'api' ? '. Nella rilevazione la revoca è stata simulata con l\'API del gestore del consenso: in un browser reale l\'esito può essere diverso' : ''}.`,
         'Ricarica la pagina e visita le stesse pagine.',
       );
       break;

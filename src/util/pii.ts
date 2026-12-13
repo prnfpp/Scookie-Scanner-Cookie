@@ -581,7 +581,10 @@ export function detectPii(...texts: (string | null | undefined)[]): PiiHit[] {
     const hs = hits.filter((h) => h.test && h.kind === kind);
     const td = testData.find((t) => t.kind === kind);
     const value = td ? shown(td) : hs.find((h) => h.masked)?.masked ?? '';
-    return { kind, param: hs.find((h) => h.param)?.param ?? null, masked: value, test: true };
+    // tutti i parametri in cui compare, prima quelli il cui nome dice il tipo (dataNascita prima di un campo qualsiasi)
+    const named = (n: string) => PARAMS.some((x) => x.kind === kind && x.re.test(n));
+    const params = [...new Set(hs.map((h) => h.param).filter((n): n is string => !!n))].sort((a, b) => Number(named(b)) - Number(named(a)));
+    return { kind, param: params.length ? params.slice(0, 3).join('", "') : null, masked: value, test: true };
   });
   return [...tests, ...other];
 }

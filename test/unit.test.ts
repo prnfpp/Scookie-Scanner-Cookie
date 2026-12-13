@@ -298,11 +298,16 @@ test('revisione manuale: modulo, precompilazione dalla revisione precedente, rep
   assert.match(html, /Rilievi esclusi dopo la revisione manuale/);
   assert.match(html, /challenge Cloudflare, non Vimeo/);
   assert.ok(existsSync(join(a, 'revisione-applicata.json')));
-  // esecuzione successiva dello stesso cliente: i giudizi si riportano sulle schede con la stessa chiave
+  // esecuzione successiva dello stesso cliente: il giudizio dato su altre prove non vale per questa rilevazione; si
+  // riporta come promemoria nel motivo e l'esito resta da dare
   const b = run('2026-10-25_0900_cliente');
   const pre = writeReviewTemplate(b, findings, 'Cliente');
   assert.equal(pre.prefilled, 2);
-  assert.equal(readReview(b)!.get('r1|vimeo|a.test')!.esito, 'falso positivo');
+  assert.equal(readReview(b)!.get('r1|vimeo|a.test')!.esito, '');
+  assert.match(readFileSync(join(b, 'revisione.csv'), 'utf8'), /Nella revisione 2026-10-24_0900_cliente: falso positivo \(«challenge Cloudflare, non Vimeo»\)/);
+  // moduli scritti dalle versioni precedenti, con l'esito copiato e la nota «(da revisione …)»: l'esito non vale
+  writeFileSync(join(b, 'revisione.csv'), readFileSync(join(b, 'revisione.csv'), 'utf8').replace(/(C-001;[^\r\n]*;)(;)\r?$/m, '$1falso positivo;(da revisione 2026-10-24_0900_cliente)'));
+  assert.equal(readReview(b)!.get('r1|vimeo|a.test')!.esito, '');
 });
 
 test('segnali di consenso Google riassunti su tutte le richieste', () => {
