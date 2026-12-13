@@ -134,8 +134,10 @@ test('www.sito-b: confronto con elenco dichiarato da GetDomainData', () => {
 
 test('shop.sito-b: sottodominio senza banner', () => {
   assert.ok(rules('shop.sito-b.test').includes('banner-assente'));
-  const f = expandFindings(result.findings).find((x) => x.ruleId === 'sottodomini-disomogenei' && x.site === 'sito-b.test');
+  // la scheda indica i siti veri (non il dominio, che non è un indirizzo da aprire)
+  const f = expandFindings(result.findings).find((x) => x.ruleId === 'sottodomini-disomogenei' && x.sites.some((s) => s.includes('www.sito-b.test')) && x.sites.some((s) => s.includes('shop.sito-b.test')));
   assert.ok(f, 'disomogeneità tra www e shop');
+  assert.ok(f.sites.every((s) => /^https?:\/\//.test(s)), f.sites.join(', '));
 });
 
 test('sito-c: banner in shadow DOM, rifiuto rispettato', () => {
