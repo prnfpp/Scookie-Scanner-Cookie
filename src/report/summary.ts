@@ -180,6 +180,30 @@ function vendors(fs: Finding[]): string {
   );
 }
 
+/** Momento in cui i dati dei moduli arrivano al fornitore, dalla scheda: dopo il rifiuto, solo dopo l'accettazione, altro. */
+const piiMoment = (f: Finding): 'rifiuto' | 'accettazione' | '' =>
+  /dopo il rifiuto/.test(f.headline ?? '') || f.scenario === 'rifiuta' ? 'rifiuto' : (f.key ?? '').includes('|dopo-accettazione') ? 'accettazione' : '';
+
+/**
+ * Destinatari dei dati dei moduli, per momento: «Meta e Google dopo il rifiuto; TikTok solo dopo l'accettazione». Un
+ * fornitore visto dopo il rifiuto sta solo in quel gruppo; un solo momento per tutti si dice in coda.
+ */
+function piiWho(fs: Finding[]): string {
+  const of = (m: string) => fs.filter((f) => piiMoment(f) === m);
+  const vendorsOf = (list: Finding[]) => new Set(list.flatMap((f) => (f.subjects ?? []).slice(0, 1).map(vendorKey)));
+  const rej = vendorsOf(of('rifiuto'));
+  const other = new Set([...vendorsOf(of(''))].filter((v) => !rej.has(v)));
+  const acc = new Set([...vendorsOf(of('accettazione'))].filter((v) => !rej.has(v) && !other.has(v)));
+  const several = [rej, other, acc].filter((x) => x.size).length > 1;
+  const before = of('').every((f) => f.scenario === 'nessuna-azione');
+  const groups = [
+    rej.size ? `${listIt([...rej])}${several ? ' dopo il rifiuto' : ', anche dopo il rifiuto'}` : '',
+    other.size ? `${listIt([...other])}${several && before ? ' prima della scelta' : ''}` : '',
+    acc.size ? `${listIt([...acc])}${several ? ' solo dopo l\'accettazione' : ', solo dopo l\'accettazione'}` : '',
+  ].filter(Boolean);
+  return groups.join('; ');
+}
+
 const MARKETING = /marketing|pubblicit|social/i;
 
 /** Momento dei fatti "prima della scelta": senza banner nel sito non c'è una scelta da fare. */
@@ -201,7 +225,7 @@ function beforeText(fs: Finding[]): string {
  * Non si mescolano forze di prova diverse: le schede con sole risorse scaricate e quelle osservate in meno della metà
  * delle ripetizioni restano fuori dai punti principali e vanno in coda.
  */
-export function summaryItems(input: Finding[]): SummaryItem[] {
+export function summaryItems(input: Finding[], o: { repetitionOf?: (f: Finding) => number | undefined } = {}): SummaryItem[] {
   // le schede per fornitore si leggono momento per momento; i punti rimandano alla scheda che li contiene
   const findings = expandFindings(input);
   const card = new Map(input.map((f) => [f.id, f]));
@@ -216,20 +240,12 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
   if (pii.length) {
     const certain = pii.filter((f) => f.severity === 'alta');
     const base = certain.length ? certain : pii;
-    const who = vendors(base) || 'terze parti';
-    const afterReject = base.some((f) => /dopo il rifiuto/.test(f.headline ?? ''));
     const replay = base.some((f) => /Session Replay/.test(f.headline ?? ''));
-    items.push(
-      boost(
-        item(
-          certain.length
-            ? `Dati inseriti nei moduli arrivano a ${who}${afterReject ? ', anche dopo il rifiuto' : ''}${replay ? ' (anche nella registrazione della sessione)' : ''}`
-            : `Valori che possono essere dati personali (dai moduli) inviati a ${who}${afterReject ? ', anche dopo il rifiuto' : ''}: da verificare`,
-          pii,
-        ),
-        100,
-      ),
-    );
+    // tutte le schede sono un fatto solo (stessa causa: i moduli passano i dati a terzi); il titolo dice per chi in quale
+    // momento, senza «anche dopo il rifiuto» per i fornitori visti solo dopo l'accettazione
+    const head = certain.length ? 'Dati inseriti nei moduli arrivano a' : 'Valori che possono essere dati personali (dai moduli) inviati a';
+    const tail = `${replay ? ' (anche nella registrazione della sessione)' : ''}${certain.length ? '' : ': da verificare'}`;
+    items.push(boost(item(`${head} ${piiWho(base) || 'terze parti'}${tail}`, pii), 100));
     take(pii);
   }
 
@@ -331,6 +347,25 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
     items.push(boost(item(`Script e contenuti scaricati ${who ? `da ${who} ` : ''}${weakOnes.every((f) => f.noBanner) ? 'in assenza di banner' : whenOf(weakOnes)}, senza raccolta di dati osservata`, weakOnes), -15));
     take(weakOnes);
   }
+  // Fatti visti in una sola ripetizione, e nella stessa ripetizione dello stesso sito (es. consenso Google aggiornato a
+  // «concesso» prima della scelta e identificativi Google scritti nelle stesse sessioni): un punto solo, al massimo «media»
+  const repOf = (f: Finding) => (f.repeats?.in?.length === 1 ? f.repeats.in[0] : o.repetitionOf?.(f));
+  const once = findings.filter(
+    (f) => free(f) && !!f.repeats && !f.repeats.manual && f.repeats.of > 1 && f.repeats.seen === 1 && (f.severity === 'alta' || f.severity === 'media') && (!!f.headline || TRACKING.includes(f.ruleId)) && (f.sites?.length ?? 1) <= 1 && repOf(f) !== undefined,
+  );
+  const sameRep = new Map<string, Finding[]>();
+  for (const f of once) {
+    const k = `${hostOf(f.site)}|${repOf(f)}|${f.repeats!.of}`;
+    sameRep.set(k, [...(sameRep.get(k) ?? []), f]);
+  }
+  for (const g of sameRep.values()) {
+    if (g.length < 2) continue;
+    const titles = [...new Set(g.map(stripHosts))];
+    const it = item(`Osservati insieme in una sola ripetizione su ${g[0].repeats!.of} (${hostOf(g[0].site)}): ${titles.join('; ')}`, g);
+    const capped = it.severity === 'alta';
+    items.push({ ...boost(it, -20 - (capped ? 10 : 0)), severity: capped ? 'media' : it.severity });
+    take(g);
+  }
   const rareOnes = findings.filter((f) => free(f) && TRACKING.includes(f.ruleId) && rare(f));
   for (const f of rareOnes) {
     items.push(boost(item(`${stripHosts(f)} (osservato in ${f.repeats!.seen} su ${f.repeats!.of} esecuzioni)`, [f]), -20));
@@ -368,4 +403,34 @@ export function kindsText(fs: Finding[]): string {
   ].filter(Boolean);
   if (!kinds.length) return 'non tecnici';
   return `di ${kinds.length === 1 ? kinds[0] : `${kinds.slice(0, -1).join(', ')} o ${kinds[kinds.length - 1]}`}`;
+}
+
+/** Regole dei tracciamenti che una categoria «sempre attiva» con strumenti non tecnici spiega: attivi senza consenso. */
+const CAUSED_BY_ALWAYS_ACTIVE = new Set(['cookie-prima-del-consenso', 'richiesta-tracker-prima-del-consenso', 'attivazione-dopo-rifiuto', 'attivazione-dopo-chiusura', 'attivazione-dopo-revoca', 'personalizzazione-non-rispettata']);
+const SEV_ORDER: Severity[] = ['alta', 'media', 'bassa', 'informativa'];
+
+/**
+ * Priorità coerenti tra causa ed effetti: la scheda «Strumenti di … in una categoria dichiarata sempre attiva» spiega
+ * perché gli stessi strumenti sono attivi prima della scelta o dopo il rifiuto, quindi non può avere priorità più bassa
+ * delle schede che ne derivano (stessi strumenti, stesso sito). Si alza alla più alta tra quelle, e la scheda lo dice.
+ * Modifica le schede ricevute e le restituisce; idempotente.
+ */
+export function alignCauseSeverity(findings: Finding[]): Finding[] {
+  const flat = findings.flatMap((f) => (f.parts?.length ? f.parts.map((p) => ({ card: f, p })) : [{ card: f, p: f }]));
+  const hosts = (f: Finding) => new Set((f.sites?.length ? f.sites : [f.site]).map(hostOf));
+  for (const cause of findings) {
+    if (cause.ruleId !== 'categoria-incoerente' || !/sempre attiva/.test(`${cause.ruleTitle} ${cause.headline ?? ''}`) || !cause.subjects?.length) continue;
+    const tools = new Set(cause.subjects.map(vendorKey));
+    const where = hosts(cause);
+    const effects = flat.filter(
+      ({ card, p }) => card !== cause && CAUSED_BY_ALWAYS_ACTIVE.has(p.ruleId) && tools.has(vendorKey(p.subjects?.[0] ?? '')) && [...hosts(p)].some((h) => where.has(h)),
+    );
+    if (!effects.length) continue;
+    const top = SEV_ORDER[Math.min(...effects.map(({ p }) => SEV_ORDER.indexOf(p.severity)))];
+    if (SEV_ORDER.indexOf(top) >= SEV_ORDER.indexOf(cause.severity)) continue;
+    cause.severity = top;
+    const note = `Priorità allineata a quella dei rilievi sugli stessi strumenti (${listIt([...tools])}) attivi senza consenso, che questa categoria spiega.`;
+    if (!cause.details.includes(note)) cause.details = [...cause.details, note];
+  }
+  return findings;
 }

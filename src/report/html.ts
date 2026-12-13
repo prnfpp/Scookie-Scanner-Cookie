@@ -3,7 +3,7 @@ import type { AuditConfig } from '../config/schema.js';
 import type { DiscoveryResult } from '../discovery/discover.js';
 import { CATEGORY_LABEL, EVIDENCE_LABEL, groupBy, noBannerSites, observedScenario, requestEvidenceLevel } from '../rules/helpers.js';
 import type { ComparisonRow, DeclaredSet, Finding, SessionResult, Severity } from '../types.js';
-import { manualIncomplete, NON_TECHNICAL } from '../types.js';
+import { manualIncomplete, NON_TECHNICAL, visitCount, visitOf } from '../types.js';
 import { identitaDiProva } from '../util/identita-prova.js';
 import { firstLayerOf } from './banner-layer.js';
 import { repeatsShort, repeatsText } from './repeats.js';
@@ -20,10 +20,11 @@ import { PRIORITY_NOTE, QUADRO_CSS, renderAnswersHtml, renderQuadroHtml, type Qu
 import { origin, ORIGIN_NO_REQUESTS, ORIGIN_UNAVAILABLE, placeOf, reproduction, scenarioToReproduce, trunc, type SchedaCtx } from './schede.js';
 import type { Audience } from './quadro.js';
 import type { ControlliResult } from './controlli.js';
-import { autoNote, isAutoNote } from './triage.js';
+import { isAutoNote } from './triage.js';
 import { FINGERPRINT_RULE } from './impronta.js';
 import { cellCards, facetsOf, knownCompanies, token, tokens, type Facet } from './filtri.js';
 import { INTERACTIVE_CSS, INTERACTIVE_JS, toolbarHtml, type FacetGroup } from './interattivo.js';
+import { clientText } from './client-text.js';
 
 export interface ReportInput {
   config: AuditConfig;
@@ -100,7 +101,7 @@ const LIMITS = [
   'Campione: sono state visitate solo le pagine e i percorsi elencati nell\'appendice «Metodo e perimetro». Comportamenti presenti in altre pagine non sono coperti.',
   'Aree riservate: le pagine che richiedono un accesso (area clienti, account) non sono state visitate, salvo dove indicato.',
   'Variabilità: ogni sessione parte da un profilo browser pulito. Il risultato può variare con test A/B, aste pubblicitarie, geolocalizzazione, configurazioni del gestore del consenso diverse per paese e modifiche del sito nel tempo; la ripetibilità indicata in ogni rilievo misura questa variabilità nelle esecuzioni fatte.',
-  'Assenza di rilievi: un rilievo trovato ha le sue prove, ma l\'assenza di rilievi non esclude tracciamenti attivati più tardi del tempo di osservazione indicato nel protocollo (timer, script caricati con ritardo), solo da interazioni non simulate (clic su contenuti, digitazione, video) o diversi per i browser automatizzati, che alcuni siti riconoscono e trattano diversamente da un visitatore. Per quest\'ultimo caso serve un\'esecuzione di controllo con l\'opzione uaNormale (appendice «Metodo e perimetro», riga "User agent").',
+  'Assenza di rilievi: un rilievo trovato ha le sue prove, ma l\'assenza di rilievi non esclude tracciamenti attivati più tardi del tempo di osservazione indicato nel protocollo (timer, script caricati con ritardo), solo da interazioni non simulate (clic su contenuti, digitazione, video) o diversi per i browser automatizzati, che alcuni siti riconoscono e trattano diversamente da un visitatore. Per quest\'ultimo caso serve un\'esecuzione di controllo con un browser che non si dichiara automatizzato (appendice «Metodo e perimetro», riga "User agent").',
   'Tracciamento lato server: se il sito invia dati a un proprio endpoint (es. /g/collect su un sottodominio proprio), i destinatari finali non sono visibili dal browser.',
   'Classificazione: cookie e domini sono classificati con Open Cookie Database e un elenco di domini curato; gli elementi "non classificati" sono elencati e vanno valutati caso per caso.',
   'Paese di uscita: rilevato una volta all\'avvio tramite un servizio esterno; la geolocalizzazione per IP può essere imprecisa.',
@@ -153,6 +154,22 @@ export function quadroOf(r: ReportInput, findings: Finding[]): Quadro {
   return (!r.review && r.quadro) || buildQuadro({ sessions: r.sessions, findings, comparison: r.comparison, repetitions: r.config.scenari.ripetizioni, scenarios: r.config.scenari.attivi });
 }
 
+/** Nota di una persona nel rapporto: senza il rimando interno alla cartella della revisione precedente da cui è ripresa. */
+export const humanNote = (nota: string) => nota.replace(/\s*\(da revisione [^)]*\)\s*$/, '').trim();
+
+/**
+ * Frase della «Natura del documento» nel rapporto rivisto: dice che i rilievi sono stati esaminati sulle prove, senza
+ * distinguere le conferme automatiche da quelle di una persona (che restano in revisione.csv); conta gli esclusi e
+ * quelli da confermare, che nelle schede hanno l'etichetta «da confermare».
+ */
+export function reviewSentence(excluded: number, toConfirm: number): string {
+  const head = toConfirm === 0
+    ? 'Prima della consegna ogni rilievo è stato esaminato sulle prove raccolte (ripetibilità nelle ripetizioni automatiche e, dove serviva, controllo delle prove).'
+    : `Prima della consegna i rilievi sono stati esaminati sulle prove raccolte (ripetibilità nelle ripetizioni automatiche e, dove serviva, controllo delle prove); ${toConfirm === 1 ? '1 rilievo è segnato' : `${toConfirm} rilievi sono segnati`} «da confermare».`;
+  const ex = excluded ? ` ${excluded === 1 ? '1 segnalazione giudicata non fondata è elencata' : `${excluded} segnalazioni giudicate non fondate sono elencate`} in fondo alla Parte B.` : '';
+  return `${head}${ex} I dati raccolti e le prove non cambiano.`;
+}
+
 export function renderHtml(r: ReportInput): string {
   const { config, sessions } = r;
   const declaredTest = config.datiDiProva?.length ? config.datiDiProva : r.defaultIdentity ? identitaDiProva() : [];
@@ -160,7 +177,7 @@ export function renderHtml(r: ReportInput): string {
   const reviewOf = (f: Finding) => r.review?.get(findingKey(f));
   const findings = r.findings.filter((f) => reviewOf(f)?.esito !== 'falso positivo');
   const excluded = r.findings.filter((f) => reviewOf(f)?.esito === 'falso positivo');
-  // nel rapporto rivisto, schede senza esito o "da verificare": non guardate da una persona, segnate «non verificato»
+  // nel rapporto rivisto, schede senza esito o "da verificare": un'etichetta discreta «da confermare», non un riquadro
   const unverified = new Set(r.review ? findings.filter((f) => !reviewOf(f)?.esito || reviewOf(f)?.esito === 'da verificare').map((f) => f.id) : []);
   const sites = [...new Set(sessions.map((s) => s.site))];
   const host = (s: string) => {
@@ -219,7 +236,8 @@ export function renderHtml(r: ReportInput): string {
   });
   // In breve: i numeri e l'indice cliccabile; il resto del colpo d'occhio è la Parte A
   const sevCount = (sv: Severity) => findings.filter((f) => f.severity === sv).length;
-  const validSessions = sessions.filter((s) => !s.blocked && !s.unreachable).length;
+  // visite valide: una navigazione divisa tra due siti (scelta su www, modulo su app) conta una volta
+  const validSessions = visitCount(sessions.filter((s) => !s.blocked && !s.unreachable));
   const SEV_KPI: Record<Severity, string> = { alta: 'priorità alta', media: 'priorità media', bassa: 'priorità bassa', informativa: 'di contesto' };
   const fromRule = (f: Finding) => (f.parts?.length ? f.parts : [f]).filter((p) => p.ruleId === 'dati-personali-a-terzi');
   const personalData = new Map<string, { id: string; afterAccept: boolean }[]>();
@@ -255,14 +273,14 @@ ${answersHtml}
 ${config.report.sottotitolo ? `<p class="subtitle">${esc(config.report.sottotitolo)}</p>` : ''}
 <p class="muted">${config.committente ? `Committente: ${esc(config.committente)} · ` : ''}Titolare dei siti verificati: ${esc(config.cliente)} · rilevazione del ${esc(fmt(r.startedAt))} · siti: ${esc(sites.map(host).join(', '))} · strumento Scookie ${esc(r.toolVersion)}</p>
 ${r.regeneratedAt ? `<p class="muted"><strong>Rapporto rigenerato</strong> il ${esc(fmt(r.regeneratedAt))} con Scookie ${esc(r.toolVersion)}, dai dati raccolti nella rilevazione del ${esc(fmt(r.startedAt))}: le sessioni, le prove e i file di traffico sono quelli originali.</p>` : ''}
-${r.review ? `<p class="warn"><strong>Rapporto rivisto.</strong> È stata applicata la revisione dei rilievi (file <code>revisione.csv</code>): ${nWords(r.findings.filter((f) => reviewOf(f)?.esito === 'confermato' && !isAutoNote(reviewOf(f)!.nota)).length, 'confermato da una persona', 'confermati da una persona')}, ${nWords(r.findings.filter((f) => reviewOf(f)?.esito === 'confermato' && isAutoNote(reviewOf(f)!.nota)).length, `ripetuto in tutte le ripetizioni (${reps} su ${reps})`, `ripetuti in tutte le ripetizioni (${reps} su ${reps})`)} senza cautele sulla prova (non guardati da una persona), ${nWords(excluded.length, 'escluso', 'esclusi')} come falso positivo (elencati in fondo alla Parte B), ${nWords(unverified.size, 'non verificato', 'non verificati')} (segnati «non verificato»). I dati raccolti e le prove non cambiano.</p>` : `<p class="warn"><strong>Rapporto non rivisto.</strong> I rilievi sono come li ha rilevati lo strumento: nessuno è stato verificato da una persona.</p>`}
+${r.review ? '' : `<p class="warn"><strong>Rapporto non rivisto.</strong> I rilievi sono come li ha rilevati lo strumento: nessuno è stato verificato da una persona.</p>`}
 ${r.controlli?.errori.length ? `<p class="warn"><strong>Controlli di coerenza.</strong> ${nWords(r.controlli.errori.length, 'verifica non è riuscita', 'verifiche non sono riuscite')} alla generazione di questo rapporto: ${r.controlli.errori.slice(0, 3).map((e) => esc(e.messaggio)).join(' · ')}${r.controlli.errori.length > 3 ? ` · e altre ${r.controlli.errori.length - 3}` : ''}. Elenco completo nell'appendice 3: i numeri e i rimandi indicati vanno riletti con i dati (<code>dati.json</code>).</p>` : ''}
 ${!r.exit.matches ? `<p class="warn"><strong>Paese di uscita.</strong> ${esc(r.exit.note)}</p>` : ''}
 ${briefHtml}
 <h2>Natura del documento</h2>
 <p>Il rapporto documenta, con metodo tecnico ripetibile, il comportamento dei siti indicati rispetto alle scelte dell'utente sul banner di consenso: quali cookie, archivi locali e comunicazioni verso terze parti vengono attivati ${esc(listIt(config.scenari.attivi.map((a) => SCENARIO_TEXT[a] ?? a)))}. Confronta quanto osservato con quanto dichiarato nel banner e nella cookie policy, e segnala gli elementi che meritano verifica, ciascuno con le relative prove (screenshot, registrazioni del traffico, dati grezzi) e i riferimenti normativi pertinenti.</p>
 <p>Il controllo è condotto su un campione di pagine e percorsi${withForms ? ', compresi percorsi con moduli' : ''}, ${reps > 1 ? `ripetuto ${reps} volte` : 'eseguito una volta'} con profili di navigazione puliti. Le prove sono conservate con impronta crittografica (SHA-256) che ne consente la verifica di integrità.</p>
-<p>Il rapporto ha natura esclusivamente tecnica e descrittiva: non contiene valutazioni di conformità né indicazioni correttive. Priorità e riferimenti normativi sono una proposta tecnica: la qualificazione giuridica dei fatti rilevati è a cura del DPO.</p>
+${r.review ? `<p>${reviewSentence(excluded.length, unverified.size)}</p>\n` : ''}<p>Il rapporto ha natura esclusivamente tecnica e descrittiva: non contiene valutazioni di conformità né indicazioni correttive. Priorità e riferimenti normativi sono una proposta tecnica: la qualificazione giuridica dei fatti rilevati è a cura del DPO.</p>
 `);
 
   if (r.interactive) {
@@ -315,7 +333,7 @@ ${r.configFile ? `<tr><td>Configurazione</td><td><code>${esc(r.configFile)}</cod
 <tr><td>User agent</td><td><code>${esc(r.userAgent)}</code>${r.userAgentManual ? `<br><span class="muted">navigazioni manuali (browser con finestra):</span> <code>${esc(r.userAgentManual)}</code>` : ''}${config.browser.uaNormale ? '<br><span class="muted">Esecuzione di controllo: user agent di un browser comune, senza la dichiarazione dello strumento, e browser che non si dichiara automatizzato (navigator.webdriver falso).</span>' : ''}</td></tr>
 <tr><td>Lingua / fuso orario</td><td>${esc(config.browser.locale)} / ${esc(config.browser.timezone)}</td></tr>
 <tr><td>Paese di uscita</td><td>dichiarato ${esc(r.exit.declared)}; ${r.exit.verified ? `rilevato <strong>${esc(r.exit.country)}</strong> (fonte ${esc(r.exit.source)}; l'indirizzo IP è in <code>manifest.json</code>)` : 'non rilevato'}${config.browser.proxy ? ' — tramite proxy' : ''}<br><span class="muted">${esc(r.exit.note)}</span></td></tr>
-<tr><td>Scenari di consenso</td><td>${esc(config.scenari.attivi.join(', '))} — modalità "${esc(config.scenari.modalita)}", ${config.scenari.pagineDopoScelta} pagine visitate dopo la scelta${r.discovery.filter((d) => d.skippedChoice).map((d) => `<br><span class="muted">${esc(host(d.site))}: eseguito solo "nessuna-azione"; scenari con scelta non eseguiti perché nessun banner è comparso in ${nWords(d.skippedChoice!.sessions, 'sessione', 'sessioni')} (opzione <code>scenari.saltaSenzaBanner</code>)${d.skippedChoice!.ids?.length ? `; i numeri di sessione ${esc(idRanges(d.skippedChoice!.ids))}, assegnati prima dell'esecuzione, restano quindi senza sessione` : ''}</span>`).join('')}</td></tr>
+<tr><td>Scenari di consenso</td><td>${esc(config.scenari.attivi.join(', '))} — modalità "${esc(config.scenari.modalita)}", ${config.scenari.pagineDopoScelta} pagine visitate dopo la scelta${r.discovery.filter((d) => d.skippedChoice).map((d) => `<br><span class="muted">${esc(host(d.site))}: eseguito solo "nessuna-azione"; scenari con scelta non eseguiti perché nessun banner è comparso in ${nWords(d.skippedChoice!.sessions, 'sessione', 'sessioni')} (come previsto dal protocollo per i siti in cui il banner non compare)${d.skippedChoice!.ids?.length ? `; i numeri di sessione ${esc(idRanges(d.skippedChoice!.ids))}, assegnati prima dell'esecuzione, restano quindi senza sessione` : ''}</span>`).join('')}</td></tr>
 <tr><td>Ripetizioni</td><td>${reps > 1 ? `ogni scenario ripetuto ${reps} volte, ogni volta con un profilo browser nuovo` : 'ogni scenario eseguito una volta, con un profilo browser nuovo'}</td></tr>
 ${declaredTest.length || r.typedData?.length ? `<tr><td>Dati di prova</td><td>${dataDiProvaCell(declaredTest, r.typedData ?? [], !!r.defaultIdentity && !config.datiDiProva?.length, !!config.report.mostraDatiDigitati)}</td></tr>` : ''}
 <tr><td>Protocollo di osservazione</td><td>Per ogni pagina: caricamento completo, attesa della rete inattiva (max 5 s), attesa fissa di ${config.protocollo.attesaDopoCaricamento} ms${config.protocollo.scroll ? `, movimento del mouse e scroll con la rotella fino a fondo pagina (al massimo 12 passi) e attesa di ${config.protocollo.attesaDopoScroll} ms` : ''}. Sulla prima pagina il banner viene fotografato e l'eventuale scelta avviene <em>prima</em> dello scroll; dopo la scelta si attendono ${config.protocollo.attesaDopoScelta} ms. In tutti gli scenari con scelta il percorso dopo la scelta è lo stesso: si ricarica la pagina di partenza e si visitano le stesse pagine nello stesso ordine; nello scenario di revoca lo stesso percorso si ripete dopo la revoca. Pausa tra sessioni: ${config.protocollo.pausaTraSessioni} ms.</td></tr>
@@ -357,35 +375,50 @@ ${d.notes.length ? `<ul class="muted">${d.notes.map((n) => `<li>${esc(n)}</li>`)
     }
   }
 
-  // Come si contano le sessioni: il totale e le sue parti, calcolati dai dati (non scritti a mano)
+  // Come si contano le sessioni: il totale e le sue parti, calcolati dai dati (non scritti a mano). Una navigazione
+  // divisa tra due siti (scelta su www, modulo su app) è una visita sola: conta una volta, con la nota dei siti
   {
     const validList = sessions.filter((x) => !x.blocked && !x.unreachable);
+    const visits = [...new Map(validList.map((x) => [visitOf(x), x])).values()];
+    const split = [...groupBy(validList, visitOf).values()].filter((parts) => new Set(parts.map((x) => x.site)).size > 1);
     const kind = (x: SessionResult) => (x.manual ? 'manuali' : x.replay ? 'con percorso registrato rigiocato' : 'automatiche');
     const perScenario = new Map<string, number>();
-    for (const x of validList) perScenario.set(x.scenario, (perScenario.get(x.scenario) ?? 0) + 1);
+    for (const x of visits) perScenario.set(x.scenario, (perScenario.get(x.scenario) ?? 0) + 1);
     const perKind = new Map<string, number>();
-    for (const x of validList) perKind.set(kind(x), (perKind.get(kind(x)) ?? 0) + 1);
-    const noAction = validList.filter((x) => x.scenario === 'nessuna-azione');
-    // per sito: sessioni dello scenario senza azione = pagine del campione × ripetizioni
+    for (const x of visits) perKind.set(kind(x), (perKind.get(kind(x)) ?? 0) + 1);
+    const noAction = validList.filter((x) => x.scenario === 'nessuna-azione' && !x.manual);
+    // per sito: sessioni automatiche dello scenario senza azione = pagine del campione × ripetizioni
     const noActionBySite = [...new Set(noAction.map((x) => x.site))].map((site) => {
       const list = noAction.filter((x) => x.site === site);
       const pages = new Set(list.map((x) => x.pages[0])).size;
       return `${host(site)}: ${list.length} ${list.length === 1 ? 'sessione' : 'sessioni'}${pages * reps === list.length && reps > 1 ? ` (${pages} pagine × ${reps} ripetizioni)` : ` (${pages} ${pages === 1 ? 'pagina' : 'pagine'})`}`;
     });
+    const manualNoAction = visits.filter((x) => x.scenario === 'nessuna-azione' && x.manual).length;
+    // navigazioni manuali fatte al posto delle sessioni automatiche (percorso non rigiocabile): sono le ripetizioni
+    const asRepeats = visits.filter((x) => x.manual?.repeated).length;
     // scenari con scelta: sessioni automatiche (una per sito e ripetizione) e sessioni manuali in più
     const choiceScenarios = [...perScenario.keys()].filter((k) => k !== 'nessuna-azione');
     const choiceText = choiceScenarios.map((k) => {
-      const auto = validList.filter((x) => x.scenario === k && !x.manual).length;
-      const man = validList.filter((x) => x.scenario === k && x.manual).length;
-      return `${k} ${auto}${man ? ` + ${man} ${man === 1 ? 'manuale' : 'manuali'}` : ''}`;
+      const auto = visits.filter((x) => x.scenario === k && !x.manual).length;
+      const man = visits.filter((x) => x.scenario === k && x.manual).length;
+      return `${k} ${[auto ? `${auto}` : '', man ? `${man} ${man === 1 ? 'manuale' : 'manuali'}` : ''].filter(Boolean).join(' + ') || '0'}`;
     });
+    // scenari previsti e non applicabili (o non eseguiti) su un sito: si dichiarano, non si lasciano sparire dal conteggio
+    const notRun = quadro.scenari.flatMap((sc) =>
+      // (uno scenario attivo ma non previsto per un sito non ha nulla da dichiarare qui: lo dice la Parte A)
+      [...groupBy(sc.sites.filter((x) => x.state !== 'eseguito' && !(x.sessions === 0 && x.state === 'non eseguito' && /non previsto/.test(x.note ?? ''))), (x) => `${x.state}|${x.note ?? ''}`)].map(([k, xs]) => {
+        const [state, note] = k.split('|');
+        return `${sc.scenario}: ${state} su ${xs.map((x) => x.site).join(', ')}${note ? ` (${note})` : ''}`;
+      }),
+    );
     const invalid = sessions.length - validList.length;
+    const splitHosts = [...new Set(split.flatMap((parts) => parts.map((x) => host(x.site))))];
     appMethod.push(`<h3>Come si contano le sessioni</h3>
-<p>Una <strong>sessione</strong> è una visita fatta con un profilo di browser nuovo e vuoto (nessun cookie, nessun archivio locale), in un solo scenario, da cui si ricavano cookie, richieste di rete e screenshot. Le sessioni sono ${validList.length} valide${invalid ? ` (più ${invalid} non valide, escluse dai rilievi: ${esc(sessions.filter((x) => x.blocked || x.unreachable).map((x) => x.blocked ? 'verifica anti-bot' : 'pagina non caricata').filter((v, i, a) => a.indexOf(v) === i).join(', '))})` : ''}: ${esc([...perKind].map(([k, n]) => `${n} ${k}`).join(', '))}.</p>
+<p>Una <strong>sessione</strong> è una visita fatta con un profilo di browser nuovo e vuoto (nessun cookie, nessun archivio locale), in un solo scenario, da cui si ricavano cookie, richieste di rete e screenshot. Le sessioni sono ${visits.length} valide${invalid ? ` (più ${invalid} non valide, escluse dai rilievi: ${esc(sessions.filter((x) => x.blocked || x.unreachable).map((x) => x.blocked ? 'verifica anti-bot' : 'pagina non caricata').filter((v, i, a) => a.indexOf(v) === i).join(', '))})` : ''}: ${esc([...perKind].map(([k, n]) => `${n} ${k}`).join(', '))}.${split.length ? ` ${split.length === 1 ? `1 ${split[0].some((x) => x.manual) ? 'navigazione manuale attraversa' : 'sessione attraversa'}` : `${split.length} ${split.every((p) => p.some((x) => x.manual)) ? 'navigazioni manuali attraversano' : 'sessioni attraversano'}`} due siti (${esc(splitHosts.join(' e '))}: per esempio scelta sul banner su un sito e modulo sull'altro): ${split.length === 1 ? 'compare' : 'compaiono'} su entrambi i siti, con i fatti attribuiti al sito della pagina, ma ${split.length === 1 ? 'è contata' : 'sono contate'} una volta.` : ''}</p>
 <ul>
-<li><strong>Scenario "nessuna-azione"</strong> (${perScenario.get('nessuna-azione') ?? 0} sessioni): una sessione per ogni pagina del campione e per ogni ripetizione, quindi per sito ${esc(noActionBySite.join('; '))}. Il banner non viene toccato: è lo stato di chi arriva e non sceglie.</li>
-<li><strong>Scenari con scelta</strong> (${validList.length - (perScenario.get('nessuna-azione') ?? 0)} sessioni${choiceText.length ? `: ${esc(choiceText.join(', '))}` : ''}): in modalità "${esc(config.scenari.modalita)}" una sessione automatica per sito, scenario e ripetizione; le sessioni manuali (navigazione guidata dall'operatore) sono in più. Comprende la pagina di partenza, la scelta sul banner e le pagine visitate dopo la scelta (fino a ${config.scenari.pagineDopoScelta}).</li>
-<li><strong>Ripetizioni</strong>: ${reps > 1 ? `ogni scenario è eseguito ${reps} volte; le sessioni di una ripetizione non condividono nulla con le altre` : 'ogni scenario è eseguito una volta'}. Le sessioni manuali non si ripetono, salvo percorsi registrati che si rigiocano in automatico.</li>
+<li><strong>Scenario "nessuna-azione"</strong> (${perScenario.get('nessuna-azione') ?? 0} sessioni): una sessione automatica per ogni pagina del campione e per ogni ripetizione, quindi per sito ${esc(noActionBySite.join('; ') || 'nessuna')}${manualNoAction ? `; più ${nWords(manualNoAction, 'navigazione manuale', 'navigazioni manuali')}` : ''}. Il banner non viene toccato: è lo stato di chi arriva e non sceglie.</li>
+<li><strong>Scenari con scelta</strong> (${visits.length - (perScenario.get('nessuna-azione') ?? 0)} sessioni${choiceText.length ? `: ${esc(choiceText.join(', '))}` : ''}): in modalità "${esc(config.scenari.modalita)}" una sessione automatica per sito, scenario e ripetizione; ${asRepeats ? 'le navigazioni manuali fatte al posto delle sessioni automatiche contano come ripetizioni, le altre sono in più' : 'le sessioni manuali (navigazione guidata dall\'operatore) sono in più'}. Comprende la pagina di partenza, la scelta sul banner e le pagine visitate dopo la scelta (fino a ${config.scenari.pagineDopoScelta}).${notRun.length ? ` Scenari non applicabili o non eseguiti: ${esc(notRun.join('; '))}.` : ''}</li>
+<li><strong>Ripetizioni</strong>: ${reps > 1 ? `ogni scenario è eseguito ${reps} volte; le sessioni di una ripetizione non condividono nulla con le altre` : 'ogni scenario è eseguito una volta'}. ${asRepeats ? `Dove il percorso non si può rigiocare in automatico, le ripetizioni sono navigazioni manuali (${asRepeats}); le altre navigazioni manuali si fanno una volta.` : 'Le navigazioni manuali si fanno una volta, salvo i percorsi registrati che si rigiocano in automatico.'}</li>
 <li>Una sessione ripetuta per un errore (banner non comparso, connessione caduta) conta una volta: l'originale resta nei dati (<code>sessioniScartate</code>).</li>
 </ul>`);
   }
@@ -488,14 +521,9 @@ ${findings.some((f) => (f.sites?.length ?? 1) > 1) ? `<p class="muted">Una sched
   for (const f of findings) {
     shown = new Set<string>();
     const rv = reviewOf(f);
-    const autoText = (nota: string) => (nota.startsWith('Confermato automaticamente') ? `${autoNote(reps)}.` : nota);
-    const review = unverified.has(f.id)
-      ? `<p class="warn"><strong>Non verificato.</strong> La scheda non è stata guardata da una persona: il fatto è riportato come lo ha rilevato lo strumento.${rv?.nota ? ` Nota: ${esc(rv.nota)}` : ''}</p>`
-      : rv?.esito
-        ? isAutoNote(rv.nota)
-          ? `<p><strong>Revisione.</strong> ${esc(autoText(rv.nota))} Non è stato guardato da una persona.</p>`
-          : `<p><strong>Revisione manuale.</strong> ${esc(rv.esito)}${rv.nota ? ` — ${esc(rv.nota)}` : ''}</p>`
-        : '';
+    // solo la nota scritta da una persona: le conferme automatiche del triage non producono testo nel rapporto
+    const human = rv?.nota && !isAutoNote(rv.nota) ? humanNote(rv.nota) : '';
+    const review = human ? `<p class="review-note"><strong>Nota di revisione.</strong> ${esc(human)}</p>` : '';
     const norms = f.norms.length ? `<p class="muted">Norme pertinenti indicate dallo strumento, senza qualificare il fatto: la qualificazione giuridica è a cura del DPO.</p><ul>${f.norms.map((n) => `<li>${n.url ? `<a href="${esc(n.url)}">${esc(n.title)}</a>` : esc(n.title)} — ${esc(n.reference)}</li>`).join('')}</ul>` : '<p class="muted">Nessun riferimento normativo collegato a questa scheda.</p>';
     const unverifiable = f.unverifiable?.length ? `<p><strong>Condizioni rilevanti non verificabili dal browser.</strong></p><ul>${f.unverifiable.map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` : '';
     const isVendor = !!f.parts?.length;
@@ -554,13 +582,13 @@ ${isVendor ? `<p>${esc(f.description)}</p><table><tr>${multiTool ? '<th>Strument
       .map((p) => `<div class="part">${ps.length > 1 ? `<h5>${esc(tag(p))}</h5>` : ''}${ps.length > 1 || isVendor ? `<p class="muted">${esc(p.ruleTitle)}</p>${p.details.length ? '' : `<p>${esc(p.description)}</p>`}` : ''}${detailsOf(p)}${shotsOf(p)}${excerptOf(p)}${filesOf(p.evidence)}</div>`)
       .join('');
     const fx = facets[f.id];
-    partB.push(`<div class="card ${f.severity}" id="${f.id}" data-sites="${esc(tokens(fx.sites))}" data-companies="${esc(tokens(fx.companies))}" data-scenarios="${esc(tokens(fx.scenarios))}" data-severity="${esc(token(f.severity))}" data-audience="${esc(tokens(fx.audience))}"><h3><a class="up" href="#parte-a">↑ Parte A</a>${f.id} · ${isVendor ? `Tracciamenti di ${esc(f.subjects?.[0] ?? '')}` : esc(f.ruleTitle)}</h3>
+    partB.push(`<div class="card ${f.severity}" id="${f.id}" data-sites="${esc(tokens(fx.sites))}" data-companies="${esc(tokens(fx.companies))}" data-scenarios="${esc(tokens(fx.scenarios))}" data-severity="${esc(token(f.severity))}" data-audience="${esc(tokens(fx.audience))}"><h3><a class="up" href="#parte-a">↑ Parte A</a>${f.id} · ${isVendor ? `Tracciamenti di ${esc(f.subjects?.[0] ?? '')}` : esc(f.ruleTitle)}${unverified.has(f.id) ? ' <span class="unverified">da confermare</span>' : ''}</h3>
 ${sec(1, 'Fatto', fatto)}${sec(2, 'Come riprodurlo', comeRiprodurlo)}${sec(3, 'Da dove nasce', nasce)}${sec(4, 'Dove', dove)}${sec(5, 'Forza della prova e ripetibilità', forza)}${sec(6, 'Prove', prove)}${sec(7, 'Riferimenti normativi', norms)}</div>`);
   }
 
   if (excluded.length) {
     partB.push(`<h3>Rilievi esclusi dopo la revisione manuale</h3><p class="muted">Segnalati dalle regole ma giudicati falsi positivi da chi ha revisionato il rapporto; restano nei dati (dati.json, rilievi.csv).</p>
-<table><tr><th>Rilievo</th><th>Regola</th><th>Sito</th><th>Motivo</th></tr>${excluded.map((f) => `<tr><td>${esc(f.id)}</td><td>${esc(f.ruleTitle)}</td><td>${esc(f.site)}</td><td>${esc(reviewOf(f)!.nota || '—')}</td></tr>`).join('')}</table>`);
+<table><tr><th>Rilievo</th><th>Regola</th><th>Sito</th><th>Motivo</th></tr>${excluded.map((f) => `<tr><td>${esc(f.id)}</td><td>${esc(f.ruleTitle)}</td><td>${esc(f.site)}</td><td>${esc(humanNote(reviewOf(f)!.nota) || '—')}</td></tr>`).join('')}</table>`);
   }
 
   // 4. Inventario e confronto con l'elenco dichiarato
@@ -732,7 +760,8 @@ ${r.improntaProve ? `<p><strong>Impronta delle prove</strong>${r.idRilevazione ?
 <p>Per ripetere la rilevazione si usano la stessa configurazione (${r.configFile ? `<code>${esc(r.configFile)}</code>, ` : ''}contenuto in <code>manifest.json</code>) e la stessa versione dello strumento (Scookie ${esc(r.toolVersion)}${r.toolCommit ? `, codice <code>${esc(r.toolCommit)}</code>` : ''}). Per il confronto con una rilevazione precedente lo strumento produce un documento separato che abbina i rilievi per regola, oggetto (cookie, fornitore, categoria) e dominio, e indica quelli non più osservati, nuovi e ancora presenti, con le eventuali differenze di versione e configurazione tra le due rilevazioni.</p>`);
   // le tabelle dell'inventario si possono ordinare (solo nella versione interattiva, che porta lo script)
   const sortable = (xs: string[]) => xs.map((x) => x.replace(/<table>/g, '<table class="sortable">'));
-  return [...head, ...partA, ...partB, ...sortable(appInv), ...appMethod, ...appLim, ...appAll, r.interactive ? `<script>${INTERACTIVE_JS}</script>` : '', '</body></html>'].join('\n');
+  // termini interni dello strumento che arrivano dai dati (adattatori, opzioni, fonti): parole comuni nel testo per il cliente
+  return [clientText([...head, ...partA, ...partB, ...sortable(appInv), ...appMethod, ...appLim, ...appAll].join('\n')), r.interactive ? `<script>${INTERACTIVE_JS}</script>` : '', '</body></html>'].join('\n');
 }
 
 /**
@@ -747,7 +776,7 @@ export function dataDiProvaCell(declared: TestEntry[], typed: TestEntry[], defau
       `${defaultIdentity ? "Identità fittizia predefinita dello strumento, proposta all'operatore per le navigazioni manuali" : 'Dichiarati nella configurazione, fittizi o concordati con il committente'}: ${declared.map((t) => `${esc(t.etichetta || t.tipo)} <code>${esc(t.valore)}</code>`).join('; ')}.`,
     );
   if (typed.length && reveal) parts.push(`Inseriti nei moduli durante le navigazioni manuali: ${typed.map((t) => `${esc(t.etichetta || t.tipo)} <code>${esc(t.valore)}</code>`).join('; ')}.`);
-  else if (typed.length) parts.push('Altri valori inseriti nei moduli durante le navigazioni manuali non sono riportati: nei rilievi compaiono come segnaposto (es. «[targa digitato]»). Nei file grezzi di questa rilevazione (HAR, dati.json, raccolta.json) restano in chiaro: al committente va consegnata la copia prodotta dal comando "consegna", che li toglie.');
+  else if (typed.length) parts.push('Altri valori inseriti nei moduli durante le navigazioni manuali non sono riportati: nei rilievi compaiono come segnaposto (es. «[targa digitato]»). Nei file grezzi di questa rilevazione (HAR, dati.json, raccolta.json) restano in chiaro: al committente va consegnata la copia per la consegna, da cui sono tolti.');
   parts.push(`Questi valori, e il codice fiscale che il sito ne calcola, sono riconosciuti in ogni forma; gli altri valori che somigliano a dati personali sono mascherati.`);
   return parts.join(' ');
 }

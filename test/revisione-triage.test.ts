@@ -75,9 +75,14 @@ test('revisione.csv: conferme automatiche precompilate, rapporto rivisto le dist
   assert.equal(readReviewRows(a)[1].verifica, 'da guardare');
   const r = await applyReview(a, { pdf: false });
   const html = readFileSync(r.html, 'utf8');
-  assert.match(html, /1 confermato da una persona, 1 ripetuto in tutte le ripetizioni \(\d su \d\) senza cautele sulla prova \(non guardati da una persona\), 1 escluso come falso positivo .*, 0 non verificati/);
+  // nessun riquadro di revisione: una frase neutra nella «Natura del documento», con gli esclusi
+  assert.doesNotMatch(html, /Rapporto rivisto\.|Rapporto non rivisto|non guardat|Non verificato|non verificat[oi]»/);
+  assert.match(html, /Prima della consegna ogni rilievo è stato esaminato sulle prove raccolte[^<]*1 segnalazione giudicata non fondata è elencata in fondo alla Parte B/);
   assert.doesNotMatch(html, /onfermat[oi] automaticamente/);
-  assert.match(html, /Revisione\.<\/strong> Ripetuto in 3 ripetizioni su 3, senza cautele sulla prova\. Non è stato guardato da una persona\./);
+  // la conferma automatica non produce testo; resta la nota scritta da una persona
+  assert.doesNotMatch(html, /Ripetuto in 3 ripetizioni su 3/);
+  assert.match(html, /Nota di revisione\.<\/strong> navigazione ripetuta/);
+  assert.doesNotMatch(html, /class="unverified">da confermare/);
   // esecuzione successiva: i giudizi della persona si riportano, le conferme automatiche si rifanno dal triage
   const b = run('2026-12-11_0900_cliente');
   const pre = writeReviewTemplate(b, findings, 'Cliente');

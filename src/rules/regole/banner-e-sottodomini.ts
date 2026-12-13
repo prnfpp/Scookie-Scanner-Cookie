@@ -103,15 +103,24 @@ export const sottodominiDisomogenei: Rule = {
       }));
       const signatures = new Set(profile.map((p) => `${p.banner}|${p.cmps.join(',')}`));
       if (signatures.size < 2) continue;
-      out.push({
-        site: domain,
-        scenario: null,
-        pageUrl: null,
-        headline: `I siti del dominio ${domain} non gestiscono il consenso nello stesso modo`,
-        description: `I siti del dominio ${domain} non gestiscono il consenso nello stesso modo.`,
-        details: profile.map((p) => `${p.site}: banner ${p.banner ? 'visibile' : 'non rilevato'}; CMP: ${p.cmps.join(', ') || 'nessuno'}`),
-        evidence: [],
-      });
+      // una scheda sola per il dominio, con i siti veri (non il dominio, che non è un indirizzo da aprire): il motore la
+      // riunisce dai casi di ciascun sito, con la riga del sito nei dettagli e le sue sessioni in «Dove»
+      const hostOfSite = (u: string) => (URL.canParse(u) ? new URL(u).hostname : u);
+      const what = (p: (typeof profile)[number]) => `${hostOfSite(p.site)} ${p.banner ? `mostra il banner${p.cmps.length ? ` (gestore ${p.cmps.join(', ')})` : ''}` : `non mostra alcun banner${p.cmps.length ? ` (gestore ${p.cmps.join(', ')} presente nella pagina)` : ''}`}`;
+      const description = `I siti del dominio ${domain} non gestiscono il consenso nello stesso modo: ${profile.map(what).join('; ')}. Chi passa da un sito all'altro trova quindi una gestione del consenso diversa.`;
+      for (const p of profile) {
+        const ss = bySite.get(p.site) ?? [];
+        out.push({
+          site: p.site,
+          scenario: null,
+          pageUrl: ss.find((s) => !s.manual && s.pages[0])?.pages[0] ?? ss[0]?.pages[0] ?? null,
+          groupKey: 'consenso-diverso',
+          headline: `I siti del dominio ${domain} non gestiscono il consenso nello stesso modo`,
+          description,
+          details: [`${p.site}: banner ${p.banner ? 'visibile' : 'non rilevato'}; CMP: ${p.cmps.join(', ') || 'nessuno'}`],
+          evidence: sessionEvidence(ss.find((s) => !s.manual) ?? ss[0], ['1-banner']).filter((e) => !e.file.endsWith('.har')),
+        });
+      }
     }
     for (const site of config.siti) {
       if (!site.cookiePolicy) continue;

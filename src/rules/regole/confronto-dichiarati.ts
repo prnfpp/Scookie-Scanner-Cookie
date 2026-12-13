@@ -75,8 +75,17 @@ export const dichiaratiNonOsservati: Rule = {
   defaultNorms: ['gdpr13'],
   evaluate({ comparison, declared, sessions }) {
     const out: RawFinding[] = [];
-    for (const [site, rows] of groupBy(comparison.filter((r) => r.status === 'dichiarato-non-osservato'), (r) => r.site)) {
-      const src = declared.find((d) => d.site === site)?.source ?? 'elenco dichiarato';
+    for (const [site, all] of groupBy(comparison.filter((r) => r.status === 'dichiarato-non-osservato'), (r) => r.site)) {
+      const d = declared.find((x) => x.site === site);
+      const src = d?.source ?? 'elenco dichiarato';
+      // elenco letto su una pagina di un altro sito (es. la cookie policy di www usata da un sito senza banner): le sue
+      // voci descrivono quel sito, non questo; contano solo quelle con il dominio di questo sito
+      const bare = (h: string) => h.replace(/^www\./, '');
+      const siteHost = bare(hostOf(site));
+      const policyHost = d?.policy?.url ? bare(hostOf(d.policy.url)) : siteHost;
+      const borrowed = policyHost !== siteHost && !/^CMP /.test(d?.source ?? '');
+      const rows = borrowed ? all.filter((r) => !!r.domain && bare(r.domain.replace(/^\./, '')) === siteHost) : all;
+      if (!rows.length) continue;
       const accepted = sessions.some((s) => s.site === site && s.scenario === 'accetta' && executedScenario(s));
       const where = accepted ? 'in nessuna sessione, compresa quella con "Accetta"' : 'in nessuna sessione (su questo sito non è stata eseguita un\'accettazione)';
       out.push({
@@ -84,7 +93,7 @@ export const dichiaratiNonOsservati: Rule = {
         scenario: null,
         pageUrl: null,
         groupKey: 'tutti',
-        description: `${rows.length === 1 ? "1 elemento dell'elenco dichiarato" : `${rows.length} elementi dell'elenco dichiarato`} (${src}) non ${rows.length === 1 ? 'è stato osservato' : 'sono stati osservati'} ${where}. Possono essere voci obsolete o legate a pagine non campionate.`,
+        description: `${rows.length === 1 ? "1 elemento dell'elenco dichiarato" : `${rows.length} elementi dell'elenco dichiarato`} (${src}${borrowed ? `, pagina di ${policyHost}: contate solo le voci con il dominio di ${siteHost}` : ''}) non ${rows.length === 1 ? 'è stato osservato' : 'sono stati osservati'} ${where}. Possono essere voci obsolete o legate a pagine non campionate.`,
         // L'elenco completo è nell'allegato confronto-dichiarati.csv: qui solo i primi, per leggibilità.
         details: [
           ...rows.slice(0, 15).map((r) => `${label(r)} — categoria dichiarata: ${r.declaredCategories.join(', ')}`),

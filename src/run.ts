@@ -33,7 +33,7 @@ import { registrableDomain } from './util/domains.js';
 import { maskTypedText, registerTypedValue, setRevealTypedData, setTestData, typedTestData, typedValuesFromUrl } from './util/pii.js';
 import { keepAwake } from './util/awake.js';
 import { hasSecretStep, recordedFills, undeclaredFills, type RecordedPath } from './browser/replay.js';
-import { findingScore } from './report/summary.js';
+import { alignCauseSeverity, findingScore } from './report/summary.js';
 import { consolidateByVendor } from './report/consolidate.js';
 import { applyTrackingRepeats } from './report/repeats.js';
 import type { ControlliResult } from './report/controlli.js';
@@ -1141,25 +1141,28 @@ async function finishRun(
         const ctx = { config, sessions: subset, blocked: blockedSessions, declared, comparison: comp, exit, discovery };
         return new Set(evaluateRules(ctx, norms, { merge: false }).map((f) => `${f.key}@${hostOf(f.site)}`));
       };
-      const seen = new Map<string, number>();
+      // per ogni fatto, le ripetizioni in cui compare (i fatti visti nella stessa ripetizione si leggono insieme)
+      const seen = new Map<string, Set<number>>();
+      const mark = (k: string, r: number) => seen.set(k, (seen.get(k) ?? new Set<number>()).add(r));
       if (reps > 1) {
         // Uno scenario con scelta in cui il banner non è comparso non ha eseguito la scelta: non conta tra le ripetizioni
         const counted = (s: SessionResult) => s.scenario === 'nessuna-azione' || s.interaction.outcome === 'eseguito' || s.interaction.bannerVisibleBefore;
-        for (let r = 1; r <= reps; r++) for (const k of rawKeys(validSessions.filter((s) => s.repeat === r && counted(s)))) seen.set(k, (seen.get(k) ?? 0) + 1);
+        for (let r = 1; r <= reps; r++) for (const k of rawKeys(validSessions.filter((s) => s.repeat === r && counted(s)))) mark(k, r);
       } else {
-        for (const k of rawKeys(validSessions.filter((s) => !s.manual || s.manual.repeated))) seen.set(k, 1);
+        for (const k of rawKeys(validSessions.filter((s) => !s.manual || s.manual.repeated))) mark(k, 1);
       }
       const manualKeys = manualSessions.length ? rawKeys(manualSessions) : new Set<string>();
       for (const f of findings) {
         if (!f.key) continue;
         const perSite = [...new Set(f.sites.map(hostOf))].map((host) => {
-          const n = seen.get(`${f.key}@${host}`) ?? 0;
+          const where = [...(seen.get(`${f.key}@${host}`) ?? [])].sort((a, b) => a - b);
+          const n = where.length;
           // non visto nelle sessioni automatiche: viene da una sessione manuale, fatta una volta sola
-          return n === 0 && manualKeys.has(`${f.key}@${host}`) ? { host, seen: 1, of: 1, manual: true } : { host, seen: Math.max(1, n), of: reps };
+          return n === 0 && manualKeys.has(`${f.key}@${host}`) ? { host, seen: 1, of: 1, manual: true } : { host, seen: Math.max(1, n), of: reps, ...(n && reps > 1 ? { in: where } : {}) };
         });
-        const best = perSite.filter((p) => !p.manual).sort((a, b) => b.seen - a.seen)[0];
+        const best = perSite.filter((p) => !p.manual).sort((a, b) => b.seen - a.seen)[0] as ((typeof perSite)[number] & { in?: number[] }) | undefined;
         if (!best && perSite.length) f.repeats = { seen: 1, of: 1, manual: true, perSite };
-        else if (best && reps > 1) f.repeats = { seen: best.seen, of: reps, perSite };
+        else if (best && reps > 1) f.repeats = { seen: best.seen, of: reps, ...(best.in ? { in: best.in } : {}), perSite };
         else if (best && perSite.some((p) => p.manual)) f.repeats = { seen: 1, of: 1, perSite };
       }
       // rilievi di tracciamento: stessa fonte della Mappa e dei fatti (repeatsFor), al livello di prova dichiarato
@@ -1173,6 +1176,8 @@ async function finishRun(
 
   // Una scheda per fornitore, con una sezione per momento (prima della scelta, dopo il rifiuto, dopo la X, dopo la revoca)
   if (config.report.raggruppaPerFornitore) findings.splice(0, findings.length, ...consolidateByVendor(findings));
+  // una categoria «sempre attiva» che spiega i tracciamenti senza consenso non ha priorità più bassa di quelli
+  alignCauseSeverity(findings);
   // Ordine delle schede: gravità, poi forza della prova e ripetibilità
   findings.sort((a, b) => SEV_ORDER.indexOf(a.severity) - SEV_ORDER.indexOf(b.severity) || findingScore(b) - findingScore(a));
   findings.forEach((f, i) => {

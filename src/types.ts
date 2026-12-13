@@ -407,6 +407,8 @@ export interface NormRef {
 export interface Repeats {
   seen: number;
   of: number;
+  /** Numeri delle ripetizioni automatiche (1…N) in cui il fatto compare, quando noti: i fatti visti nella stessa ripetizione si leggono insieme. */
+  in?: number[];
   manual?: boolean;
   /**
    * Livello di prova a cui si riferisce il conteggio (calcolato con repeatsFor per le regole di tracciamento): una
@@ -469,6 +471,15 @@ export interface Finding {
    */
   parts?: Finding[];
 }
+
+/**
+ * Visita a cui appartiene una sessione: una navigazione divisa tra due siti (scelta su www, modulo su app) è una sola
+ * visita, con una parte per sito. I conteggi delle sessioni contano le visite.
+ */
+export const visitOf = (s: { id: string; attributedFrom?: { session: string } }): string => s.attributedFrom?.session ?? s.id;
+
+/** Numero di visite (sessioni contate una volta anche se divise tra siti). */
+export const visitCount = (ss: { id: string; attributedFrom?: { session: string } }[]): number => new Set(ss.map(visitOf)).size;
 
 /**
  * Navigazione manuale probabilmente incompleta: una sola pagina, oppure pochissime pagine in pochi secondi. Conta

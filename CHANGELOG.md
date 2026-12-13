@@ -2,6 +2,34 @@
 
 ## Non rilasciato
 
+- **Rapporto rivisto senza correzioni a mano prima della consegna.**
+  - **Revisione**: niente più riquadri gialli. In copertina il rapporto rivisto ha una frase neutra nella «Natura del
+    documento» («Prima della consegna ogni rilievo è stato esaminato sulle prove raccolte…», con gli esclusi); nelle
+    schede resta solo la nota scritta da una persona (senza il rimando interno «da revisione …»). Le conferme
+    automatiche del triage non producono testo. Esito vuoto o «da verificare»: etichetta discreta «da confermare» sulla
+    scheda e sul fatto della Parte A. Il riquadro «Rapporto non rivisto» resta.
+  - **Fatti con la stessa causa**: i dati dei moduli a terzi sono un fatto solo, con il titolo che distingue i momenti
+    («Meta e Google dopo il rifiuto; TikTok solo dopo l'accettazione»); la «Solidità» dice la ripetibilità per fornitore.
+    I fatti visti in una sola ripetizione, la stessa, sullo stesso sito sono uniti in un fatto con priorità al massimo
+    media: le ripetizioni registrano ora in quali ripetizioni si osserva un fatto (`repeats.in`); per le rilevazioni
+    precedenti si ricava dalla sessione della prova.
+  - **Priorità coerenti**: la scheda «Strumenti di … in una categoria dichiarata sempre attiva» sale alla priorità dei
+    rilievi sugli stessi strumenti attivi senza consenso, che spiega (anche nel rapporto rivisto di rilevazioni già fatte).
+  - **Conteggio delle sessioni**: una navigazione divisa tra due siti (scelta su www, modulo su app) conta una volta, nel
+    KPI, nella Parte A e in «Come si contano le sessioni», con la nota che compare su entrambi i siti. Gli scenari non
+    applicabili sono dichiarati nel conteggio; le ripetizioni fatte a mano (percorso non rigiocabile) sono dette come tali.
+  - **Termini interni** (`adattatore:onetrust`, `scenari.saltaSenzaBanner`, `uaNormale`, `pagineExtra`, comando
+    "consegna", «elenco curato Scookie») sostituiti da parole comuni nel testo del rapporto; i controlli di coerenza
+    avvisano se ne compare uno.
+  - **Schede**: «Gestione del consenso diversa tra sottodomini» indica i siti veri (passi per aprirli e confrontarli,
+    «Dove» compilato); «Elementi dichiarati ma non osservati» non conta per un sito le voci della cookie policy di un
+    altro sito.
+  - **Impronta delle prove**: esclusi tutti i `report*.html` e `report*.pdf`, come dice il testo della regola (prima
+    solo i quattro nomi scritti dallo strumento; le impronte delle rilevazioni esistenti non cambiano).
+  - **Controllo del tono**: ignora i testi del sito riportati anche senza «» (descrizioni delle categorie lette nel
+    centro preferenze, anche accorciate) e quelli tra virgolette tipografiche. Corretto un difetto: con le lettere
+    accentate le parole «è necessario», «è opportuno», «conformità» non venivano mai segnalate.
+
 - **Rapporto pronto per la consegna al DPO e al cliente.**
   - **Prima pagina con le risposte in breve**: per ogni sito, tracciamenti attivi prima della scelta, dopo il rifiuto e
     dopo la revoca (con i fornitori e le ripetizioni, collegati alle schede), dati inseriti nei moduli inviati a terzi, e

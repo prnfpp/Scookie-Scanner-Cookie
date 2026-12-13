@@ -623,6 +623,8 @@ export interface RepeatsInfo {
   /** Ripetizioni automatiche in cui compare il livello `level` (o più forte), su quelle eseguite. */
   seen: number;
   of: number;
+  /** Numeri delle ripetizioni in cui compare il livello (1…N), in ordine. */
+  seenIn: number[];
   /** Sessioni automatiche con il livello, su quelle del momento. */
   sessions: { n: number; m: number };
   /** Livello di prova a cui si riferisce il conteggio: quello richiesto o, senza richiesta, il più forte osservato. */
@@ -679,6 +681,7 @@ export function repeatsFor(
   return {
     seen,
     of,
+    seenIn: [...new Set(hit.map((x) => rep(x.s)))].sort((a, b) => a - b),
     sessions: { n: hit.length, m: auto.length },
     level,
     autoLevel,

@@ -1,6 +1,8 @@
 import { executedScenario, LEVEL_RANK, repeatsFor, RULE_MOMENT, type EvidenceLevel } from '../rules/helpers.js';
 import type { ComparisonRow, DeclaredSet, Finding, SessionResult } from '../types.js';
+import { visitCount } from '../types.js';
 import { firstLayerOf } from './banner-layer.js';
+import { INTERNAL_TERMS } from './client-text.js';
 import { itemPhrase, solidityItems, type MatrixCell, type MatrixRow, type Quadro, type SolidityItem } from './quadro.js';
 import { companyKey, vendorKey } from './summary.js';
 
@@ -64,23 +66,54 @@ const flat = (fs: Finding[]) => fs.flatMap((f) => [f, ...(f.parts ?? [])]);
 // --- tono ---------------------------------------------------------------------------------------------------------
 
 /** Parole di giudizio (conformità, illiceità, gravità) e di consiglio (cosa fare) che il rapporto non deve usare. */
+//
+// Confini di parola validi anche per le lettere accentate: \b di JavaScript conosce solo [A-Za-z0-9_], quindi
+// «è necessario» e «conformità» non venivano mai trovate. B = inizio di parola, E = fine di parola, L = lettera.
+const B = String.raw`(?<![\p{L}\p{N}_])`;
+const E = String.raw`(?![\p{L}\p{N}_])`;
+const L = String.raw`[\p{L}\p{N}_]`;
+const re = (source: string) => new RegExp(source, 'iu');
 const TONE: [RegExp, string][] = [
-  [/\bnon\s+conform\w*/i, 'giudizio di conformità'],
-  [/\b(?:violazion\w*|violan\w*|violat\w*|illecit\w*|illegittim\w*|inadempien\w*|sanzion\w*|colpa\w*|negligen\w*|scorrett\w*|irregolar\w*|inaccettabil\w*)\b/i, 'giudizio'],
-  [/\b(?:grave|gravi|gravissim\w*|rischios\w*)\b/i, 'giudizio di gravità'],
-  [/\b(?:si\s+raccomanda|raccomandiamo|si\s+consiglia|consigliamo|suggeriamo|si\s+suggerisce|è\s+necessario|è\s+opportuno|sarebbe\s+opportuno|occorre|bisogna|si\s+deve|si\s+dovrebbe|andrebbe|dovrebbe\w*|deve\s+potersi|devono)\b/i, 'consiglio o prescrizione'],
+  [re(`${B}non\\s+conform${L}*`), 'giudizio di conformità'],
+  [re(`${B}(?:violazion${L}*|violan${L}*|violat${L}*|illecit${L}*|illegittim${L}*|inadempien${L}*|sanzion${L}*|colpa${L}*|negligen${L}*|scorrett${L}*|irregolar${L}*|inaccettabil${L}*)${E}`), 'giudizio'],
+  [re(`${B}(?:grave|gravi|gravissim${L}*|rischios${L}*)${E}`), 'giudizio di gravità'],
+  [
+    re(`${B}(?:si\\s+raccomanda|raccomandiamo|si\\s+consiglia|consigliamo|suggeriamo|si\\s+suggerisce|è\\s+necessario|è\\s+opportuno|sarebbe\\s+opportuno|occorre|bisogna|si\\s+deve|si\\s+dovrebbe|andrebbe|dovrebbe${L}*|deve\\s+potersi|devono)${E}`),
+    'consiglio o prescrizione',
+  ],
   // "conformità" ammessa solo nelle negazioni dichiarative ("non una valutazione di conformità", "né valutazioni di conformità")
-  [/(?<!(?:non|né)\s(?:\w+\s){0,4})\b(?:conforme|conformità)\b/i, 'giudizio di conformità'],
+  // (nella negazione le parole intermedie sono solo [A-Za-z0-9_], come prima: «non è conforme» resta un giudizio)
+  [re(`(?<!(?:non|né)\\s(?:\\w+\\s){0,4})${B}(?:conforme|conformità)${E}`), 'giudizio di conformità'],
 ];
 
 /** Frasi di tono che spiegano la natura del documento (negano il giudizio): non sono giudizi. */
 const DISCLAIMER = /(?:non\s+(?:contiene|è|valuta|indica|esprime)[^.]*?(?:conformità|correttiv\w+|correzion\w+|giudizi\w*))|(?:né\s+indicazioni\s+correttive)/gi;
 
-/** Citazioni testuali del sito tra «»: sono parole del sito, non del rapporto. */
-const QUOTE = /«[^»]*»/g;
+/** Citazioni testuali del sito tra «» o tra virgolette tipografiche: sono parole del sito, non del rapporto. */
+const QUOTE = /«[^»]*»|“[^”]*”/g;
 
-export function lintTone(text: string): { frase: string; motivo: string }[] {
-  const clean = text.replace(QUOTE, ' ').replace(DISCLAIMER, ' ');
+const norm = (t: string) => t.replace(/\s+/g, ' ');
+
+/**
+ * Testi del sito riportati nel rapporto (es. la descrizione di una categoria nel centro preferenze), da ignorare anche
+ * quando non sono tra «»: dove il testo del rapporto riprende l'inizio di un testo del sito (almeno 40 caratteri), si
+ * toglie tutta la parte in comune, anche se il rapporto l'ha accorciata.
+ */
+function withoutSiteTexts(text: string, siteTexts: string[]): string {
+  let out = text;
+  for (const site of [...new Set(siteTexts.map((x) => norm(x).trim()).filter((x) => x.length >= 40))]) {
+    const head = site.slice(0, 40);
+    for (let at = out.indexOf(head); at >= 0; at = out.indexOf(head, at + 1)) {
+      let n = 40;
+      while (n < site.length && at + n < out.length && out[at + n] === site[n]) n++;
+      out = `${out.slice(0, at)} ${out.slice(at + n)}`;
+    }
+  }
+  return out;
+}
+
+export function lintTone(text: string, siteTexts: string[] = []): { frase: string; motivo: string }[] {
+  const clean = withoutSiteTexts(norm(text), siteTexts).replace(QUOTE, ' ').replace(DISCLAIMER, ' ');
   const out: { frase: string; motivo: string }[] = [];
   for (const [re, motivo] of TONE) {
     const m = re.exec(clean);
@@ -166,7 +199,8 @@ export function runChecks(i: ControlliInput): ControlliResult {
       }
     }
   }
-  const validCount = i.sessions.filter((s) => !s.blocked && !s.unreachable).length;
+  // visite: una navigazione divisa tra due siti conta una volta, come nel rapporto
+  const validCount = visitCount(i.sessions.filter((s) => !s.blocked && !s.unreachable));
   const sv = /Sessioni valide: (\d+)/.exec(text);
   if (sv) {
     eseguiti++;
@@ -314,10 +348,17 @@ export function runChecks(i: ControlliInput): ControlliResult {
     ['Parte A', a >= 0 ? text.slice(a, b > a ? b : undefined) : ''],
     ...all.flatMap((f): [string, string][] => [[f.id, `${f.headline ?? ''}. ${f.description}`]]),
   ];
+  // testi del sito riportati nelle schede (descrizioni delle categorie lette nel centro preferenze)
+  const siteTexts = (i.declared ?? []).flatMap((d) => d.items.map((x) => x.categoryText ?? '')).filter(Boolean);
   for (const [where, t] of sections) {
     eseguiti++;
-    for (const h of lintTone(t)) avvisi.push({ id: 'tono', livello: 'avviso', messaggio: `${where}: ${h.motivo} — «${h.frase}»` });
+    for (const h of lintTone(t, siteTexts)) avvisi.push({ id: 'tono', livello: 'avviso', messaggio: `${where}: ${h.motivo} — «${h.frase}»` });
   }
+
+  // termini interni dello strumento (adattatori, opzioni, comandi) nel testo per il cliente
+  eseguiti++;
+  const internal = INTERNAL_TERMS.exec(text);
+  if (internal) avvisi.push({ id: 'termini-interni', livello: 'avviso', messaggio: `Termine interno dello strumento nel testo del rapporto: «${internal[0]}»` });
 
   return { eseguiti, errori, avvisi };
 }

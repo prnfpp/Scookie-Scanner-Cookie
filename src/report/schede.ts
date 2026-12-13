@@ -98,7 +98,10 @@ export function reproduction(f: Finding, ctx: SchedaCtx): { steps: string[]; coo
   const manual = !!f.repeats?.manual;
   const steps: string[] = [`Apri un profilo di browser nuovo e vuoto (finestra anonima o profilo temporaneo, senza estensioni; la rilevazione è stata fatta con ${ctx.browserVersion}, va bene un Chrome o Chromium recente)${ctx.exitCountry ? `, con uscita di rete nel paese ${ctx.exitCountry}` : ''}.`];
   steps.push('Apri gli strumenti per sviluppatori (F12): Network con «Preserve log» e cache disattivata; tieni aperta anche Application → Cookies.');
-  steps.push(`Vai a ${start}.`);
+  // gestione del consenso diversa tra siti dello stesso dominio: si aprono tutti i siti e si confrontano i banner
+  const compareSites = f.ruleId === 'sottodomini-disomogenei' && (f.sites?.length ?? 0) > 1;
+  const startOf = (site: string) => ctx.sessions.find((s) => valid(s) && s.site === site && !s.manual && s.pages[0])?.pages[0] ?? site;
+  steps.push(compareSites ? `Vai a ${f.sites.map(startOf).join(', poi in una nuova finestra anonima a ')}.` : `Vai a ${start}.`);
   const wait = `Attendi la fine del caricamento e ${p.attesaDopoCaricamento} ms${p.scroll ? `; scorri fino in fondo alla pagina e attendi altri ${p.attesaDopoScroll} ms` : ''}.`;
   const after = `Dopo la scelta attendi ${p.attesaDopoScelta} ms, ricarica la pagina di partenza e visita le stesse pagine, fino a ${config.scenari.pagineDopoScelta}.`;
   switch (scenario) {
@@ -127,7 +130,11 @@ export function reproduction(f: Finding, ctx: SchedaCtx): { steps: string[]; coo
       break;
     }
     default:
-      steps.push('Ripeti la sequenza dello scenario indicato nella sezione «Dove».');
+      steps.push(
+        compareSites
+          ? 'Non toccare il banner: su ciascun sito guarda se compare il banner e quale gestore del consenso lo mostra (nome nel banner o, in Application → Cookies, il cookie del gestore).'
+          : 'Ripeti la sequenza dello scenario indicato nella sezione «Dove».',
+      );
   }
   if (f.ruleId === 'dati-personali-a-terzi') {
     const form = f.pageUrl ? ` (nella rilevazione: ${trunc(f.pageUrl, 110)})` : '';

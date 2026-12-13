@@ -208,7 +208,8 @@ function mergeAcrossSites(list: (Omit<Finding, 'id'> & { groupKey?: string })[])
       site: multi ? `${registrableDomain(hosts[0])} (${hosts.join(', ')})` : first.site,
       sites,
       severity: ORDER[Math.min(...g.map((f) => ORDER.indexOf(f.severity)))],
-      description: !multi
+      // un testo uguale per tutti i siti (che li nomina già tutti) resta com'è
+      description: !multi || (new Set(perHost.map(({ f }) => f.description)).size === 1 && hosts.every((h) => first.description.includes(h)))
         ? first.description
         : describePerHost
           ? perHost.map(({ host, f }) => `${host}: ${f.description}`).join(' ')

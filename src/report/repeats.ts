@@ -32,11 +32,11 @@ export function applyTrackingRepeats(findings: Finding[], sessions: SessionResul
       if (r.manualOnly) return { host, seen: 1, of: 1, manual: true, level, ...cm, ...(r.autoLevel && r.of ? { auto: { level: r.autoLevel, seen: r.autoSeen, of: r.of } } : {}) };
       // identificativo meno ripetuto dei dati inviati: si dicono entrambi (es. cookie 1/3, invii Consent Mode 3/3)
       const also = level === 'identificativo' && r.dataSeen > r.seen ? { also: { level: 'raccolta' as const, seen: r.dataSeen, of: r.of, ...(r.dataConsentModeOnly ? { consentModeOnly: true } : {}) } } : {};
-      return { host, seen: r.seen, of: Math.max(1, r.of), level, ...cm, ...also };
+      return { host, seen: r.seen, of: Math.max(1, r.of), ...(r.seenIn.length ? { in: r.seenIn } : {}), level, ...cm, ...also };
     });
     const best = [...perSite].filter((p) => !p.manual).sort((a, b) => b.seen / b.of - a.seen / a.of)[0];
     const cm = perSite.every((p) => p.consentModeOnly) ? { consentModeOnly: true } : {};
-    f.repeats = best ? { seen: best.seen, of: best.of, level: f.evidenceLevel, ...cm, perSite } : { seen: 1, of: 1, manual: true, level: f.evidenceLevel, ...cm, perSite };
+    f.repeats = best ? { seen: best.seen, of: best.of, ...(best.in ? { in: best.in } : {}), level: f.evidenceLevel, ...cm, perSite } : { seen: 1, of: 1, manual: true, level: f.evidenceLevel, ...cm, perSite };
   }
 }
 

@@ -239,8 +239,18 @@ function solidityText(fs: Finding[]): string {
     const sites = r.perSite ?? [];
     return sites.length > 1 && new Set(sites.map(one)).size > 1 ? sites.map((p) => `su ${p.host}: ${one(p)}`).join('; ') : one(r);
   };
-  const reps = [...new Set(fs.filter((f) => f.repeats).map((f) => text(f.repeats!)))];
-  const parts: string[] = [reps.length ? `osservato ${reps.length === 1 && !reps[0].startsWith('su ') ? `in ${reps[0]}` : reps.join(' · ')}` : 'ripetibilità non determinata'];
+  const withReps = fs.filter((f) => f.repeats);
+  const reps = [...new Set(withReps.map((f) => text(f.repeats!)))];
+  // ripetibilità diverse tra le schede: si dice per chi (fornitore o scheda), mai «tutte e 3 · 2 delle 3» senza soggetto
+  const who = (f: Finding) => (f.subjects?.[0] ? vendorKey(f.subjects[0]) : f.id);
+  const phrase = (t: string) => (t.startsWith('su ') ? t : `in ${t}`);
+  const byWho = new Map<string, Set<string>>();
+  for (const f of withReps) byWho.set(who(f), (byWho.get(who(f)) ?? new Set<string>()).add(text(f.repeats!)));
+  const repText =
+    reps.length === 1
+      ? `osservato ${phrase(reps[0])}`
+      : `osservato: ${[...byWho].map(([w, ts]) => `${w} ${[...ts].map(phrase).join(' e ')}`).join('; ')}`;
+  const parts: string[] = [reps.length ? repText : 'ripetibilità non determinata'];
   const levels = fs.map((f) => f.evidenceLevel).filter(Boolean);
   const kinds = new Set(levels);
   // livelli diversi tra le schede: non si dichiara il più forte per tutte
@@ -362,7 +372,13 @@ export function buildQuadro(i: QuadroInput): Quadro {
 
   // 4. Fatti principali: i punti della sintesi per causa, con lo stesso schema
   // tutti i punti della sintesi, per esteso: il rapporto è completo, nessun fatto resta fuori dalla Parte A
-  const items = summaryItems(i.findings);
+  // ripetizione di un fatto visto una sola volta, per le rilevazioni che non la registrano: quella della sessione della prova
+  const repetitionOf = (f: Finding) => {
+    const id = typeof f.requestExcerpt?.sessione === 'string' ? f.requestExcerpt.sessione : /HAR sessione (\S+)/.exec(f.evidence.find((e) => /^HAR sessione /.test(e.label))?.label ?? '')?.[1];
+    const s = id ? sessions.find((x) => x.id === id) : undefined;
+    return s && !s.manual ? (s.repeat ?? 1) : undefined;
+  };
+  const items = summaryItems(i.findings, { repetitionOf });
   const fatti: Fact[] = items.map((it, k) => {
     // solo le sezioni dei momenti del fatto: la scheda di un fornitore può contenerne di altri momenti
     // solo i rilievi scelti per il punto: non le altre sezioni (strumenti, momenti) della scheda che li contiene

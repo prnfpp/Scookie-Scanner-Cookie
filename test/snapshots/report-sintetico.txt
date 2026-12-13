@@ -197,12 +197,12 @@ Tabella delle regole e delle norme norme.yaml Pagine e percorsi campionati https
 I fatti osservati su queste pagine sono attribuiti a questo sito.
 Come si contano le sessioni Una sessione è una visita fatta con un profilo di browser nuovo e vuoto (nessun cookie, nessun archivio locale), in un solo scenario, da cui si ricavano cookie, richieste di rete e screenshot.
 Le sessioni sono 9 valide: 9 automatiche.
-Scenario "nessuna-azione" (3 sessioni): una sessione per ogni pagina del campione e per ogni ripetizione, quindi per sito www.x.test: 3 sessioni (1 pagina).
+Scenario "nessuna-azione" (3 sessioni): una sessione automatica per ogni pagina del campione e per ogni ripetizione, quindi per sito www.x.test: 3 sessioni (1 pagina).
 Il banner non viene toccato: è lo stato di chi arriva e non sceglie.
 Scenari con scelta (6 sessioni: rifiuta 3, accetta 3): in modalità "percorso" una sessione automatica per sito, scenario e ripetizione; le sessioni manuali (navigazione guidata dall'operatore) sono in più.
 Comprende la pagina di partenza, la scelta sul banner e le pagine visitate dopo la scelta (fino a 3).
 Ripetizioni : ogni scenario è eseguito una volta.
-Le sessioni manuali non si ripetono, salvo percorsi registrati che si rigiocano in automatico.
+Le navigazioni manuali si fanno una volta, salvo i percorsi registrati che si rigiocano in automatico.
 Una sessione ripetuta per un errore (banner non comparso, connessione caduta) conta una volta: l'originale resta nei dati ( sessioniScartate ).
 Interazione con il banner Per ogni sito e scenario: gestori del consenso riconosciuti, metodo che ha eseguito la scelta (selettori indicati, adattatore del gestore, riconoscimento dei testi, API del gestore) e verifica dello stato del consenso registrato dopo la scelta.
 Una riga per sito e scenario; tra parentesi il numero di sessioni con quel valore.
@@ -218,7 +218,7 @@ Aree riservate: le pagine che richiedono un accesso (area clienti, account) non 
 Variabilità: ogni sessione parte da un profilo browser pulito.
 Il risultato può variare con test A/B, aste pubblicitarie, geolocalizzazione, configurazioni del gestore del consenso diverse per paese e modifiche del sito nel tempo; la ripetibilità indicata in ogni rilievo misura questa variabilità nelle esecuzioni fatte.
 Assenza di rilievi: un rilievo trovato ha le sue prove, ma l'assenza di rilievi non esclude tracciamenti attivati più tardi del tempo di osservazione indicato nel protocollo (timer, script caricati con ritardo), solo da interazioni non simulate (clic su contenuti, digitazione, video) o diversi per i browser automatizzati, che alcuni siti riconoscono e trattano diversamente da un visitatore.
-Per quest'ultimo caso serve un'esecuzione di controllo con l'opzione uaNormale (appendice «Metodo e perimetro», riga "User agent").
+Per quest'ultimo caso serve un'esecuzione di controllo con un browser che non si dichiara automatizzato (appendice «Metodo e perimetro», riga "User agent").
 Tracciamento lato server: se il sito invia dati a un proprio endpoint (es. /g/collect su un sottodominio proprio), i destinatari finali non sono visibili dal browser.
 Classificazione: cookie e domini sono classificati con Open Cookie Database e un elenco di domini curato; gli elementi "non classificati" sono elencati e vanno valutati caso per caso.
 Paese di uscita: rilevato una volta all'avvio tramite un servizio esterno; la geolocalizzazione per IP può essere imprecisa.

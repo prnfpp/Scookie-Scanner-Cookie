@@ -13,6 +13,7 @@ import { emitReports } from './emit.js';
 import { findingKey, type ReportInput, type ReviewEntry, type ReviewOutcome } from './html.js';
 import { evidenceFingerprint } from './impronta.js';
 import { autoNote, isAutoNote, triage } from './triage.js';
+import { alignCauseSeverity } from './summary.js';
 
 export const REVIEW_FILE = 'revisione.csv';
 /**
@@ -227,7 +228,8 @@ export async function applyReview(runDir: string, opts: { pdf?: boolean } = {}):
     sessions: dati.sessions,
     declared: dati.declared,
     comparison: dati.comparison,
-    findings: dati.findings,
+    // rilevazioni precedenti: la scheda-causa non resta sotto le schede che ne derivano (stessa regola della rilevazione)
+    findings: alignCauseSeverity(dati.findings),
     attributionNotes: dati.noteAttribuzione,
     typedData: dati.datiDigitati,
     files: m.file.filter((f) => f.path.startsWith('evidenze/')),
