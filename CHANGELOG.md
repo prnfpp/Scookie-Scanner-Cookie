@@ -2,6 +2,16 @@
 
 ## Non rilasciato
 
+- **Correzioni dalla rilettura del rapporto conte.it (13/12/2026).**
+  - **Come riprodurlo, per i fatti visti solo a mano** (dati dei moduli): i passi partono dalla pagina dove è stata fatta la
+    scelta (può essere un altro sito del dominio), portano al modulo con l'istruzione data all'operatore e non chiedono di
+    ricaricare. «Dove» elenca solo le sessioni in cui i dati, o il cookie con il dato, sono stati visti.
+  - **Sole risorse scaricate**: il titolo della scheda per fornitore e la sezione dopo la revoca non dicono «attivo».
+  - **Dopo la revoca**: se dalle pagine visitate dopo non parte nulla, il titolo dice «sulla pagina in cui si è revocato»;
+    l'esempio di una registrazione della sessione è una richiesta di registrazione.
+  - Testi: «invio di dati a strumenti pubblicitari», «Meta (Facebook)», titolo sugli strumenti in categoria sempre attiva,
+    «1 altra origine», nota sugli screenshot non usati come prova.
+
 - **Momento della scelta e della revoca segnato subito prima del clic.**
   - **Revoca**: il momento era segnato prima di cercare il comando, alcuni secondi prima del clic. Un cookie aggiornato in
     quell'intervallo, con il consenso ancora valido, risultava «riscritto dopo la revoca» con priorità alta. Ora cookie e

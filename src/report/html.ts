@@ -511,7 +511,7 @@ ${findings.some((f) => (f.sites?.length ?? 1) > 1) ? `<p class="muted">Una sched
     // senza banner sul sito la prima immagine mostra solo la pagina all'arrivo
     const shotText = (e: Finding['evidence'][number]) => (e.label === '1-banner' && (bannerless.has(p.site) || [...bannerless].some((x) => e.file.includes(`_${host(x)}_`))) ? "la pagina all'arrivo: nessun banner" : (SHOT_TEXT[e.label] ?? e.label));
     const cap = (e: Finding['evidence'][number]) => `${esc(shotText(e))} — <code>${esc(e.file)}</code>${hashes.get(e.file) ? ` · SHA-256 ${esc(hashes.get(e.file)!.slice(0, 16))}…` : ''}`;
-    return `${images.length ? `<div class="shots">${images.map((e) => `<figure><img src="${esc(e.file)}" alt="${esc(shotText(e))}"><figcaption>${cap(e)}</figcaption></figure>`).join('')}</div><p class="muted">${esc(note.trim())}</p>` : ''}${rest.length ? `<p class="muted">Altri screenshot equivalenti (altre ripetizioni o già riportati sopra), non ripetuti: ${rest.map((e) => `<code>${esc(e.file)}</code>`).join(', ')}.</p>` : ''}${blank.length ? `<p class="muted">Non riportati come prova, perché identici (stessa impronta) a quelli di sessioni con scelte diverse e quindi privi dello stato della pagina: ${blank.map((e) => `<code>${esc(e.file)}</code>`).join(', ')}.</p>` : ''}`;
+    return `${images.length ? `<div class="shots">${images.map((e) => `<figure><img src="${esc(e.file)}" alt="${esc(shotText(e))}"><figcaption>${cap(e)}</figcaption></figure>`).join('')}</div><p class="muted">${esc(note.trim())}</p>` : ''}${rest.length ? `<p class="muted">Altri screenshot equivalenti (altre ripetizioni o già riportati sopra), non ripetuti: ${rest.map((e) => `<code>${esc(e.file)}</code>`).join(', ')}.</p>` : ''}${blank.length ? `<p class="muted">Screenshot di fine percorso non usati come prova: sono identici (stessa impronta) in sessioni con scelte diverse, quindi non mostrano quale scelta è stata fatta: ${blank.map((e) => `<code>${esc(e.file)}</code>`).join(', ')}.</p>` : ''}`;
   };
   /** I file HAR sono citati senza estensione di compressione: il file in cartella è .har.gz. */
   const realPath = (file: string) => (hashes.has(file) ? file : hashes.has(`${file}.gz`) ? `${file}.gz` : file);
@@ -521,7 +521,7 @@ ${findings.some((f) => (f.sites?.length ?? 1) > 1) ? `<p class="muted">Una sched
   };
   /** Siti a cui si riferisce una sezione: le righe dello stesso momento su siti diversi devono dire quale sito. */
   const partHosts = (p: Finding) => [...new Set((p.sites?.length ? p.sites : [p.site]).map(host))].join(', ');
-  const idList = (ids: string[]) => (ids.length > 6 ? `${ids.slice(0, 6).join(', ')} e altre ${ids.length - 6}` : ids.join(', '));
+  const idList = (ids: string[]) => (ids.length > 7 ? `${ids.slice(0, 6).join(', ')} e altre ${ids.length - 6}` : ids.join(', '));
   // nella versione interattiva le prove (la parte più lunga) sono ripiegate; nel rapporto e nel PDF restano aperte
   const sec = (n: number, title: string, body: string) =>
     r.interactive && n === 6 ? `<details class="sec"><summary><h4>${n}. ${title}</h4></summary>${body}</details>` : `<div class="sec"><h4>${n}. ${title}</h4>${body}</div>`;

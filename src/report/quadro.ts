@@ -221,12 +221,14 @@ function solidityText(fs: Finding[]): string {
     }
     const perTool = tools.map((tool) => {
       const mine = items.filter((x) => x.tool === tool);
-      if (new Set(mine.map(itemPhrase)).size === 1) return `${tool}: ${itemPhrase(mine[0])}`;
+      // nel testo il nome è quello dei titoli; il confronto tra voci resta sul nome della classificazione
+      const name = tool === 'Facebook' ? 'Meta (Facebook)' : tool;
+      if (new Set(mine.map(itemPhrase)).size === 1) return `${name}: ${itemPhrase(mine[0])}`;
       const moments = [...new Set(mine.map((x) => x.moment))];
       const bySite = (at: SolidityItem[]) => `(${at.map((x) => `${x.site}: ${itemPhrase(x)}`).join('; ')})`;
       // un solo momento (lo dice già il fatto): i siti tra parentesi; più momenti: momento per momento
-      if (moments.length === 1) return `${tool} ${bySite(mine)}`;
-      return `${tool}: ${moments
+      if (moments.length === 1) return `${name} ${bySite(mine)}`;
+      return `${name}: ${moments
         .map((m) => {
           const at = mine.filter((x) => x.moment === m);
           return new Set(at.map(itemPhrase)).size === 1 ? `${m} ${itemPhrase(at[0])}` : `${m} ${bySite(at)}`;

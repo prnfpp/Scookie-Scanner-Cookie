@@ -21,6 +21,15 @@ const STRENGTH = ['', 'risorsa', 'raccolta', 'identificativo'];
 export const VENDOR_RULE = 'tracciamenti-fornitore';
 export const VENDOR_RULE_TITLE = 'Tracciamenti dello stesso fornitore in più momenti';
 
+/** Titolo della scheda per fornitore: «attivo» solo nei momenti con invio di dati o identificativi, non con le sole risorse scaricate. */
+function momentsHeadline(parts: Finding[]): string {
+  const low = (xs: Finding[]) => [...new Set(xs.map(momentLabel))].map((m) => m.charAt(0).toLowerCase() + m.slice(1));
+  const active = low(parts.filter((p) => p.evidenceLevel !== 'risorsa'));
+  const only = low(parts).filter((m) => !active.includes(m));
+  if (!active.length) return `scaricato ${listIt(only)}, senza dati inviati`;
+  return `attivo ${listIt(active)}${only.length ? `; solo risorse scaricate ${listIt(only)}` : ''}`;
+}
+
 /** Momento di un rilievo, per titolo di sezione: senza banner "prima della scelta" non ha senso. */
 export function momentLabel(f: Finding): string {
   const m = MOMENT.get(f.ruleId) ?? f.ruleTitle;
@@ -85,7 +94,7 @@ export function consolidateByVendor(findings: Finding[]): Finding[] {
       sites,
       scenario: null,
       pageUrl: best.pageUrl,
-      headline: `${vendor}${tools.length > 1 ? ` (${listIt(tools)})` : ''} attivo ${listIt(momentsText)}`,
+      headline: `${vendor}${tools.length > 1 ? ` (${listIt(tools)})` : ''} ${momentsHeadline(parts)}`,
       description:
         `${vendor}${tools.length > 1 ? ` (${nTools(tools.length)}: ${listIt(tools)})` : ''} è osservato in ${moments.length === 1 ? '1 momento' : `${moments.length} momenti`}: ${listIt(momentsText)}. ` +
         `Ogni momento${tools.length > 1 ? ' e ogni strumento' : ''} è descritto qui sotto con le sue prove e la sua priorità; la priorità della scheda è la più alta.`,
