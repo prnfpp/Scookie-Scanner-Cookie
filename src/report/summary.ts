@@ -177,7 +177,8 @@ function vendors(fs: Finding[]): string {
       const notes = [...new Set(list.map(consentNote))];
       // precisazione sul fornitore uguale in tutte le sue schede (es. Matomo "di prima parte, senza cookie")
       const sub = [...new Set(list.map((f) => f.subjectNote))];
-      const v2 = sub.length === 1 && sub[0] ? `${v} ${sub[0]}` : v;
+      const name = v === 'Facebook' ? 'Meta (Facebook)' : v;
+      const v2 = sub.length === 1 && sub[0] ? `${name} ${sub[0]}` : name;
       return notes.length === 1 && notes[0] ? `${v2} (${notes[0]})` : v2;
     }),
   );
@@ -275,7 +276,7 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
       // gli elementi che compaiono solo dopo il consenso dicono il contrario di "attivi senza consenso": restano nelle
       // loro schede ma non sono citati da questo punto
       const shownAlways = always.filter((f) => f.ruleId !== 'tecnico-solo-dopo-consenso');
-      const alwaysItem = item(`Strumenti dichiarati tecnici e "sempre attivi" ma ${kindsText(shownAlways)} (${listIt(names)})${phases.length ? `: attivi ${listIt(phases)}` : ''}`, shownAlways);
+      const alwaysItem = item(`Strumenti ${kindsText(shownAlways)} in una categoria dichiarata tecnica e sempre attiva (${listIt(names)})${phases.length ? `: attivi ${listIt(phases)}` : ''}`, shownAlways);
       // il momento "solo dopo il consenso" è di un altro comportamento: non entra nella riga di contesto di questo punto
       items.push({ ...alwaysItem, moments: momentsOf(shownAlways) });
       take(always);
@@ -297,7 +298,7 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
   const mkt = before.filter(isMkt);
   if (mkt.length) {
     const ids = mkt.some((f) => f.evidenceLevel === 'identificativo');
-    items.push(item(labelled(`${ids ? 'Identificativi e raccolte pubblicitarie' : 'Raccolte pubblicitarie'} ${beforeText(mkt)}`, vendors(mkt)), mkt));
+    items.push(item(labelled(`${ids ? 'Identificativi e invio di dati a strumenti pubblicitari' : 'Invio di dati a strumenti pubblicitari'} ${beforeText(mkt)}`, vendors(mkt)), mkt));
     take(mkt);
   }
   const stats = before.filter((f) => !isMkt(f));

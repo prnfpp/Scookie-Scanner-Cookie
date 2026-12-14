@@ -92,6 +92,8 @@ export const datiPersonaliATerzi: Rule = {
         severity: form ? 'informativa' : certainty === 'parametro' ? 'media' : certainty === 'forma' ? 'bassa' : undefined,
         ...(onlyAccept ? { severityVariant: 'dopoAccettazione' } : {}),
         subjects: [company],
+        // solo le sessioni in cui i dati sono stati visti: la scheda non elenca le altre dello stesso scenario
+        sessionIds: [...new Set(group.map((g) => g.s.id))],
         // rifiuto e sola accettazione sono fatti diversi (consenso e minimizzazione): schede diverse anche tra siti
         groupKey: `${company}|${form ? 'modulo' : certainty}|${kinds.sort().join(',')}${onlyAccept ? '|dopo-accettazione' : ''}`,
         evidenceLevel: 'raccolta',

@@ -515,7 +515,7 @@ export function initiatorLine(rs: Req[]): string | null {
   }
   const top = [...chains].sort((a, b) => b[1] - a[1]).slice(0, 3);
   const partial = withInit.length < rs.length ? ` (origine disponibile per ${withInit.length} richieste su ${rs.length})` : '';
-  return `Avviate da (Initiator)${partial}: ${top.map(([k, n]) => `${k}${chains.size > 1 || n > 1 ? ` — ${nReq(n)}` : ''}`).join('; ')}${chains.size > 3 ? `; e altre ${chains.size - 3} origini` : ''}`;
+  return `Avviate da (Initiator)${partial}: ${top.map(([k, n]) => `${k}${chains.size > 1 || n > 1 ? ` — ${nReq(n)}` : ''}`).join('; ')}${chains.size > 3 ? `; e ${chains.size === 4 ? '1 altra origine' : `altre ${chains.size - 3} origini`}` : ''}`;
 }
 
 /** Righe dei dettagli sull'origine delle richieste: script all'origine, contenuto incorporato (iframe) e identificativi di contenitore. */

@@ -60,12 +60,13 @@ export function observables(f: Finding, sessions: SessionResult[]): { cookies: {
     const exact = items.filter((x) => vendorOf(x) === subject);
     return exact.length ? exact : items.filter((x) => companyKey(vendorOf(x)) === companyKey(subject));
   };
+  const pii = f.ruleId === 'dati-personali-a-terzi';
   const cookies = pick(
-    list.flatMap((s) => s.cookies.filter((c) => (noAction ? c.phase === 'prima' && NON_TECHNICAL.has(c.classification.category) : cookieActivity(c, revoca ? 'revoca' : 'scelta')))),
+    (pii ? [] : list).flatMap((s) => s.cookies.filter((c) => (noAction ? c.phase === 'prima' && NON_TECHNICAL.has(c.classification.category) : cookieActivity(c, revoca ? 'revoca' : 'scelta')))),
     cookieVendor,
   );
   const requests = pick(
-    list.flatMap((s) => s.requests.filter((r) => r.tracker && NON_TECHNICAL.has(r.tracker.category) && (noAction ? r.phase === 'prima' : revoca ? r.stage === 'revoca' : r.phase === 'dopo'))),
+    list.flatMap((s) => s.requests.filter((r) => r.tracker && NON_TECHNICAL.has(r.tracker.category) && (!pii || !!r.pii?.length) && (noAction ? r.phase === 'prima' : revoca ? r.stage === 'revoca' : r.phase === 'dopo'))),
     requestVendor,
   );
   const seen = new Map<string, { name: string; domain: string }>();
@@ -106,7 +107,11 @@ export function reproduction(f: Finding, ctx: SchedaCtx): { steps: string[]; coo
   const { config } = ctx;
   const p = config.protocollo;
   const list = sessionsOf(f, ctx.sessions);
-  const start = list.find((s) => !s.manual && s.pages[0])?.pages[0] ?? list.find((s) => s.pages[0])?.pages[0] ?? f.pageUrl ?? f.site;
+  // fatto visto solo in navigazioni a mano (o nel loro percorso rigiocato): si riproduce da dove sono partite, che può
+  // essere un altro sito del dominio (la scelta si fa lì)
+  const byHand = list.length && list.every((s) => s.manual || s.replay) ? list[0] : undefined;
+  const choiceOn = byHand?.interaction.choiceOn === 'un altro sito' ? undefined : byHand?.interaction.choiceOn;
+  const start = choiceOn ? `https://${choiceOn}/` : list.find((s) => !s.manual && s.pages[0])?.pages[0] ?? list.find((s) => s.pages[0])?.pages[0] ?? f.pageUrl ?? f.site;
   const ba = ctx.sessions.find((s) => valid(s) && s.site === f.site && s.bannerAnalysis)?.bannerAnalysis;
   const fl = ba ? firstLayerOf(ba, ctx.sessions.filter(valid), f.site) : undefined;
   const scenario = scenarioToReproduce(f);
@@ -117,7 +122,9 @@ export function reproduction(f: Finding, ctx: SchedaCtx): { steps: string[]; coo
   steps.push('Apri gli strumenti per sviluppatori (F12): Network con «Preserve log» e cache disattivata; tieni aperta anche Application → Cookies.');
   steps.push(`Vai a ${start}.`);
   const wait = `Attendi la fine del caricamento e ${p.attesaDopoCaricamento} ms${p.scroll ? `; scorri fino in fondo alla pagina e attendi altri ${p.attesaDopoScroll} ms` : ''}.`;
-  const after = `Dopo la scelta attendi ${p.attesaDopoScelta} ms, ricarica la pagina di partenza e visita le stesse pagine, fino a ${config.scenari.pagineDopoScelta}.`;
+  const after = byHand
+    ? `Dopo la scelta attendi ${p.attesaDopoScelta} ms.`
+    : `Dopo la scelta attendi ${p.attesaDopoScelta} ms, ricarica la pagina di partenza e visita le stesse pagine, fino a ${config.scenari.pagineDopoScelta}.`;
   switch (scenario) {
     case 'nessuna-azione':
       if (prefsOnly) {
@@ -149,11 +156,26 @@ export function reproduction(f: Finding, ctx: SchedaCtx): { steps: string[]; coo
       steps.push(
         scenario
           ? 'Ripeti la sequenza dello scenario indicato nella sezione «Dove».'
-          : // fatto che nasce dal confronto tra sessioni o siti: non c'è una scelta da ripetere
+          : byHand
+            ? 'Fai una scelta qualsiasi sul banner (il fatto si osserva con scelte diverse).'
+            : // fatto che nasce dal confronto tra sessioni o siti: non c'è una scelta da ripetere
             `Senza toccare il banner, apri la prima pagina di ${(f.sites?.length ?? 0) > 1 ? 'ciascuno dei siti indicati, ognuno in un profilo nuovo,' : 'questo sito'} e confronta con quanto descritto nel fatto e nei dettagli.`,
       );
   }
-  if (f.ruleId === 'dati-personali-a-terzi') {
+  if (byHand) {
+    const instr = byHand.manual?.instructions;
+    const host = hostOf(byHand.site);
+    // sul secondo sito la scelta può averla applicata lo strumento: si dice, non si dà per scontato che valga da sola
+    const there = byHand.manual?.otherBanners?.find((b) => b.host === host && b.outcome === 'eseguito');
+    const carried = !choiceOn
+      ? ''
+      : there
+        ? `. Nella rilevazione, arrivando su ${host}, lo strumento ha applicato la stessa scelta (${there.method ?? 'banner del sito'}): se lì ricompare il banner, rifai la stessa scelta`
+        : `. Controlla che su ${host} la scelta risulti ancora registrata`;
+    steps.push(
+      `Dalla pagina di partenza compila il modulo come nella rilevazione${instr ? ` (istruzione data all'operatore: «${instr}»)` : ''}, con dati fittizi, e prosegui nei passaggi successivi${choiceOn ? ` fino alle pagine di ${host} indicate in «Dove»` : ''}${carried}.`,
+    );
+  } else if (f.ruleId === 'dati-personali-a-terzi') {
     const form = f.pageUrl ? ` (nella rilevazione: ${trunc(f.pageUrl, 110)})` : '';
     steps.push(`Dalla pagina di partenza raggiungi il modulo${form} seguendo il percorso indicato in «Dove», compila i campi indicati in «Prove» con dati fittizi e prosegui al passo successivo.`);
   }

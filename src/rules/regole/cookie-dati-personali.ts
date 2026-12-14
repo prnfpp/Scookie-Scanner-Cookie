@@ -14,6 +14,7 @@ interface Item {
   preview: string;
   party: string;
   platform?: string;
+  sessions: Set<string>;
 }
 
 /** Nelle rilevazioni precedenti i tipi non sono registrati: l'unico segno è la maschera "•" nell'anteprima del valore. */
@@ -33,8 +34,9 @@ export const cookieDatiPersonali: Rule = {
     for (const [site, list] of groupBy(sessions, (s) => s.site)) {
       const seen = new Map<string, Item>();
       for (const s of list) {
-        const add = (key: string, it: Omit<Item, 's'>) => {
-          if (!seen.has(key)) seen.set(key, { s, ...it });
+        const add = (key: string, it: Omit<Item, 's' | 'sessions'>) => {
+          if (!seen.has(key)) seen.set(key, { s, sessions: new Set(), ...it });
+          seen.get(key)!.sessions.add(s.id);
         };
         for (const c of s.cookies) {
           const kinds = kindsOf(c);
@@ -59,6 +61,8 @@ export const cookieDatiPersonali: Rule = {
           pageUrl: null,
           severity: byValue ? 'media' : 'bassa',
           groupKey: kind,
+          // la scheda elenca solo le sessioni in cui uno di questi elementi c'era
+          sessionIds: [...new Set(group.flatMap((g) => [...g.sessions]))],
           headline: byValue
             ? `${group.length === 1 ? 'Un cookie o una chiave di storage contiene' : `${group.length} cookie o chiavi di storage contengono`} un valore riconosciuto come dato personale`
             : `${group.length === 1 ? 'Un cookie o una chiave di storage ha' : `${group.length} cookie o chiavi di storage hanno`} un nome che richiama un dato personale`,

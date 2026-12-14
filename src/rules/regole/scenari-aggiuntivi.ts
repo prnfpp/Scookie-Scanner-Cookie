@@ -72,7 +72,12 @@ export const attivazioneDopoRevoca: Rule = {
         const onlyResidual = !ids && !fresh.length && (residual.length > 0 || early.length > 0);
         const rs = fresh.length ? fresh : all;
         const level = ids ? 'identificativo' : requestEvidenceLevel(rs);
-        const sample = rs.length ? strongestRequest(rs) : undefined;
+        // se si inviano registrazioni della sessione l'esempio è una di quelle, la più lontana dalla revoca
+        const replays = rs.filter((r) => /Session Replay/.test(r.purpose ?? '')).sort((a, b) => (b.msFromRevoke ?? 0) - (a.msFromRevoke ?? 0));
+        const sample = replays[0] ?? (rs.length ? strongestRequest(rs) : undefined);
+        const onlyResource = !ids && level === 'risorsa';
+        // nessun invio dalle pagine visitate dopo: il fatto vale per la pagina in cui si è revocato
+        const samePageOnly = !fresh.length && residual.length > 0;
         const viaApi = s.revocation!.via === 'api';
         const sameAsReject = afterReject.get(s.site)?.has(key) ?? false;
         const consentShort = googleConsentSummary(rs).short;
@@ -111,22 +116,25 @@ export const attivazioneDopoRevoca: Rule = {
           groupKey: `${key}|${s.revocation!.via ?? 'link'}|${sameAsReject}|${onlyResidual}`,
           headline: onlyResidual
             ? `Dopo la revoca, ${key} invia solo dati residui dalla pagina in cui si è revocato`
+            : sameAsReject && onlyResource
+            ? `Dopo la revoca, ${key} viene ancora scaricato, senza dati inviati né identificativi`
             : sameAsReject
             ? `Dopo la revoca, ${key} resta attivo come dopo il rifiuto: il ritiro del consenso non lo ferma`
-            : `Dopo la revoca del consenso${viaApi ? ' (simulata via API)' : ''}, ${companyKey(key) !== key ? `${companyKey(key)} (${key})` : key} ${revokeActions([...newC, ...ssNew.map((st) => ({ name: st.key }))], [...again, ...ssAgain.map((st) => ({ name: st.key }))], rs, level)}${!ids && consentShort ? `, ${consentShort}` : ''}`,
+            : `Dopo la revoca del consenso${viaApi ? ' (simulata via API)' : ''}, ${companyKey(key) !== key ? `${companyKey(key)} (${key})` : key} ${revokeActions([...newC, ...ssNew.map((st) => ({ name: st.key }))], [...again, ...ssAgain.map((st) => ({ name: st.key }))], rs, level)}${samePageOnly ? ', sulla pagina in cui si è revocato' : ''}${!ids && consentShort ? `, ${consentShort}` : ''}`,
           description:
             `Dopo aver accettato e poi revocato il consenso (${revocationHow(s.revocation!)}), per ${key} ${parts.join(' e ')}.` +
             (onlyResidual
               ? ' Sulle pagine visitate dopo la revoca non parte nulla: è compatibile con l\'invio di dati già raccolti sulla pagina corrente (molti strumenti li inviano alla chiusura o al cambio di pagina), non con una nuova raccolta.'
               : '') +
-            (sameAsReject
+            (samePageOnly && !onlyResidual ? ' Dalle pagine visitate dopo la revoca non risultano richieste.' : '') +
+            (sameAsReject && !onlyResource
               ? ` Lo stesso fornitore risulta attivo anche dopo il rifiuto (${refTo('attivazione-dopo-rifiuto', key)}): dopo la revoca il sito si comporta come dopo il rifiuto, quindi il ritiro del consenso non interrompe il tracciamento. La causa è la stessa e si corregge una volta sola, ma il fatto pesa come quello del rifiuto.`
               : ''),
           details: [
             // in ordine alfabetico: le ripetizioni elencano gli stessi cookie in ordine diverso e la riga si unisce in una
             ...(s.revocation!.remaining.length ? [`Cookie non tecnici ancora presenti subito dopo la revoca: ${[...s.revocation!.remaining].sort((x, y) => x.localeCompare(y)).join(', ')}`] : []),
-            ...ssNew.map((st) => `chiave di storage ${storageLabel(st)} — ${st.origin}, scritta dopo la revoca su ${st.firstSeenUrl}`),
-            ...ssAgain.map((st) => `chiave di storage ${storageLabel(st)} — ${st.origin}, già presente, riscritta dopo la revoca su ${st.renewals!.find((r) => r.stage === 'revoca')!.url}`),
+            ...ssNew.map((st) => `chiave di storage ${storageLabel(st)} — ${st.origin}, scritta dopo la revoca${s.revocation!.otherPage ? '' : ` su ${st.firstSeenUrl}`}`),
+            ...ssAgain.map((st) => `chiave di storage ${storageLabel(st)} — ${st.origin}, già presente, riscritta dopo la revoca${s.revocation!.otherPage ? '' : ` su ${st.renewals!.find((r) => r.stage === 'revoca')!.url}`}`),
             ...(pagesOf(all).exitLine ? [pagesOf(all).exitLine!] : []),
             ...originLines(all),
             ...(sample ? [`Richiesta di esempio: ${sample.msFromRevoke != null ? `${sample.msFromRevoke} ms dopo la revoca — ` : ''}${sample.url.slice(0, 200)}`] : []),
