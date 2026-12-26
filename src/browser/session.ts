@@ -10,6 +10,7 @@ import { closeSafely, slug, withTimeout } from '../util/misc.js';
 import { detectBotChallenge, type BotBlock } from './antibot.js';
 import { Collector } from './collector.js';
 import type { Gesture } from '../cmp/dom.js';
+import { PAYWALL_TEXT, scan } from '../cmp/heuristic.js';
 import { findRevokeInPage } from '../cmp/revoke.js';
 import { assembleHar } from './har.js';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
@@ -419,6 +420,10 @@ export async function runSession(browser: Browser, plan: SessionPlan, env: Sessi
               if (k === 0 && interaction.outcome === 'eseguito' && interaction.bannerOnNextPage === undefined) {
                 const again = await bannerVisible(page, await detectCmps(page), banner, true).catch(() => false);
                 interaction = { ...interaction, bannerOnNextPage: again };
+                if (again && plan.scenario === 'rifiuta') {
+                  const paid = (await scan(page).catch(() => null))?.candidates.find((c) => PAYWALL_TEXT.test(c.text));
+                  if (paid) errors.push(`dopo il rifiuto, alla pagina successiva il banner ricompare con un'offerta a pagamento ("${paid.text}"): per continuare a navigare rifiutando può servire un abbonamento`);
+                }
                 // Comando per rivedere la scelta: molti gestori lo mostrano solo dopo la scelta
                 const rev = await findRevokeInPage(page).catch(() => null);
                 if (rev) revokeAfterChoice = { text: rev.text, how: rev.how, url: maskPii(page.url()) };

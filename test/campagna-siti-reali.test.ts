@@ -232,7 +232,7 @@ test('revoca: chiudere il pannello con la X non ritira il consenso', async () =>
 });
 
 test('altri testi dei comandi', () => {
-  for (const t of ['Revoca consenso', 'Accetta cookie tecnici', 'X Continua senza accettare', 'Rifiuta i cookie non tecnici']) assert.match(t, TEXTS.reject);
+  for (const t of ['Revoca consenso', 'Revochi il suo consenso', 'Accetta cookie tecnici', 'X Continua senza accettare', 'Rifiuta i cookie non tecnici']) assert.match(t, TEXTS.reject);
   assert.match('Salva e continua', TEXTS.preferencesSave);
   assert.equal(pickPolicyLink([{ text: 'Modifica le tue scelte sui Cookies', href: 'https://x.test/a' }]), undefined);
 });

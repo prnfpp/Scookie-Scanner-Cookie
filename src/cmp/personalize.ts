@@ -38,8 +38,8 @@ async function setToggle(page: Page, input: Locator, on: boolean, gesture: OnGes
   } catch {
     const id = await el.getAttribute('id');
     const forLabel = id ? page.locator(`label[for="${id}"]`).first() : null;
-    if (forLabel && (await forLabel.count())) await forLabel.click({ force: true, timeout: 3000 });
-    else await el.click({ force: true, timeout: 3000 });
+    if (forLabel && (await forLabel.count())) await forLabel.click({ force: true, timeout: 3000 }).catch(() => {});
+    else await el.click({ force: true, timeout: 3000 }).catch(() => {});
   }
   // il clic forzato non aspetta un pannello che sta ancora scorrendo in vista e può cadere a vuoto: si controlla e si ripete
   if ((await el.isChecked().catch(() => on)) !== on) {

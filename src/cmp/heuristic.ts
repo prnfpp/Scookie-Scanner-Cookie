@@ -9,7 +9,7 @@ import type { Choice, ChoiceResult } from './types.js';
 // Testi dei pulsanti (italiano e inglese). Il confronto avviene sul testo intero, normalizzato.
 export const TEXTS = {
   reject:
-    /^(?:[x×✕✖] )?(rifiut[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui| non (necessari|tecnici|essenziali)| opzionali)?|revoca( il)?( mio)? consenso|withdraw( your| my)? consent|rifiuto|rifiutare|declinare|nega( tutt[ioe])?|non accetto|non acconsento|((accetta|consenti|usa|utilizza|accetto) )?(solo|soltanto) (i |quelli )?(cookies? )?(strettamente )?(necessari|tecnici|essenziali|indispensabili)|accetta (i )?(soli )?cookies? (tecnici|necessari|essenziali)|continua senza accettare|prosegui senza accettare|reject( all)?( cookies)?|(i )?decline( all)?( cookies)?|deny( all)?|refuse( all)?|((accept|allow|use) )?only (strictly )?(necessary|essential)( cookies)?|(accept|allow|use) (strictly )?(necessary|essential)( cookies)?( only)?|(strictly )?(necessary|essential)( cookies)? only|(reject|decline) (all )?(non-?(essential|necessary)|optional)( cookies)?|continue without accepting|no,? (thanks|grazie))$/i,
+    /^(?:[x×✕✖] )?(rifiut[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui| non (necessari|tecnici|essenziali)| opzionali)?|revoc(a|hi)( il)?( mio| tuo| suo)? consenso|withdraw( your| my)? consent|rifiuto|rifiutare|declinare|nega( tutt[ioe])?|non accetto|non acconsento|((accetta|consenti|usa|utilizza|accetto) )?(solo|soltanto) (i |quelli )?(cookies? )?(strettamente )?(necessari|tecnici|essenziali|indispensabili)|accetta (i )?(soli )?cookies? (tecnici|necessari|essenziali)|continua senza accettare|prosegui senza accettare|reject( all)?( cookies)?|(i )?decline( all)?( cookies)?|deny( all)?|refuse( all)?|((accept|allow|use) )?only (strictly )?(necessary|essential)( cookies)?|(accept|allow|use) (strictly )?(necessary|essential)( cookies)?( only)?|(strictly )?(necessary|essential)( cookies)? only|(reject|decline) (all )?(non-?(essential|necessary)|optional)( cookies)?|continue without accepting|no,? (thanks|grazie))$/i,
   accept:
     /^(accett[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui)?|s[iì],? accetto|yes,? i (accept|agree)|consent and (continue|close)|acconsento( e (continua|prosegui|chiudi))?|consenti( tutt[ioe])?|ok|va bene|ho capito|accept( all)?( cookies)?|allow( all)?( cookies)?|accept and (continue|close)|agree( and close)?|i agree|got it|(continua|prosegui) accettando( tutt[ioe])?|accettare|ok (for|per) me|that['’]s ok)$/i,
   preferences:
@@ -35,7 +35,7 @@ export const TEXTS = {
  * Il salvataggio porta a un'offerta a pagamento (un "pay or consent wall"): Scookie non la clicca, perché non
  * eseguirebbe un rifiuto gratuito ma il primo passo di un acquisto o di un abbonamento.
  */
-export const PAYWALL_TEXT = /abbonat|iscriv|subscri|premium|upgrade|acquist|\bpay\b|payment|checkout|carrello|\bcart\b/i;
+export const PAYWALL_TEXT = /abbona(?:t|ment)|iscriv|subscri|premium|upgrade|acquist|\bpay\b|payment|checkout|carrello|\bcart\b/i;
 
 /** Comando che apre le preferenze: testo esplicito, oppure testo generico su un pulsante che non è un link a una pagina. */
 export function isPreferences(c: { text: string; href?: string | null }): boolean {

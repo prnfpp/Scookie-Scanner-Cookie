@@ -160,7 +160,7 @@ export async function performChoice(
   // Rifiuto accettato dal pannello ma banner di nuovo lì con il solo "Rifiuta e abbonati" (es. Citynews): il visitatore non
   // può proseguire rifiutando, quindi non è un rifiuto gratuito
   if (choice === 'rifiuta' && stillVisible) {
-    const paid = (await scan(page)).candidates.find((c) => PAYWALL_TEXT.test(c.text) && /rifiut|reject|declin|refus|deny/i.test(c.text));
+    const paid = (await scan(page)).candidates.find((c) => PAYWALL_TEXT.test(c.text));
     if (paid) {
       return {
         method: 'nessuno', detectedCmps: detected, outcome: 'non-trovato', layer: null, via: null,
