@@ -172,7 +172,7 @@ test('tra più riquadri il banner è quello con i comandi di consenso', async ()
 
 test('testi dei comandi visti sui siti della campagna', () => {
   for (const t of ['Consenti solo i cookie tecnici', 'Accetta solo i cookie necessari', 'Essential only', 'No, thanks', 'I decline', 'Rifiuta e chiudi']) assert.match(t, TEXTS.reject);
-  for (const t of ['Ok for me', "That's ok"]) assert.match(t, TEXTS.accept);
+  for (const t of ['Sì, accetto', 'Consent and continue', 'Ok for me', "That's ok"]) assert.match(t, TEXTS.accept);
   for (const t of ['Consenti solo i cookie tecnici', 'Accept only necessary', 'Accetta selezionati']) assert.doesNotMatch(t, TEXTS.accept);
   for (const t of ['Necessary', 'Essential']) assert.doesNotMatch(t, TEXTS.reject);
   for (const t of ['Configura i Cookie', 'SELEZIONA I COOKIES', 'Mostra dettagli', 'Preferences', 'Let me choose']) assert.ok(isPreferences({ text: t }), t);
@@ -227,7 +227,7 @@ test('revoca: chiudere il pannello con la X non ritira il consenso', async () =>
 });
 
 test('altri testi dei comandi', () => {
-  for (const t of ['Revoca consenso', 'X Continua senza accettare', 'Rifiuta i cookie non tecnici']) assert.match(t, TEXTS.reject);
+  for (const t of ['Revoca consenso', 'Accetta cookie tecnici', 'X Continua senza accettare', 'Rifiuta i cookie non tecnici']) assert.match(t, TEXTS.reject);
   assert.match('Salva e continua', TEXTS.preferencesSave);
   assert.equal(pickPolicyLink([{ text: 'Modifica le tue scelte sui Cookies', href: 'https://x.test/a' }]), undefined);
 });
