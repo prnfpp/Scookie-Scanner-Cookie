@@ -4,7 +4,7 @@ import type { InteractionReport, RevocationProbe } from '../types.js';
 import { describeElement, frames, press, waitFor, type OnGesture } from './dom.js';
 import { PERSONALIZERS, genericPersonalizer } from './personalize.js';
 import { WITHDRAW_TEXT, findRevokeControl, findRevokeInPage, rejectOnPreferencesPage } from './revoke.js';
-import { TEXTS, clickCandidate, heuristicBannerVisible, heuristicChoose, scan } from './heuristic.js';
+import { TEXTS, choiceStillOffered, clickCandidate, heuristicBannerVisible, heuristicChoose, scan } from './heuristic.js';
 import { hasManual, manualBannerVisible, manualChoose } from './manual.js';
 import { ADAPTERS } from './registry.js';
 import type { CmpAdapter, Choice, ChoiceResult } from './types.js';
@@ -21,7 +21,7 @@ export async function detectCmps(page: Page): Promise<CmpAdapter[]> {
  * per il gestore ma ancora nel DOM non è visibile); elementi del banner del gestore realmente sullo schermo;
  * infine, solo se nessun gestore ha deciso, il riconoscimento generico.
  */
-export async function bannerVisible(page: Page, adapters: CmpAdapter[], banner?: BannerConfig): Promise<boolean> {
+export async function bannerVisible(page: Page, adapters: CmpAdapter[], banner?: BannerConfig, afterChoice = false): Promise<boolean> {
   if (banner && (await manualBannerVisible(page, banner))) return true;
   let decided = false;
   for (const a of adapters) {
@@ -34,7 +34,7 @@ export async function bannerVisible(page: Page, adapters: CmpAdapter[], banner?:
     if (await a.bannerVisible(page).catch(() => false)) return true;
   }
   if (decided) return false;
-  return heuristicBannerVisible(page);
+  return afterChoice ? choiceStillOffered(page) : heuristicBannerVisible(page);
 }
 
 /** Esito sul banner da riportare dopo la scelta: il fatto osservato, non la sola presenza nel DOM. */
@@ -153,7 +153,8 @@ export async function performChoice(
 
   await page.waitForTimeout(waitAfterMs);
   const after = await readStates(page, adapters);
-  const stillVisible = await bannerVisible(page, adapters, banner).catch(() => false);
+  // un banner che si chiude con un'animazione, su un computer lento, può essere ancora in uscita: si ricontrolla
+  const stillVisible = !(await waitFor(async () => !(await bannerVisible(page, adapters, banner, true).catch(() => false)), 2500, 500));
 
   // Verifica: stato del CMP usato e, se presente, TCF. Una sola incoerenza basta per segnalarla.
   const checks: { by: string; consistent: boolean | null; detail: string }[] = [];
@@ -166,7 +167,13 @@ export async function performChoice(
   const good = checks.filter((c) => c.consistent === true);
   let verification: InteractionReport['verification'];
   let verificationDetail: string;
-  if (bad.length) {
+  // Un rifiuto lascia lo stato com'era all'arrivo: se il banner è ancora lì e il gestore non registra nulla di nuovo, lo
+  // stato "nessun consenso" non prova che il clic abbia avuto effetto
+  const unchanged = choice === 'rifiuta' && stillVisible && JSON.stringify(before) === JSON.stringify(after);
+  if (unchanged && !bad.length) {
+    verification = 'non-verificabile';
+    verificationDetail = 'il banner è ancora visibile dopo il clic e lo stato del gestore non è cambiato: non è accertato che il rifiuto sia stato registrato';
+  } else if (bad.length) {
     verification = 'diverso';
     verificationDetail = bad.map((c) => `${c.by}: ${c.detail}`).join('; ');
   } else if (good.length) {
@@ -243,7 +250,7 @@ export async function performPersonalize(
           verification: check.consistent === null ? 'non-verificabile' : check.consistent ? 'verificato' : 'diverso',
           verificationDetail: check.detail,
           consentStateAfter: await readStates(page, adapters),
-          bannerVisibleAfter: await bannerVisible(page, adapters, banner).catch(() => false),
+          bannerVisibleAfter: await bannerVisible(page, adapters, banner, true).catch(() => false),
         };
       }
       return { ...base, outcome: 'non-trovato', detail: `scelta per categoria non riuscita dall'interfaccia: ${r?.detail ?? 'nessun risultato'}` };
@@ -272,7 +279,7 @@ export async function performPersonalize(
         verification: check.consistent === true ? 'verificato' : check.consistent === false ? 'diverso' : 'non-verificabile',
         verificationDetail: check.detail,
         consentStateAfter: await readStates(page, adapters),
-        bannerVisibleAfter: await bannerVisible(page, adapters, banner).catch(() => false),
+        bannerVisibleAfter: await bannerVisible(page, adapters, banner, true).catch(() => false),
       };
     }
   }
@@ -570,7 +577,7 @@ export async function performClose(
   }
   await page.waitForTimeout(waitAfterMs);
   const after = await readStates(page, adapters);
-  const stillVisible = await bannerVisible(page, adapters, banner).catch(() => false);
+  const stillVisible = await bannerVisible(page, adapters, banner, true).catch(() => false);
   // Cosa ha registrato il gestore: si legge con le stesse verifiche del rifiuto e dell'accettazione
   let effect: NonNullable<InteractionReport['closeEffect']> = 'non-verificabile';
   const notes: string[] = [];

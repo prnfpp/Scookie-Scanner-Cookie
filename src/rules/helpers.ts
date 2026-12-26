@@ -661,6 +661,18 @@ export interface RepeatsInfo {
 }
 
 /**
+ * Nel momento dato, lo strumento ha ricevuto ping di Consent Mode con tutto il consenso negato? Non sono attività
+ * (toolActivity li esclude, hanno la loro regola), ma "non osservato" sarebbe falso.
+ */
+export function deniedPingsFor(sessions: SessionResult[], site: string, match: (tool: string) => boolean, moment: RepeatMoment): boolean {
+  return momentSessions(sessions, site, moment).some((s) =>
+    s.requests.some(
+      (r) => r.tracker && isConsentModeDeniedPing(r) && (moment === 'prima' ? r.phase === 'prima' : moment === 'revoca' ? r.stage === 'revoca' : r.phase === 'dopo') && match(requestVendor(r)),
+    ),
+  );
+}
+
+/**
  * Ripetibilità di uno strumento (o di un'azienda, con una funzione di confronto) su un sito in un momento. Una
  * ripetizione conta solo se in una sua sessione compare il livello di prova richiesto (`atLeast`) o uno più forte.
  */

@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { Browser } from 'playwright';
+import { REVOKE_TEXT } from '../cmp/revoke.js';
 import { POLICY_WORDS } from '../discovery/discover.js';
 import type { PolicySearch } from '../types.js';
 import { registrableDomain } from '../util/domains.js';
@@ -42,6 +43,10 @@ export async function findPolicy(
       return false;
     }
   };
+  // Indirizzi della pagina iniziale: un link "#…" (apre un pannello) o un percorso inesistente rimandato alla home non sono
+  // un'informativa, anche se rispondono 200
+  const strip = (u: string) => u.replace(/#.*$/, '').replace(/\/+$/, '');
+  const home = new Set([strip(o.site)]);
   let footerShot: string | undefined;
   try {
     // link nella pagina iniziale: footer, menu e qualsiasi altro collegamento con le parole dell'informativa
@@ -50,15 +55,23 @@ export async function findPolicy(
       const page = await ctx.newPage();
       await page.goto(o.site, { waitUntil: 'load', timeout: 45000 });
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
+      home.add(strip(page.url()));
       const found = await page.evaluate((src) => {
         const re = new RegExp(src, 'i');
         return Array.from(document.querySelectorAll('a[href]'))
           .map((a) => ({ href: (a as HTMLAnchorElement).href, text: (a.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 80), rel: a.getAttribute('rel') ?? '', footer: !!a.closest('footer, [role="contentinfo"], #footer, .footer') }))
           .filter((l) => /^https?:/.test(l.href) && (/\bprivacy-policy\b/.test(l.rel) || re.test(l.text) || re.test(new URL(l.href).pathname)));
       }, POLICY_WORDS.source);
-      // prima i collegamenti sulla cookie policy, poi rel="privacy-policy", poi gli altri
-      const rank = (l: (typeof found)[number]) => (/cookie/i.test(l.text + l.href) ? 0 : /\bprivacy-policy\b/.test(l.rel) ? 1 : 2);
-      for (const l of found.sort((a, b) => rank(a) - rank(b))) {
+      // prima i collegamenti sulla cookie policy, poi rel="privacy-policy" e privacy, poi gli altri. "Preferenze cookie" e
+      // simili riaprono la scelta: non portano a un'informativa
+      const rank = (l: (typeof found)[number]) => {
+        const t = `${l.text} ${new URL(l.href).pathname}`;
+        if (/cookies?\b/i.test(t) && /policy|informativa|dichiarazione|declaration|notice/i.test(t)) return 0;
+        if (/\bprivacy-policy\b/.test(l.rel) || /privacy/i.test(t)) return 1;
+        return /\bcookies?\b/i.test(t) ? 2 : 3;
+      };
+      const reopens = (l: (typeof found)[number]) => REVOKE_TEXT.test(l.text) && !/policy|informativa/i.test(l.text);
+      for (const l of found.filter((x) => !reopens(x)).sort((a, b) => rank(a) - rank(b))) {
         const how = /\bprivacy-policy\b/.test(l.rel) ? 'link con rel="privacy-policy"' : `link "${l.text || l.href}"${l.footer ? ' nel piè di pagina' : ' nella pagina'}`;
         if (!links.some((x) => x.url === l.href.split('#')[0])) links.push({ url: l.href.split('#')[0], how });
       }
@@ -86,6 +99,10 @@ export async function findPolicy(
         tried.push({ url: c.url, how: c.how, status: null, note: 'su un altro sito: non usata' });
         continue;
       }
+      if (home.has(strip(c.url))) {
+        tried.push({ url: c.url, how: c.how, status: null, note: 'porta alla pagina iniziale: non è un\'informativa' });
+        continue;
+      }
       const res = await probe.goto(c.url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch((e: Error) => e);
       if (res instanceof Error || !res) {
         tried.push({ url: c.url, how: c.how, status: null, note: res ? res.message.split('\n')[0].slice(0, 120) : 'nessuna risposta' });
@@ -93,7 +110,7 @@ export async function findPolicy(
       }
       const final = probe.url();
       tried.push({ url: c.url, how: c.how, status: res.status(), ...(final !== c.url ? { note: `reindirizzata a ${final}` } : {}) });
-      if (res.status() === 200 && sameSite(final) && /html/i.test(res.headers()['content-type'] ?? 'text/html')) {
+      if (res.status() === 200 && sameSite(final) && !home.has(strip(final)) && /html/i.test(res.headers()['content-type'] ?? 'text/html')) {
         return { url: final, how: c.how, tried, ...(footerShot ? { footerShot } : {}) };
       }
     }

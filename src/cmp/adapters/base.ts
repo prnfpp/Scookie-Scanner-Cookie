@@ -1,7 +1,8 @@
 import type { Page } from 'playwright';
 import type { DeclaredItem } from '../../types.js';
-import { clickFirst, waitFor, type ClickedElement, type OnGesture } from '../dom.js';
+import { clickFirst, describeElement, findVisible, waitFor, type ClickedElement, type OnGesture } from '../dom.js';
 import { anyShown } from '../visibility.js';
+import { turnOffCategories } from '../categories.js';
 import { TEXTS } from '../heuristic.js';
 import type { CmpAdapter, Choice, ChoiceResult, ConsentCheck } from '../types.js';
 
@@ -107,6 +108,19 @@ export function selectorAdapter(spec: SelectorCmpSpec): CmpAdapter {
         if (sel) return clicked('primo-livello', sel);
         return { ok: false, layer: null, via: null, detail: 'pulsante "Accetta" non trovato' };
       }
+      /** Rifiuto dentro le preferenze. Un comando che salva, e non rifiuta, vale solo con le categorie spente. */
+      const rejectInPreferences = async (): Promise<ClickedElement[] | null> => {
+        for (const s of spec.reject.preferencesReject ?? []) {
+          const el = await findVisible(page, s);
+          if (!el) continue;
+          const text = /"([^"]+)"/.exec(await describeElement(el))?.[1]?.trim() ?? '';
+          const rejects = TEXTS.reject.test(text) || /refuse|reject|deny|decline|s-rall|necessary/i.test(s);
+          const off = rejects ? [] : await turnOffCategories(page, gesture);
+          const done = await clickFirst(page, [s], 'scelta', gesture);
+          if (done) return [...off.map((label) => ({ selector: 'interruttore', label })), done];
+        }
+        return null;
+      };
       const first = await clickFirst(page, spec.reject.firstLayer, 'scelta', gesture);
       if (first) return clicked('primo-livello', first);
       const close = spec.reject.close && (await clickFirst(page, spec.reject.close, 'scelta', gesture));
@@ -114,15 +128,15 @@ export function selectorAdapter(spec: SelectorCmpSpec): CmpAdapter {
       if (close) return clicked(TEXTS.reject.test(/"([^"]+)"/.exec(close.label)?.[1]?.trim() ?? '') ? 'primo-livello' : 'chiusura-x', close);
       // Pannello delle preferenze già aperto (es. riaperto dal link nel footer per revocare): si rifiuta lì
       if (spec.reject.preferencesReject) {
-        const direct = await clickFirst(page, spec.reject.preferencesReject, 'scelta', gesture);
-        if (direct) return clicked('secondo-livello', direct);
+        const direct = await rejectInPreferences();
+        if (direct) return clicked('secondo-livello', ...direct);
       }
       if (spec.reject.openPreferences && spec.reject.preferencesReject) {
         const open = await clickFirst(page, spec.reject.openPreferences, 'apertura', gesture);
         if (open) {
-          let inner: ClickedElement | null = null;
-          await waitFor(async () => !!(inner = await clickFirst(page, spec.reject.preferencesReject!, 'scelta', gesture)), 5000, 400);
-          if (inner) return clicked('secondo-livello', open, inner);
+          let inner: ClickedElement[] | null = null;
+          await waitFor(async () => !!(inner = await rejectInPreferences()), 5000, 400);
+          if (inner) return clicked('secondo-livello', open, ...(inner as ClickedElement[]));
         }
       }
       return { ok: false, layer: null, via: null, detail: 'pulsante "Rifiuta" non trovato né al primo né al secondo livello' };

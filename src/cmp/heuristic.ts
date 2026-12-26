@@ -2,32 +2,33 @@ import type { Frame, Page } from 'playwright';
 import type { ChoiceLayer } from '../types.js';
 import { CMP_CONTAINERS, CMP_FRAME_URL } from './containers.js';
 import { withTimeout } from '../util/misc.js';
+import { categoriesOn, turnOffCategories } from './categories.js';
 import { describeElement, frames, press, waitFor, type Gesture, type OnGesture } from './dom.js';
 import type { Choice, ChoiceResult } from './types.js';
 
 // Testi dei pulsanti (italiano e inglese). Il confronto avviene sul testo intero, normalizzato.
 export const TEXTS = {
   reject:
-    /^(rifiut[ao]( tutt[ioe])?( i)?( cookies?)?|rifiuto|nega( tutt[ioe])?|non accetto|non acconsento|solo (i )?(cookie )?(necessari|tecnici|essenziali)|accetta solo (i )?(cookie )?(necessari|tecnici|essenziali)|usa solo (i )?(cookie )?(necessari|tecnici)|continua senza accettare|prosegui senza accettare|reject( all)?( cookies)?|decline( all)?( cookies)?|deny( all)?|refuse( all)?|only (necessary|essential)( cookies)?|(use )?necessary( cookies)? only|continue without accepting)$/i,
+    /^(rifiut[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui| non necessari| opzionali)?|rifiuto|nega( tutt[ioe])?|non accetto|non acconsento|((accetta|consenti|usa|utilizza|accetto) )?(solo|soltanto) (i |quelli )?(cookies? )?(strettamente )?(necessari|tecnici|essenziali|indispensabili)|continua senza accettare|prosegui senza accettare|reject( all)?( cookies)?|(i )?decline( all)?( cookies)?|deny( all)?|refuse( all)?|((accept|allow|use) )?only (strictly )?(necessary|essential)( cookies)?|((accept|allow|use) )?(strictly )?(necessary|essential)( cookies)?( only)?|(reject|decline) (all )?(non-?(essential|necessary)|optional)( cookies)?|continue without accepting|no,? (thanks|grazie))$/i,
   accept:
-    /^(accett[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui)?|acconsento|consenti( tutt[ioe])?|ok|va bene|ho capito|accept( all)?( cookies)?|allow( all)?( cookies)?|agree( and close)?|i agree|got it)$/i,
+    /^(accett[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui)?|acconsento|consenti( tutt[ioe])?|ok|va bene|ho capito|accept( all)?( cookies)?|allow( all)?( cookies)?|agree( and close)?|i agree|got it|ok (for|per) me|that['’]s ok)$/i,
   preferences:
-    /(personalizza|impostazion|preferenz|gestisci|gestione|maggiori opzioni|altre opzioni|scopri di più|customi[sz]e|settings|manage|more options|options)/i,
+    /(personalizza|impostazion|preferenz|\bpreferences\b|gestisci|gestione|configura|(seleziona|scegli)( quali)? (i )?cookies?|(mostra|visualizza|vedi) (i )?dettagli|maggiori opzioni|altre opzioni|customi[sz]e|configure|\bsettings\b|\bmanage\b|show details|let me choose|(lasciami|fammi) scegliere|scelgo io|more options|options)/i,
   /**
    * Testi generici che in alcuni banner aprono le preferenze (es. Avacy "Maggiori informazioni") ma che altrove sono
    * link all'informativa: valgono come preferenze solo se l'elemento non porta a un'altra pagina (vedi isPreferences).
    */
-  preferencesIfButton: /^(maggiori informazioni|più informazioni|ulteriori informazioni|more info(rmation)?|learn more)$/i,
+  preferencesIfButton: /^(maggiori informazioni|più informazioni|ulteriori informazioni|scopri di più|more info(rmation)?|learn more)$/i,
   preferencesReject: /^(rifiut[ao]( tutt[ioe])?( i)?( cookies?)?|nega( tutt[ioe])?|reject( all)?|deny( all)?|decline( all)?)$/i,
   preferencesSave:
-    /^(salva( e chiudi| e esci)?( le)?( mie)?( preferenze| scelte| impostazioni| selezion[ei])?|conferma( le)?( mie)?( scelte| selezion[ei]| preferenze)?|save( and close| and exit)?( my)?( preferences| settings| choices)?|confirm( my)?( choices| selection)?)$/i,
+    /^((accetta|consenti|acconsenti ai|accept|allow) (la |le |i )?(cookies? )?(selezion(e|ati|ate)|selected|selection)|salva( e chiudi| e esci)?( le)?( mie)?( preferenze| scelte| impostazioni| selezion[ei])?|conferma( le)?( mie)?( scelte| selezion[ei]| preferenze)?|save( and close| and exit)?( my)?( preferences| settings| choices)?|confirm( my)?( choices| selection)?)$/i,
   /**
    * Più ampio di preferencesSave: usato solo per cercare un secondo pulsante di salvataggio quando "Rifiuta tutto"
    * nelle preferenze ha solo spento gli interruttori, senza chiudere il banner (es. "Salva e abbonati").
    */
   saveLike: /^(salva|conferma|applica|invia|continua|prosegui|ok|save|confirm|apply|submit|continue)\b.{0,40}$/i,
   // anche le etichette per l'accessibilità, es. "Dismiss cookie banner", "Chiudi il banner dei cookie"
-  close: /^(×|✕|✖|✗|x|chiudi|close|dismiss)$|^(chiudi|close|dismiss)\b.{0,40}\b(banner|cookies?|avviso|messaggio|finestra|dialog(o|ue)?|popup|notice)$/i,
+  close: /^(×|✕|✖|✗|x|chiudi|close|dismiss)$|^(chiudi|close|dismiss)\b.{0,40}\b(banner|cookies?|avviso|messaggio|finestra|dialog(o|ue)?|popup|notice)\b( (di|del|dei|sui) .{1,25})?$/i,
 };
 
 /**
@@ -98,7 +99,7 @@ async function scanFrame(frame: Frame, role: FrameRole): Promise<{ banner: boole
   try {
     // Un frame che non risponde (es. a metà di una navigazione) non deve bloccare la sessione
     const res = await withTimeout(frame.evaluate(
-      ({ attr, wholeDocument, known }) => {
+      ({ attr, wholeDocument, known, commands }) => {
         const all: Element[] = [];
         const walk = (root: Document | ShadowRoot) => {
           for (const el of Array.from(root.querySelectorAll('*'))) {
@@ -124,6 +125,14 @@ async function scanFrame(frame: Frame, role: FrameRole): Promise<{ banner: boole
           const s = getComputedStyle(el);
           return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.display !== 'none';
         };
+        // Un elemento fisso o un iframe portato fuori dallo schermo (es. il modulo di una newsletter in attesa di comparire,
+        // un pannello chiuso facendolo scorrere via) non è un banner visibile
+        const onScreen = (el: Element) => {
+          const r = el.getBoundingClientRect();
+          if (r.right <= 1 || r.left >= innerWidth - 1) return false;
+          for (let n: Element | null = el; n; n = n.parentElement) if (getComputedStyle(n).position === 'fixed') return r.bottom > 1 && r.top < innerHeight - 1;
+          return true;
+        };
         const kw = /cookie|consenso|consent|tracciament|privacy/i;
         const textOf = (el: Element) => ((el as HTMLElement).innerText ?? el.textContent ?? '').trim();
         // Contenitori dei gestori noti visibili: solo i più esterni
@@ -135,7 +144,7 @@ async function scanFrame(frame: Frame, role: FrameRole): Promise<{ banner: boole
             const overlay =
               s.position === 'fixed' || s.position === 'sticky' || el.getAttribute('role') === 'dialog' ||
               el.getAttribute('aria-modal') === 'true' || el.tagName === 'DIALOG';
-            if (!overlay || !visible(el)) return false;
+            if (!overlay || !visible(el) || !onScreen(el)) return false;
             // un singolo pulsante fluttuante (es. "Gestisci consenso" dopo la scelta) non è un banner
             if (el.matches('button, a, [role="button"], input')) return false;
             const t = textOf(el);
@@ -145,6 +154,23 @@ async function scanFrame(frame: Frame, role: FrameRole): Promise<{ banner: boole
             // di schermo) che corrisponde per caso e non contiene alcun pulsante.
             return t.length < 20000 && kw.test(t);
           });
+          // Un menu o una testata fissa con la voce "Privacy", o la finestra di accesso con il link all'informativa, non
+          // sono il banner. Se tra i riquadri ce n'è uno con un comando di consenso è quello; senza comandi riconosciuti
+          // si tiene solo un riquadro che parla di cookie o consenso e non è un menu (testi in lingue non previste)
+          const cmdRe = new RegExp(commands, 'i');
+          const hasCommand = (b: Element) => {
+            const btns: Element[] = [];
+            const collect = (root: Element | ShadowRoot) => {
+              btns.push(...Array.from(root.querySelectorAll('button, a, [role="button"], input[type="button"], input[type="submit"]')));
+              for (const e of Array.from(root.querySelectorAll('*'))) if (e.shadowRoot) collect(e.shadowRoot);
+            };
+            collect(b);
+            if (b.shadowRoot) collect(b.shadowRoot);
+            return btns.some((e) => cmdRe.test((textOf(e) || (e as HTMLInputElement).value || '').replace(/\s+/g, ' ').trim()));
+          };
+          const isMenu = (b: Element) => !!b.closest('header, nav, [role="navigation"], [role="menu"]') || !!b.querySelector('nav, [role="navigation"], [role="menubar"]');
+          const own = banners.filter(hasCommand);
+          banners = own.length ? own : banners.filter((b) => !isMenu(b) && /cookie|consenso|consent|tracciament/i.test(textOf(b)));
         }
         // In un iframe dedicato al consenso il banner è l'intero documento.
         if (!banners.length && wholeDocument && document.body && kw.test(textOf(document.body)) && visible(document.body)) banners = [document.body];
@@ -169,12 +195,13 @@ async function scanFrame(frame: Frame, role: FrameRole): Promise<{ banner: boole
             const href = el.tagName === 'A' ? (el as HTMLAnchorElement).href || null : null;
             out.push({ index: i++, text, href });
             const aria = el.getAttribute('aria-label');
-            if (aria && aria.trim() !== text) out.push({ index: i - 1, text: aria.trim(), href });
+            // l'etichetta che ripete il testo e aggiunge l'effetto ("…, Apre la finestra di dialogo") non è un altro comando
+            if (aria && aria.trim().toLowerCase() !== text.toLowerCase() && !aria.trim().toLowerCase().startsWith(`${text.toLowerCase()},`)) out.push({ index: i - 1, text: aria.trim(), href });
           }
         }
         return { banner: banners.length > 0, candidates: out };
       },
-      { attr: SCAN_ATTR, wholeDocument: role === 'cmp', known: CMP_CONTAINERS },
+      { attr: SCAN_ATTR, wholeDocument: role === 'cmp', known: CMP_CONTAINERS, commands: [TEXTS.accept, TEXTS.reject, TEXTS.preferencesReject, TEXTS.preferencesSave].map((r) => `(?:${r.source})`).join('|') },
     ), 10000, 'scansione del frame');
     return { banner: res.banner, candidates: res.candidates.map((c) => ({ ...c, frame })) };
   } catch {
@@ -212,6 +239,14 @@ export async function heuristicBannerVisible(page: Page): Promise<boolean> {
   return (await scan(page)).banner;
 }
 
+/**
+ * Dopo una scelta: il banner è ancora lì solo se propone ancora una scelta. Altri riquadri che parlano di cookie (es. la
+ * barra "Hai rifiutato i cookie: abbonati" di Le Monde) non sono il banner rimasto aperto.
+ */
+export async function choiceStillOffered(page: Page): Promise<boolean> {
+  return (await scan(page)).candidates.some((c) => TEXTS.accept.test(c.text) || TEXTS.reject.test(c.text) || TEXTS.preferencesSave.test(c.text) || (isPreferences(c) && !c.href));
+}
+
 /** Clicca un candidato e ritorna la descrizione dell'elemento cliccato. */
 export async function clickCandidate(c: Candidate, kind: Gesture, gesture?: OnGesture): Promise<string> {
   const loc = c.frame.locator(`[${SCAN_ATTR}="${c.index}"]`).first();
@@ -222,6 +257,11 @@ export async function clickCandidate(c: Candidate, kind: Gesture, gesture?: OnGe
 
 function pick(candidates: Candidate[], re: RegExp): Candidate | undefined {
   return candidates.find((c) => re.test(c.text));
+}
+
+/** Lo stesso comando dopo un'altra scansione: gli interruttori appena cambiati possono aver ridisegnato il pannello. */
+async function freshCandidate(page: Page, c: Candidate): Promise<Candidate> {
+  return (await scan(page)).candidates.find((x) => x.text === c.text && x.frame === c.frame) ?? c;
 }
 
 const done = (layer: ChoiceLayer, ...labels: string[]): ChoiceResult => ({
@@ -247,6 +287,13 @@ export async function heuristicChoose(page: Page, choice: Choice, gesture?: OnGe
   if (reject) {
     return done('primo-livello', await clickCandidate(reject, 'scelta', gesture));
   }
+  // Pannello delle preferenze già aperto (es. riaperto per revocare), con categorie accese: chiuderlo o salvarlo com'è
+  // lascerebbe il consenso. Si spengono le categorie e si salva.
+  const saveNow = pick(candidates, TEXTS.preferencesSave);
+  if (saveNow && (await categoriesOn(page))) {
+    const off = await turnOffCategories(page, gesture);
+    return done('secondo-livello', ...off, await clickCandidate(await freshCandidate(page, saveNow), 'scelta', gesture));
+  }
   const close = pick(candidates, TEXTS.close);
   if (close) {
     return done('chiusura-x', await clickCandidate(close, 'scelta', gesture));
@@ -265,7 +312,10 @@ export async function heuristicChoose(page: Page, choice: Choice, gesture?: OnGe
       500,
     );
     if (second) {
-      const secondLabel = await clickCandidate(second, 'scelta', gesture);
+      // senza "Rifiuta tutto" si salva: prima si spengono le categorie già attive, altrimenti il salvataggio le accetta
+      const off = TEXTS.preferencesReject.test(second.text) ? [] : await turnOffCategories(page, gesture);
+      if (off.length) second = await freshCandidate(page, second);
+      const secondLabel = [...off, await clickCandidate(second, 'scelta', gesture)].join(', poi ');
       // Alcuni pannelli trattano "Rifiuta tutto" come un interruttore collettivo che non chiude da solo il banner:
       // serve un salvataggio a parte, a volte raggiungibile solo passando per un'offerta a pagamento (pay or
       // consent wall). Se il banner resta visibile oltre l'attesa, si cerca un secondo pulsante di salvataggio,

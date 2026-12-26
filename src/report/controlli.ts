@@ -245,7 +245,8 @@ export function runChecks(i: ControlliInput): ControlliResult {
   }
   // la tabella dei rilievi esclusi li nomina per dire che sono esclusi: non è un rimando
   const citing = visibleText(i.html.replace(/<!--escluse-->[\s\S]*?<!--\/escluse-->/g, ' '));
-  for (const id of new Set(citing.match(/\bR-\d{3}\b/g) ?? [])) {
+  // "numerata (R-001…" e "numerati R-001, R-002…" spiegano la numerazione: non rimandano a una scheda
+  for (const id of new Set(citing.replace(/numerat[aie] \(?R-001(?:, R-002)*…?/g, ' ').match(/\bR-\d{3}\b/g) ?? [])) {
     eseguiti++;
     if (!ids.has(id) && !excluded.has(id)) err('rimandi', `Il testo cita ${id}, che non è una scheda del rapporto.`);
     else if (!ids.has(id)) err('rimandi', `Il testo cita ${id}, escluso dopo la revisione manuale: il rimando non porta a una scheda.`);

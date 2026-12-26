@@ -1,6 +1,7 @@
 import type { Locator, Page } from 'playwright';
 import { normalizeDeclaredCategory } from '../classify/classifier.js';
 import { readToggles } from './analysis.js';
+import { showOneTrustCategory } from './categories.js';
 import { clickFirst, describeElement, findVisible, waitFor, type ClickedElement, type OnGesture } from './dom.js';
 import { TEXTS, clickCandidate, consentFrames, isPreferences, scan } from './heuristic.js';
 import type { ChoiceResult, ConsentCheck } from './types.js';
@@ -39,6 +40,13 @@ async function setToggle(page: Page, input: Locator, on: boolean, gesture: OnGes
     const forLabel = id ? page.locator(`label[for="${id}"]`).first() : null;
     if (forLabel && (await forLabel.count())) await forLabel.click({ force: true, timeout: 3000 });
     else await el.click({ force: true, timeout: 3000 });
+  }
+  // il clic forzato non aspetta un pannello che sta ancora scorrendo in vista e può cadere a vuoto: si controlla e si ripete
+  if ((await el.isChecked().catch(() => on)) !== on) {
+    const id = await el.getAttribute('id').catch(() => null);
+    const target = id && (await page.locator(`label[for="${id}"]`).count()) ? page.locator(`label[for="${id}"]`).first() : el;
+    await target.click({ timeout: 2000 }).catch(() => {});
+    if ((await el.isChecked().catch(() => on)) !== on) await el.evaluate((n) => (n as HTMLElement).click()).catch(() => {});
   }
   return `${on ? 'attivazione' : 'disattivazione'} di ${label}`;
 }
@@ -90,10 +98,13 @@ const onetrust: Personalizer = {
     if (!open) return { ok: false, layer: null, via: null, detail: 'pulsante delle preferenze OneTrust non trovato' };
     const steps: string[] = [open.label];
     await waitFor(async () => !!(await findVisible(page, '#onetrust-pc-sdk')), 5000, 300);
-    const s = await setToggle(page, page.locator(`#onetrust-pc-sdk input#ot-group-id-${stats.id}`), true, gesture);
+    await showOneTrustCategory(page, stats.id);
+    const s = await setToggle(page, page.locator(`#onetrust-pc-sdk input#ot-group-id-${stats.id}`), true, gesture, stats.name);
     if (s) steps.push(s);
     for (const g of others) {
-      const o = await setToggle(page, page.locator(`#onetrust-pc-sdk input#ot-group-id-${g.id}`), false, gesture);
+      const input = page.locator(`#onetrust-pc-sdk input#ot-group-id-${g.id}`);
+      if (await input.first().isChecked({ timeout: 500 }).catch(() => false)) await showOneTrustCategory(page, g.id);
+      const o = await setToggle(page, input, false, gesture, g.name);
       if (o) steps.push(o);
     }
     const save = await clickFirst(page, ['#onetrust-pc-sdk .save-preference-btn-handler'], 'scelta', gesture);

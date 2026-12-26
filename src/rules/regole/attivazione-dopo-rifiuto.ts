@@ -135,7 +135,10 @@ function afterChoice(scenario: 'rifiuta' | 'chiudi', id: string, title: string):
           groupKey: `residui|${key}`,
           description:
             `${w.after} (${w.how(choiceHow(s.interaction))}) restano nel browser elementi non tecnici di ${key} (${CATEGORY_LABEL[cat]}) scritti prima della scelta: ${what.join(' e ')}. ` +
-            'Non sono stati riscritti e non sono partite richieste del fornitore dopo la scelta: è un identificativo rimasto nel browser, non una nuova raccolta.',
+            // richieste dello stesso fornitore ma di altra categoria (es. Clarity per Microsoft) o ping con consenso negato
+            (s.requests.some((r) => r.phase === 'dopo' && r.tracker && requestVendor(r) === key)
+              ? 'Non sono stati riscritti: sono identificativi rimasti nel browser. Dopo la scelta partono però richieste dello stesso fornitore, descritte a parte.'
+              : 'Non sono stati riscritti e non sono partite richieste del fornitore dopo la scelta: è un identificativo rimasto nel browser, non una nuova raccolta.'),
           details: [
             ...left.map((c) => `cookie ${c.name} — ${c.domain}, scritto prima della scelta su ${c.firstSeenUrl}${c.expires ? `, scadenza ${c.expires.slice(0, 10)}` : ''}`),
             ...leftSt.map((st) => `chiave di storage ${storageLabel(st)} — ${st.origin}, scritta prima della scelta su ${st.firstSeenUrl}`),

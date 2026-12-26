@@ -553,6 +553,7 @@ async function runAuditInner(loaded: LoadedConfig, opts: RunOptions, config: Aud
         if (back) d = await discoverSite(browser, site, config, userAgent);
       }
       discovery.push(d);
+      for (const n of d.notes.filter((x) => x.startsWith("L'indirizzo configurato"))) log(`  ATTENZIONE: ${n}`);
       log(`  ${d.found} URL trovate, campione di ${d.sample.length} pagine`);
 
       const decl: DeclaredSet = { site: d.site, source: null, items: [] };
@@ -830,6 +831,14 @@ async function runAuditInner(loaded: LoadedConfig, opts: RunOptions, config: Aud
       const results = new Map<SessionPlan, SessionResult>();
       for (const plan of plans.filter((p) => p.scenario === 'nessuna-azione')) results.set(plan, await exec(job, plan));
       const choicePlans = plans.filter((p) => p.scenario !== 'nessuna-azione');
+      // Sito bloccato o in errore in tutte le sessioni "nessuna azione" (non per la connessione del computer): gli altri
+      // scenari avrebbero lo stesso esito e insisterebbero su un sito che ha già detto di no.
+      const firstLook = [...results.values()];
+      if (choicePlans.length && firstLook.length && firstLook.every((s) => !valid0(s) && !NETWORK_ERROR.test(s.unreachable ?? ''))) {
+        log(`    sito non accessibile in ${nWords(firstLook.length, 'sessione', 'sessioni')} su ${firstLook.length}: scenari con scelta non eseguiti`);
+        progress.skip(d.site, choicePlans.length);
+        choicePlans.length = 0;
+      }
       if (config.scenari.saltaSenzaBanner && choicePlans.length) {
         let base = [...results.values()].filter(valid0);
         // Una sola sessione valida senza banner: se ne fa una di conferma, perché lo script del gestore può non essersi

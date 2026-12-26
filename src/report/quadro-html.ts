@@ -27,7 +27,12 @@ function repeatsOf(c: MatrixCell): string {
   return c.of && c.of > 1 ? `${c.seen}/${c.of}` : 'sessione automatica';
 }
 
+/** Al posto degli elenchi vuoti quando nessuna sessione è valida: "niente osservato" si leggerebbe come un esito. */
+const NO_DATA = 'Nessun dato: in nessuna sessione il sito è stato caricato. L\'assenza di fatti in questo rapporto non dice nulla sul sito.';
+
 export interface QuadroContext {
+  /** Almeno un sito ha un elenco dichiarato con cui confrontare i cookie; false se nessuno lo ha. */
+  declaredList?: boolean;
   sites: string[];
   repetitions: number;
   validSessions: number;
@@ -105,7 +110,7 @@ ${q.scenari
   .join('')}</table>`);
 
   // A2: matrice
-  const anyCm = q.matrice.rows.some((r) => Object.values(r.cells).some((cs) => cs.some((x) => x.consentModeOnly)));
+  const anyCm = q.matrice.rows.some((r) => Object.values(r.cells).some((cs) => cs.some((x) => x.consentModeOnly || x.deniedPings)));
   const legend = [...(Object.keys(SYMBOL) as CellState[]).map((k) => SYMBOL[k]), ...(anyCm ? [CM_SYMBOL] : [])].map((x) => `<span class="sym">${x.sym}</span> ${esc(x.label)}`).join(' · ') + (q.matrice.rows.some((r) => Object.values(r.cells).some((cs) => cs.some((x) => x.simulated))) ? ' · † revoca simulata via API: comando dato al gestore del consenso, non clic sull\'interfaccia (prova più debole)' : '') + (q.matrice.rows.some((r) => Object.values(r.cells).some((cs) => cs.some((x) => x.manualSeen))) ? ' · «solo manuale»: visto solo nella navigazione manuale, non nelle ripetizioni automatiche' : '');
   out.push(`<a id="qa-2" class="anchor"></a><h3>2. Mappa: chi fa cosa e quando</h3>
 <p class="muted">Righe: aziende e strumenti osservati. Colonne: momenti rispetto alla scelta. In ogni cella, per sito, lo stato e le ripetizioni in cui si è osservato (es. 3/3).</p>
@@ -119,8 +124,8 @@ ${q.matrice.rows
     return `<tr data-vendor="${esc(r.vendor)}" data-companies="${esc(tokens([r.vendor]))}" data-sites="${esc(tokens(rowSites))}"><td>${card ? `<a href="#${esc(card)}"><strong>${esc(r.vendor)}</strong></a>` : `<strong>${esc(r.vendor)}</strong>`}${r.tools.length > 1 || r.tools[0] !== r.vendor ? `<br><span class="muted">${esc(r.tools.join(', '))}</span>` : ''}</td><td>${esc(r.declared)}</td>${q.matrice.moments
       .map((m) => `<td>${r.cells[m.id]
         .map((cell) => {
-          const sym = cell.consentModeOnly ? CM_SYMBOL : SYMBOL[cell.state];
-          const inner = `<div class="cell s-${cell.state}${cell.consentModeOnly ? ' s-cm' : ''}" title="${esc(sym.label)}"><span class="sym">${sym.sym}</span> ${esc(lbl(cell.site))}${repeatsOf(cell) ? ` <span class="muted">${esc(repeatsOf(cell))}</span>` : ''}${cell.simulated ? ' <span class="muted" title="revoca simulata via API">†</span>' : ''}</div>`;
+          const sym = cell.consentModeOnly || cell.deniedPings ? CM_SYMBOL : SYMBOL[cell.state];
+          const inner = `<div class="cell s-${cell.state}${cell.consentModeOnly || cell.deniedPings ? ' s-cm' : ''}" title="${esc(sym.label)}"><span class="sym">${sym.sym}</span> ${esc(lbl(cell.site))}${repeatsOf(cell) ? ` <span class="muted">${esc(repeatsOf(cell))}</span>` : ''}${cell.simulated ? ' <span class="muted" title="revoca simulata via API">†</span>' : ''}</div>`;
           // la cella porta alla scheda di quell'azienda in quel momento (anche nel PDF: il collegamento resta); le celle senza fatto non portano a nulla
           const target = cell.state === 'attivo' || cell.state === 'risorse' ? (c.cellCard ? c.cellCard(r.vendor, m.id) : card) : undefined;
           return target ? `<a class="cell-link" href="#${esc(target)}" title="Apri la scheda ${esc(target)}">${inner}</a>` : inner;
@@ -130,7 +135,9 @@ ${q.matrice.rows
   })
   .join('')}</table>
 <p class="muted legend">${legend}</p>${shortened ? `<p class="muted">${hosts.map((h) => `${esc(lbl(h))} = ${esc(h)}`).join('; ')}.</p>` : ''}`
-    : '<p>Nessuno strumento di statistica, pubblicità o registrazione osservato nei momenti verificati.</p>'
+    : c.validSessions
+      ? '<p>Nessuno strumento di statistica, pubblicità o registrazione osservato nei momenti verificati.</p>'
+      : `<p>${NO_DATA}</p>`
 }`);
 
   // A3: dichiarato e osservato
@@ -157,7 +164,11 @@ ${figs.length ? `<div class="shots">${figs.map((f) => `<figure><img src="${esc(f
   out.push(
     q.discrepanze.length
       ? `<p>Elementi osservati in una categoria diversa da quella dichiarata:</p><table><tr><th>Elemento</th><th>Siti</th><th>Dichiarato come…</th><th>Osservato come…</th></tr>${q.discrepanze.map((d) => `<tr><td><code>${esc(d.name)}</code></td><td>${esc(d.site)}</td><td>${esc(d.declared)}</td><td>${esc(d.observed)}</td></tr>`).join('')}</table>`
-      : '<p>Non risultano elementi osservati in una categoria diversa da quella dichiarata, né elementi di tracciamento assenti dall\'elenco dichiarato.</p>',
+      : !c.validSessions
+        ? `<p>${NO_DATA}</p>`
+        : c.declaredList === false
+          ? '<p>Nessun elenco dei cookie dichiarati leggibile (dal gestore del consenso o dalle tabelle della cookie policy): il confronto voce per voce tra dichiarato e osservato non è stato possibile.</p>'
+          : '<p>Non risultano elementi osservati in una categoria diversa da quella dichiarata, né elementi di tracciamento assenti dall\'elenco dichiarato.</p>',
   );
 
   // A4: fatti principali
@@ -235,8 +246,11 @@ export function renderAnswersHtml(q: Quadro, c: AnswersContext): string {
       });
     const active = of('attivo');
     const res = of('risorse');
-    if (active.length) return `<td><span class="yes">Sì</span>: ${active.join(', ')}${res.length ? `<br><span class="muted">solo caricamento di risorse, nessun dato inviato:</span> ${res.join(', ')}` : ''}</td>`;
-    return `<td>No${res.length ? `<br><span class="muted">solo caricamento di risorse, nessun dato inviato:</span> ${res.join(', ')}` : ''}</td>`;
+    // ping con tutto il consenso negato: non sono attività, ma la risposta non può tacerli (la mappa e una scheda li riportano)
+    const denied = q.matrice.rows.filter((r) => r.cells[m.id].some((x) => x.site === h && x.deniedPings)).map((r) => esc(r.vendor));
+    const deniedText = denied.length ? `<br><span class="muted">solo segnali di Consent Mode con consenso negato, senza cookie:</span> ${denied.join(', ')}` : '';
+    if (active.length) return `<td><span class="yes">Sì</span>: ${active.join(', ')}${res.length ? `<br><span class="muted">solo caricamento di risorse, nessun dato inviato:</span> ${res.join(', ')}` : ''}${deniedText}</td>`;
+    return `<td>No${res.length ? `<br><span class="muted">solo caricamento di risorse, nessun dato inviato:</span> ${res.join(', ')}` : ''}${deniedText}</td>`;
   };
   const dataCell = (h: string) => {
     const fs = c.personalData.get(h) ?? [];

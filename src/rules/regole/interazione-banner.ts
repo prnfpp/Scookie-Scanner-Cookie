@@ -12,6 +12,8 @@ export const rifiutoNonAlPrimoLivello: Rule = {
     const out: RawFinding[] = [];
     for (const s of sessions.filter((x) => x.scenario === 'rifiuta')) {
       const i = s.interaction;
+      // scelta fatta con l'API senza che il banner sia mai comparso: del banner non si può dire cosa offre
+      if (!i.bannerVisibleBefore) continue;
       let description: string | null = null;
       let severity: Severity | undefined;
       if (i.outcome === 'eseguito' && i.layer === 'chiusura-x') {

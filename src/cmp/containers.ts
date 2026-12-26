@@ -21,6 +21,7 @@ export const CMP_CONTAINERS = [
   '#iubenda-cs-banner',
   '.iubenda-cs-preferences',
   '.as-oil',
+  '#axeptio_overlay',
 ];
 
 /**

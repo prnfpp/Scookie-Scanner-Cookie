@@ -49,7 +49,7 @@ Azienda e strumenti Categoria dichiarata (centro preferenze / cookie policy)
 Prima della scelta Dopo il rifiuto Dopo l'accettazione Dopo la revoca Hotjar — ● www.x.test 3/3 ○ www.x.test 0/3 ○ www.x.test 0/3 – www.x.test ● attivo: scrive identificativi o invia dati · ◐ solo caricamento di risorse (script, immagini), nessun dato inviato · ○ non osservato · – non verificabile: scenario non eseguito o non applicabile 3.
 Cosa dichiara il sito e cosa fa www.x.test — comandi al primo livello: accetta (Accetta tutti); rifiuta (Rifiuta tutti); preferenze (Personalizza)
 Nessuno screenshot del banner disponibile per questo sito.
-Non risultano elementi osservati in una categoria diversa da quella dichiarata, né elementi di tracciamento assenti dall'elenco dichiarato. 4.
+Nessun elenco dei cookie dichiarati leggibile (dal gestore del consenso o dalle tabelle della cookie policy): il confronto voce per voce tra dichiarato e osservato non è stato possibile. 4.
 I fatti principali Raggruppati per causa e ordinati per priorità di verifica, solidità della prova e ripetibilità.
 Priorità tecnica proposta, qualificazione giuridica a cura del DPO: la priorità indica l'ordine in cui conviene esaminarli, non una valutazione di conformità.
 Le norme collegate a ogni fatto sono indicate per nome, senza qualificarlo. 1.

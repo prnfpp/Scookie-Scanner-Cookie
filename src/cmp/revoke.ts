@@ -89,7 +89,8 @@ export async function findRevokeControl(frame: Frame): Promise<{ text: string; h
         }
         for (const el of clickable) {
           const href = (el as HTMLAnchorElement).href;
-          if (href && hrefRe.test(href)) return mark(el, `link alla pagina ${href}`);
+          // il percorso, non il nome del sito (es. cookieconsent.esempio.it/#contenuto)
+          if (/^https?:/.test(href ?? '') && hrefRe.test(new URL(href).pathname + new URL(href).hash)) return mark(el, `link alla pagina ${href}`);
         }
         return null;
       },

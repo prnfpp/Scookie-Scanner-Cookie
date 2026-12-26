@@ -46,6 +46,22 @@ export const onetrust = selectorAdapter({
     firstLayer: ['#onetrust-accept-btn-handler', '#accept-recommended-btn-handler'],
     api: 'OneTrust.AllowAll()',
   },
+  // Categorie dagli interruttori del centro preferenze, anche quelli nelle schede non aperte; "sempre attivi" senza interruttore
+  categoriesExpr: `(() => {
+    const pc = document.getElementById('onetrust-pc-sdk');
+    if (!pc || pc.getBoundingClientRect().height < 1) return null;
+    const out = [];
+    for (const g of pc.querySelectorAll('li.ot-cat-item[data-optanongroupid], .ot-accordion-layout[data-optanongroupid], .ot-cat-item[data-optanongroupid]')) {
+      const id = g.getAttribute('data-optanongroupid');
+      const input = pc.querySelector('input[id="ot-group-id-' + id + '"]');
+      const head = document.getElementById('ot-header-id-' + id) || g.querySelector('h3, h4, [role="tab"]');
+      const label = ((head && head.textContent) || id).replace(/\\s+/g, ' ').trim();
+      if (out.some((x) => x.label === label)) continue;
+      const always = !input || g.classList.contains('ot-always-active-group');
+      out.push({ label, checked: always || input.checked, disabled: always || input.disabled });
+    }
+    return out;
+  })()`,
   // Lo stato include i gruppi configurati (GetDomainData): i siti possono usare ID propri al posto di C000x.
   stateExpr: `(() => {
     let gruppi = null;

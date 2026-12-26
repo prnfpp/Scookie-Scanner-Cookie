@@ -471,6 +471,12 @@ const FILE_EXT = /^(png|jpe?g|gif|svg|webp|avif|ico|bmp|js|mjs|css|json|map|woff
 
 const isEmail = (v: string) => !FILE_EXT.test(v.split('.').pop() ?? '');
 
+/** Il valore è dentro un corpo binario o compresso letto come testo (es. la telemetria di Dynatrace): la forma è un caso. */
+function inBinary(text: string, at: number, length: number): boolean {
+  // eslint-disable-next-line no-control-regex
+  return /[\u0000-\u0008\u000e-\u001f\ufffd]/.test(text.slice(Math.max(0, at - 12), at) + text.slice(at + length, at + length + 12));
+}
+
 /** Carattere di controllo del codice fiscale: scarta le sequenze casuali che ne hanno solo la forma. */
 function cfValid(cf: string): boolean {
   const c = cf.toUpperCase();
@@ -490,7 +496,7 @@ function cfValid(cf: string): boolean {
 /** Valori trovati per forma, fuori da coppie nome=valore. */
 function shapeHits(text: string): (PiiHit & { raw: string })[] {
   const out: (PiiHit & { raw: string })[] = [];
-  for (const m of text.matchAll(EMAIL)) if (isEmail(m[0])) out.push({ kind: 'email', param: null, masked: maskValue(m[0]), raw: m[0] });
+  for (const m of text.matchAll(EMAIL)) if (isEmail(m[0]) && !inBinary(text, m.index, m[0].length)) out.push({ kind: 'email', param: null, masked: maskValue(m[0]), raw: m[0] });
   for (const m of text.matchAll(CF)) if (cfValid(m[0])) out.push({ kind: 'codice fiscale', param: null, masked: maskValue(m[0]), raw: m[0] });
   for (const m of text.matchAll(PATH_PLATE)) {
     out.push({ kind: 'targa', param: null, masked: maskValue(m[1]), raw: m[1] });

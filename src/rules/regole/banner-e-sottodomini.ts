@@ -15,8 +15,26 @@ export const bannerAssente: Rule = {
     // Fuori da UE/SEE, o senza verifica, l'assenza del banner può dipendere dalla geolocalizzazione del CMP.
     const geoCaveat = !exit.verified || exit.inEu === false;
     for (const [site, list] of groupBy(sessions, (s) => s.site)) {
-      if (list.some((s) => s.interaction.bannerVisibleBefore || s.interaction.detectedCmps.length)) continue;
+      if (list.some((s) => s.interaction.bannerVisibleBefore)) continue;
       const home = list.find((s) => s.scenario === 'nessuna-azione') ?? list[0];
+      const cmps = [...new Set(list.flatMap((s) => s.interaction.detectedCmps))];
+      if (cmps.length) {
+        // il gestore c'è ma non mostra nulla: spesso per il paese del visitatore. Senza questo rilievo il rapporto
+        // parlerebbe di "prima della scelta" su un sito in cui nessuna scelta è stata proposta
+        out.push({
+          site,
+          scenario: null,
+          pageUrl: home.pages[0],
+          severity: geoCaveat ? 'informativa' : 'media',
+          headline: `Il gestore del consenso (${cmps.join(', ')}) è presente, ma il banner non è mai comparso`,
+          description:
+            `Nelle pagine visitate è stato riconosciuto ${cmps.join(', ')}, ma in nessuna sessione è comparso il banner: al visitatore non è stata proposta alcuna scelta. ` +
+            'Le scelte degli altri scenari, se eseguite, sono state date con l\'API del gestore.',
+          details: geoCaveat ? [`Attenzione: ${exit.note} Molti gestori mostrano il banner solo a visitatori da UE/SEE: i rilievi di questo sito descrivono ciò che riceve un visitatore da quel paese.`] : [],
+          evidence: sessionEvidence(home, ['1-banner']),
+        });
+        continue;
+      }
       // Matomo di prima parte senza cookie e senza dati dell'utente negli hit non conta come tracciamento che richiede
       // un banner: ha un rilievo proprio, con le condizioni da verificare (IP mascherato, nessun incrocio)
       const mode = matomoCookieMode(list);
