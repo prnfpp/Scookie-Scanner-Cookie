@@ -375,7 +375,7 @@ Una cartella per esecuzione (`runs/<data>_<cliente>/`):
 Per ogni scelta prova, nell'ordine:
 
 1. **Selettori manuali** della configurazione (`banner:` nel sito), se presenti;
-2. **Adattatori dei CMP noti**, che cliccano i pulsanti reali: OneTrust, Cookiebot, iubenda, Didomi, Usercentrics, CookieYes, Complianz, HubSpot, vanilla-cookieconsent (diffuso nella PA). IAB TCF (`__tcfapi`) viene letto per la verifica;
+2. **Adattatori dei CMP noti**, che cliccano i pulsanti reali: OneTrust, Cookiebot, iubenda, Didomi, Usercentrics, CookieYes, Complianz, HubSpot, Axeptio, vanilla-cookieconsent (diffuso nella PA). IAB TCF (`__tcfapi`) viene letto per la verifica;
 3. **Euristica** sui testi dei pulsanti ("Rifiuta", "Solo necessari", "Continua senza accettare", la X…), anche dentro iframe e shadow DOM. Se il rifiuto non c'è al primo livello, apre le preferenze e lo cerca lì;
 4. **API del CMP** (es. `OneTrust.RejectAll()`), solo come ultimo ripiego. Il report lo segnala, perché non equivale al click di un utente.
 
