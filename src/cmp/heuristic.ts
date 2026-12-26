@@ -9,7 +9,7 @@ import type { Choice, ChoiceResult } from './types.js';
 // Testi dei pulsanti (italiano e inglese). Il confronto avviene sul testo intero, normalizzato.
 export const TEXTS = {
   reject:
-    /^(rifiut[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui| non necessari| opzionali)?|rifiuto|nega( tutt[ioe])?|non accetto|non acconsento|((accetta|consenti|usa|utilizza|accetto) )?(solo|soltanto) (i |quelli )?(cookies? )?(strettamente )?(necessari|tecnici|essenziali|indispensabili)|continua senza accettare|prosegui senza accettare|reject( all)?( cookies)?|(i )?decline( all)?( cookies)?|deny( all)?|refuse( all)?|((accept|allow|use) )?only (strictly )?(necessary|essential)( cookies)?|(accept|allow|use) (strictly )?(necessary|essential)( cookies)?( only)?|(strictly )?(necessary|essential)( cookies)? only|(reject|decline) (all )?(non-?(essential|necessary)|optional)( cookies)?|continue without accepting|no,? (thanks|grazie))$/i,
+    /^(?:[x×✕✖] )?(rifiut[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui| non (necessari|tecnici|essenziali)| opzionali)?|revoca( il)?( mio)? consenso|withdraw( your| my)? consent|rifiuto|nega( tutt[ioe])?|non accetto|non acconsento|((accetta|consenti|usa|utilizza|accetto) )?(solo|soltanto) (i |quelli )?(cookies? )?(strettamente )?(necessari|tecnici|essenziali|indispensabili)|continua senza accettare|prosegui senza accettare|reject( all)?( cookies)?|(i )?decline( all)?( cookies)?|deny( all)?|refuse( all)?|((accept|allow|use) )?only (strictly )?(necessary|essential)( cookies)?|(accept|allow|use) (strictly )?(necessary|essential)( cookies)?( only)?|(strictly )?(necessary|essential)( cookies)? only|(reject|decline) (all )?(non-?(essential|necessary)|optional)( cookies)?|continue without accepting|no,? (thanks|grazie))$/i,
   accept:
     /^(accett[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui)?|acconsento|consenti( tutt[ioe])?|ok|va bene|ho capito|accept( all)?( cookies)?|allow( all)?( cookies)?|accept and (continue|close)|agree( and close)?|i agree|got it|ok (for|per) me|that['’]s ok)$/i,
   preferences:
@@ -21,7 +21,7 @@ export const TEXTS = {
   preferencesIfButton: /^(maggiori informazioni|più informazioni|ulteriori informazioni|scopri di più|more info(rmation)?|learn more)$/i,
   preferencesReject: /^(rifiut[ao]( tutt[ioe])?( i)?( cookies?)?|nega( tutt[ioe])?|reject( all)?|deny( all)?|decline( all)?)$/i,
   preferencesSave:
-    /^((accetta|consenti|acconsenti ai|accept|allow) (la |le |i )?(cookies? )?(selezion(e|ati|ate)|selected|selection)|salva( e chiudi| e esci)?( le)?( mie)?( preferenze| scelte| impostazioni| selezion[ei])?|conferma( le)?( mie)?( scelte| selezion[ei]| preferenze)?|save( and close| and exit)?( my)?( preferences| settings| choices)?|confirm( my)?( choices| selection)?)$/i,
+    /^((accetta|consenti|acconsenti ai|accept|allow) (la |le |i )?(cookies? )?(selezion(e|ati|ate)|selected|selection)|salva( e chiudi| e esci| e continua| e prosegui)?( le)?( mie)?( preferenze| scelte| impostazioni| selezion[ei])?|conferma( le)?( mie)?( scelte| selezion[ei]| preferenze)?|save( and close| and exit)?( my)?( preferences| settings| choices)?|confirm( my)?( choices| selection)?)$/i,
   /**
    * Più ampio di preferencesSave: usato solo per cercare un secondo pulsante di salvataggio quando "Rifiuta tutto"
    * nelle preferenze ha solo spento gli interruttori, senza chiudere il banner (es. "Salva e abbonati").

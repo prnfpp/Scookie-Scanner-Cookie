@@ -157,6 +157,19 @@ export async function performChoice(
   // un banner che si chiude con un'animazione, su un computer lento, può essere ancora in uscita: si ricontrolla
   const stillVisible = !(await waitFor(async () => !(await bannerVisible(page, adapters, banner, true).catch(() => false)), 2500, 500));
 
+  // Rifiuto accettato dal pannello ma banner di nuovo lì con il solo "Rifiuta e abbonati" (es. Citynews): il visitatore non
+  // può proseguire rifiutando, quindi non è un rifiuto gratuito
+  if (choice === 'rifiuta' && stillVisible) {
+    const paid = (await scan(page)).candidates.find((c) => PAYWALL_TEXT.test(c.text) && /rifiut|reject|declin|refus|deny/i.test(c.text));
+    if (paid) {
+      return {
+        method: 'nessuno', detectedCmps: detected, outcome: 'non-trovato', layer: null, via: null,
+        detail: `dopo ${res.detail} il banner resta e il rifiuto porta a un'offerta a pagamento ("${paid.text}"): nessun rifiuto gratuito applicato`,
+        verification: 'non-applicabile', verificationDetail: '', consentStateBefore: before, consentStateAfter: after, bannerVisibleBefore: visible, bannerVisibleAfter: true,
+      };
+    }
+  }
+
   // Verifica: stato del CMP usato e, se presente, TCF. Una sola incoerenza basta per segnalarla.
   const checks: { by: string; consistent: boolean | null; detail: string }[] = [];
   const toCheck = adapters.filter((a) => a === usedAdapter || a.id === 'tcf' || (!usedAdapter && a.id !== 'tcf'));
@@ -261,7 +274,12 @@ export async function performPersonalize(
   const attempts: string[] = [];
   for (const mode of ['click', 'api'] as const) {
     for (const a of supported) {
-      const r = await PERSONALIZERS[a.id].choose(page, mode, gesture).catch((e: Error) => ({ ok: false, layer: null, via: null, detail: e.message.split('\n')[0] }) as ChoiceResult);
+      let r = await PERSONALIZERS[a.id].choose(page, mode, gesture).catch((e: Error) => ({ ok: false, layer: null, via: null, detail: e.message.split('\n')[0] }) as ChoiceResult);
+      // pulsanti con marcatura propria del sito (es. INPS): si prova dall'interfaccia, la verifica resta quella del gestore
+      if (mode === 'click' && r && !r.ok && /non trovat[oa]/.test(r.detail)) {
+        const own = await genericPersonalizer.choose(page, 'click', gesture).catch(() => null);
+        if (own?.ok) r = own;
+      }
       if (!r) continue;
       if (!r.ok) {
         attempts.push(`${a.id} (${mode}): ${r.detail}`);
@@ -269,6 +287,11 @@ export async function performPersonalize(
       }
       await page.waitForTimeout(waitAfterMs);
       const check = await PERSONALIZERS[a.id].check(page);
+      const visibleAfter = await bannerVisible(page, adapters, banner, true).catch(() => false);
+      if (visibleAfter && check.consistent !== true) {
+        attempts.push(`${a.id} (${mode}): ${r.detail}, ma il banner resta visibile e la scelta non risulta registrata`);
+        continue;
+      }
       return {
         ...base,
         method: `adattatore:${a.id}${mode === 'api' ? ' (API)' : ''}`,
@@ -280,7 +303,7 @@ export async function performPersonalize(
         verification: check.consistent === true ? 'verificato' : check.consistent === false ? 'diverso' : 'non-verificabile',
         verificationDetail: check.detail,
         consentStateAfter: await readStates(page, adapters),
-        bannerVisibleAfter: await bannerVisible(page, adapters, banner, true).catch(() => false),
+        bannerVisibleAfter: visibleAfter,
       };
     }
   }
@@ -395,6 +418,11 @@ async function performRevocationSteps(
   /** Rifiuto nel banner aperto. */
   const reject = async (waitBannerMs: number) => {
     const r = await performChoice(page, 'rifiuta', banner, waitAfterMs, waitBannerMs, onGesture, false);
+    // La X chiude il pannello riaperto ma non ritira il consenso: vale solo se il gestore registra il rifiuto
+    if (r.outcome === 'eseguito' && r.layer === 'chiusura-x' && (await rejected()) !== true) {
+      await failed();
+      return { ...r, outcome: 'non-trovato' as const, detail: `chiuso con ${r.clicked?.[0] ?? 'la X'} senza che il gestore registri il ritiro del consenso` };
+    }
     if (r.outcome !== 'eseguito') await failed();
     return r;
   };

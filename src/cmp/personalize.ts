@@ -211,7 +211,7 @@ const vanilla: Personalizer = {
       .evaluate("(() => { const m = document.cookie.match(/(?:^|; )cc_cookie=([^;]*)/); if (!m) return null; try { const x = JSON.parse(decodeURIComponent(m[1])); return x.categories || x.level || null; } catch { return null; } })()")
       .catch(() => null)) as string[] | null;
     if (!v) return { consistent: null, detail: 'cookie cc_cookie non leggibile' };
-    const others = v.filter((c) => c !== 'necessary' && !STATS_RE.test(c));
+    const others = v.filter((c) => !/necessar|tecnic|essen[tz]ial|strict|required/i.test(c) && !STATS_RE.test(c));
     if (!v.some((c) => STATS_RE.test(c))) return { consistent: false, detail: `categoria statistica non accettata (accettate: ${v.join(', ')})` };
     return others.length ? { consistent: false, detail: `accettate anche: ${others.join(', ')}` } : { consistent: true, detail: `categorie accettate: ${v.join(', ')}` };
   },

@@ -18,7 +18,9 @@ const VENDOR_BRANDING = /powered[ -]by|cookiebot (di|by) usercentrics|cosa-signi
 export function pickPolicyLink<T extends { text: string; href?: string | null }>(candidates: T[]): T | undefined {
   // i comandi del banner sono spesso link ("Reject all cookies" con href="#"): non portano a un'informativa
   const command = (c: T) => /#$|^javascript:/i.test(c.href ?? '') || TEXTS.reject.test(c.text) || TEXTS.accept.test(c.text);
-  const policies = candidates.filter((c) => c.href && !command(c) && POLICY_TEXT.test(c.text) && !VENDOR_BRANDING.test(`${c.text} ${c.href}`));
+  // "Modifica le tue scelte sui cookie" riapre la scelta
+  const reopens = (c: T) => /modific|gestisc|gestion|cambia|impostazion|preferenz|scelte|settings|choices|manage/i.test(c.text) && !/policy|informativa/i.test(c.text);
+  const policies = candidates.filter((c) => c.href && !command(c) && !reopens(c) && POLICY_TEXT.test(c.text) && !VENDOR_BRANDING.test(`${c.text} ${c.href}`));
   return policies.find((c) => /\bcookies?\b/i.test(c.text)) ?? policies[0];
 }
 

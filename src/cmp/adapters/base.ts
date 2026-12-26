@@ -2,7 +2,7 @@ import type { Page } from 'playwright';
 import type { DeclaredItem } from '../../types.js';
 import { clickFirst, describeElement, findVisible, waitFor, type ClickedElement, type OnGesture } from '../dom.js';
 import { anyShown } from '../visibility.js';
-import { turnOffCategories } from '../categories.js';
+import { categoriesOn, turnOffCategories } from '../categories.js';
 import { PAYWALL_TEXT, TEXTS } from '../heuristic.js';
 import type { CmpAdapter, Choice, ChoiceResult, ConsentCheck } from '../types.js';
 
@@ -135,6 +135,11 @@ export function selectorAdapter(spec: SelectorCmpSpec): CmpAdapter {
       };
       const first = await clickFirst(page, await free(spec.reject.firstLayer), 'scelta', gesture);
       if (first) return clicked('primo-livello', first);
+      // Pannello riaperto dopo aver accettato, con le categorie accese: la X lo chiuderebbe lasciando il consenso
+      if (spec.reject.preferencesReject && (await categoriesOn(page))) {
+        const inPanel = await rejectInPreferences();
+        if (inPanel) return clicked('secondo-livello', ...inPanel);
+      }
       const close = spec.reject.close && (await clickFirst(page, await free(spec.reject.close), 'scelta', gesture));
       // Un pulsante di chiusura con un testo di rifiuto (es. OneTrust "Continua senza accettare") è un rifiuto al primo livello.
       if (close) return clicked(TEXTS.reject.test(/"([^"]+)"/.exec(close.label)?.[1]?.trim() ?? '') ? 'primo-livello' : 'chiusura-x', close);

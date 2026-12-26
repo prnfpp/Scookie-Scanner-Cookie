@@ -26,7 +26,7 @@ export const vanillaCookieconsent = selectorAdapter({
   check(state, choice) {
     const cats = (state as { categorie?: string[] } | null)?.categorie;
     if (!Array.isArray(cats)) return { consistent: null, detail: 'cookie cc_cookie non trovato o non leggibile' };
-    const others = cats.filter((c) => c !== 'necessary');
+    const others = cats.filter((c) => !/necessar|tecnic|essen[tz]ial|strict|required/i.test(c));
     if (choice === 'rifiuta') {
       return others.length
         ? { consistent: false, detail: `dopo il rifiuto risultano accettate: ${others.join(', ')}` }

@@ -216,3 +216,18 @@ test('pagina per rivedere la scelta: conta il nome della pagina, non un articolo
   for (const p of ['/preferenze-cookies', '/it/cookie-settings/', '/privacy-center.html']) assert.ok(isRevokeUrl(`https://x.test${p}`), p);
   for (const p of ['/product/shopify-cookie-consent/', '/das-beste-cookie-consent-tool/']) assert.ok(!isRevokeUrl(`https://x.test${p}`), p);
 });
+
+test('revoca: chiudere il pannello con la X non ritira il consenso', async () => {
+  const page = await open(`${BAR('<button onclick="bar.remove()">Accetta tutto</button>')}<div id="w" style="display:none;position:fixed;top:0">Il tuo consenso ai cookie è attivo <button aria-label="Chiudi" onclick="w.remove()">×</button></div>
+<footer><a href="#" onclick="w.style.display='block';return false">Impostazioni cookie</a></footer>`);
+  await performChoice(page, 'accetta', undefined, 100, 500);
+  const r = await performRevocation(page, undefined, 100, 500);
+  assert.equal(r.outcome, 'non-trovata', r.how);
+  await page.context().close();
+});
+
+test('altri testi dei comandi', () => {
+  for (const t of ['Revoca consenso', 'X Continua senza accettare', 'Rifiuta i cookie non tecnici']) assert.match(t, TEXTS.reject);
+  assert.match('Salva e continua', TEXTS.preferencesSave);
+  assert.equal(pickPolicyLink([{ text: 'Modifica le tue scelte sui Cookies', href: 'https://x.test/a' }]), undefined);
+});
