@@ -31,6 +31,15 @@ export interface DiscoveryResult {
 }
 
 /** Parole che indicano una pagina di informativa (privacy o cookie policy) in un indirizzo o nel testo di un link. */
+/**
+ * Il nome di una pagina o il testo di un link indica un'informativa? "cookie" da solo non basta dentro un titolo: "cookies: il
+ * segreto per preparare i biscotti" (giallozafferano.it) è una ricetta.
+ */
+export function policyLike(text: string): boolean {
+  if (/privacy|informativa|note[-_ ]?legali/i.test(text)) return true;
+  return /cookies?[-_ ]?(policy|notice|statement|declaration)|(politica|dichiarazione|uso|utilizzo|gestione|informazioni)[-_ ](sui|dei|di|sull.uso dei)?[-_ ]?cookies?/i.test(text) || /(^|\/)(i |sui )?cookies?(\.\w+)?\/?$/i.test(text.trim());
+}
+
 export const POLICY_WORDS = /cookie|privacy|informativa|note[-_ ]?legali/i;
 
 const LOCALE = /^[a-z]{2}(?:[-_][a-z]{2})?$/i;
@@ -432,6 +441,6 @@ export async function discoverSite(
     notes.push(`Campione ridotto: ${s.length === 1 ? '1 pagina' : `${s.length} pagine`}. Le pagine che non si raggiungono da sitemap e link (es. i moduli) sono coperte solo se indicate a mano o percorse nelle navigazioni guidate.`);
   }
   // Pagine di informativa tra le URL scoperte (sitemap e link): candidate per la cookie policy
-  const policyPages = candidates.map((c) => c.url).filter((u) => POLICY_WORDS.test(new URL(u).pathname)).slice(0, 10);
+  const policyPages = candidates.map((c) => c.url).filter((u) => policyLike(new URL(u).pathname)).slice(0, 10);
   return { site: origin, sitemapUrls, found: candidates.length, byType, sample: s, notes, revokePages, ...(policyPages.length ? { policyPages } : {}) };
 }

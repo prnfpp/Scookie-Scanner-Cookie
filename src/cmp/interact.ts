@@ -288,6 +288,11 @@ export async function performPersonalize(
       await page.waitForTimeout(waitAfterMs);
       const check = await PERSONALIZERS[a.id].check(page);
       const visibleAfter = await bannerVisible(page, adapters, banner, true).catch(() => false);
+      // chiamata all'API senza effetto: è un limite dello strumento, non uno stato registrato diverso dalla scelta dell'utente
+      if (mode === 'api' && check.consistent === false) {
+        attempts.push(`${a.id} (api): ${check.detail}`);
+        continue;
+      }
       if (visibleAfter && check.consistent !== true) {
         attempts.push(`${a.id} (${mode}): ${r.detail}, ma il banner resta visibile e la scelta non risulta registrata`);
         continue;

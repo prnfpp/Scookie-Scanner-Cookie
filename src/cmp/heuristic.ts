@@ -9,11 +9,11 @@ import type { Choice, ChoiceResult } from './types.js';
 // Testi dei pulsanti (italiano e inglese). Il confronto avviene sul testo intero, normalizzato.
 export const TEXTS = {
   reject:
-    /^(?:[x×✕✖] )?(rifiut[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui| non (necessari|tecnici|essenziali)| opzionali)?|revoca( il)?( mio)? consenso|withdraw( your| my)? consent|rifiuto|nega( tutt[ioe])?|non accetto|non acconsento|((accetta|consenti|usa|utilizza|accetto) )?(solo|soltanto) (i |quelli )?(cookies? )?(strettamente )?(necessari|tecnici|essenziali|indispensabili)|continua senza accettare|prosegui senza accettare|reject( all)?( cookies)?|(i )?decline( all)?( cookies)?|deny( all)?|refuse( all)?|((accept|allow|use) )?only (strictly )?(necessary|essential)( cookies)?|(accept|allow|use) (strictly )?(necessary|essential)( cookies)?( only)?|(strictly )?(necessary|essential)( cookies)? only|(reject|decline) (all )?(non-?(essential|necessary)|optional)( cookies)?|continue without accepting|no,? (thanks|grazie))$/i,
+    /^(?:[x×✕✖] )?(rifiut[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui| non (necessari|tecnici|essenziali)| opzionali)?|revoca( il)?( mio)? consenso|withdraw( your| my)? consent|rifiuto|rifiutare|declinare|nega( tutt[ioe])?|non accetto|non acconsento|((accetta|consenti|usa|utilizza|accetto) )?(solo|soltanto) (i |quelli )?(cookies? )?(strettamente )?(necessari|tecnici|essenziali|indispensabili)|continua senza accettare|prosegui senza accettare|reject( all)?( cookies)?|(i )?decline( all)?( cookies)?|deny( all)?|refuse( all)?|((accept|allow|use) )?only (strictly )?(necessary|essential)( cookies)?|(accept|allow|use) (strictly )?(necessary|essential)( cookies)?( only)?|(strictly )?(necessary|essential)( cookies)? only|(reject|decline) (all )?(non-?(essential|necessary)|optional)( cookies)?|continue without accepting|no,? (thanks|grazie))$/i,
   accept:
-    /^(accett[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui)?|acconsento|consenti( tutt[ioe])?|ok|va bene|ho capito|accept( all)?( cookies)?|allow( all)?( cookies)?|accept and (continue|close)|agree( and close)?|i agree|got it|ok (for|per) me|that['’]s ok)$/i,
+    /^(accett[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui)?|acconsento|consenti( tutt[ioe])?|ok|va bene|ho capito|accept( all)?( cookies)?|allow( all)?( cookies)?|accept and (continue|close)|agree( and close)?|i agree|got it|(continua|prosegui) accettando( tutt[ioe])?|accettare|ok (for|per) me|that['’]s ok)$/i,
   preferences:
-    /(personalizza|impostazion|preferenz|\bpreferences\b|gestisci|gestione|configura|(seleziona|scegli)( quali)? (i )?cookies?|(mostra|visualizza|vedi) (i )?dettagli|maggiori opzioni|altre opzioni|customi[sz]e|configure|\bsettings\b|\bmanage\b|show details|let me choose|(lasciami|fammi) scegliere|scelgo io|more options|options)/i,
+    /(personalizza|impostazion|preferenz|\bpreferences\b|gestisci|gestione|configura|(seleziona|scegli)( quali)? (i )?cookies?|(mostra|visualizza|vedi) (i )?dettagli|(maggiori|altre|più) opzioni|opzioni (sui |dei )?cookies?|customi[sz]e|configure|\bsettings\b|\bmanage\b|show details|let me choose|(lasciami|fammi) scegliere|scelgo io|more options|options)/i,
   /**
    * Testi generici che in alcuni banner aprono le preferenze (es. Avacy "Maggiori informazioni") ma che altrove sono
    * link all'informativa: valgono come preferenze solo se l'elemento non porta a un'altra pagina (vedi isPreferences).
@@ -134,7 +134,21 @@ async function scanFrame(frame: Frame, role: FrameRole): Promise<{ banner: boole
           return true;
         };
         const kw = /cookie|consenso|consent|tracciament|privacy/i;
-        const textOf = (el: Element) => ((el as HTMLElement).innerText ?? el.textContent ?? '').trim();
+        // innerText si ferma ai componenti con shadow DOM: un banner fatto di componenti annidati (nuovo banner di iubenda)
+        // risulterebbe vuoto. Il testo di ogni shadow root si aggiunge a quello dell'elemento.
+        const textOf = (el: Element): string => {
+          const own = ((el as HTMLElement).innerText ?? el.textContent ?? '').trim();
+          const parts = own ? [own] : [];
+          const deep = (root: Element | ShadowRoot) => {
+            for (const e of [...(root instanceof Element ? [root] : []), ...Array.from(root.querySelectorAll('*'))]) {
+              if (!e.shadowRoot) continue;
+              for (const c of Array.from(e.shadowRoot.children)) if (!/^(STYLE|SCRIPT)$/.test(c.tagName)) parts.push(((c as HTMLElement).innerText ?? '').trim());
+              deep(e.shadowRoot);
+            }
+          };
+          deep(el);
+          return parts.filter(Boolean).join(' ');
+        };
         // Contenitori dei gestori noti visibili: solo i più esterni
         const knownShown = known.flatMap((sel) => Array.from(document.querySelectorAll(sel))).filter(visible);
         let banners = knownShown.filter((el) => !knownShown.some((o) => o !== el && o.contains(el)));

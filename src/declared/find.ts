@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { Browser } from 'playwright';
 import { REVOKE_TEXT } from '../cmp/revoke.js';
-import { POLICY_WORDS } from '../discovery/discover.js';
+import { POLICY_WORDS, policyLike } from '../discovery/discover.js';
 import type { PolicySearch } from '../types.js';
 import { registrableDomain } from '../util/domains.js';
 import { closeSafely } from '../util/misc.js';
@@ -70,8 +70,9 @@ export async function findPolicy(
         if (/\bprivacy-policy\b/.test(l.rel) || /privacy/i.test(t)) return 1;
         return /\bcookies?\b/i.test(t) ? 2 : 3;
       };
+      const likely = (l: (typeof found)[number]) => /\bprivacy-policy\b/.test(l.rel) || policyLike(l.text) || policyLike(new URL(l.href).pathname);
       const reopens = (l: (typeof found)[number]) => REVOKE_TEXT.test(l.text) && !/policy|informativa/i.test(l.text);
-      for (const l of found.filter((x) => !reopens(x)).sort((a, b) => rank(a) - rank(b))) {
+      for (const l of found.filter((x) => likely(x) && !reopens(x)).sort((a, b) => rank(a) - rank(b))) {
         const how = /\bprivacy-policy\b/.test(l.rel) ? 'link con rel="privacy-policy"' : `link "${l.text || l.href}"${l.footer ? ' nel piè di pagina' : ' nella pagina'}`;
         if (!links.some((x) => x.url === l.href.split('#')[0])) links.push({ url: l.href.split('#')[0], how });
       }

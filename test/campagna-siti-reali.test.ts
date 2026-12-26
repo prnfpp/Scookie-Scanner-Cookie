@@ -13,7 +13,7 @@ import { performChoice, performRevocation } from '../src/cmp/interact.js';
 import { loadConfig } from '../src/config/load.js';
 import { findPolicy } from '../src/declared/find.js';
 import { isRevokeUrl } from '../src/cmp/revoke.js';
-import { discoverSite, pageType } from '../src/discovery/discover.js';
+import { discoverSite, pageType, policyLike } from '../src/discovery/discover.js';
 import { launchOptions, runAudit } from '../src/run.js';
 import { detectPii } from '../src/util/pii.js';
 
@@ -230,4 +230,22 @@ test('altri testi dei comandi', () => {
   for (const t of ['Revoca consenso', 'X Continua senza accettare', 'Rifiuta i cookie non tecnici']) assert.match(t, TEXTS.reject);
   assert.match('Salva e continua', TEXTS.preferencesSave);
   assert.equal(pickPolicyLink([{ text: 'Modifica le tue scelte sui Cookies', href: 'https://x.test/a' }]), undefined);
+});
+
+test('banner fatto di componenti con shadow DOM annidati (nuovo banner di iubenda)', async () => {
+  const page = await open(`<x-w></x-w><script>
+    const sh = (el, html) => { el.attachShadow({ mode: 'open' }).innerHTML = html; return el.shadowRoot; };
+    const r = sh(document.querySelector('x-w'), '<div role="alertdialog" style="position:fixed;bottom:0;width:600px;height:200px"><x-t></x-t><x-f></x-f></div>');
+    sh(r.querySelector('x-t'), '<p>Noi e terze parti utilizziamo cookie, con il tuo consenso.</p>');
+    sh(r.querySelector('x-f'), '<button>Rifiuta</button><button>Accetta</button>');
+  </script>`);
+  const r = await scan(page);
+  assert.equal(r.banner, true);
+  assert.deepEqual(r.candidates.map((c) => c.text), ['Rifiuta', 'Accetta']);
+  await page.context().close();
+});
+
+test('informativa: "cookie" dentro un titolo non basta', () => {
+  assert.ok(!policyLike('/cookies-il-segreto-per-preparare-i-biscotti-perfetti'));
+  for (const t of ['/cookie/', '/it/cookies.html', '/cookie-policy', 'Informazioni sui cookie', '/privacy-e-note-legali', 'Cookie']) assert.ok(policyLike(t), t);
 });

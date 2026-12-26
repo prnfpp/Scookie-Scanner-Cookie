@@ -101,6 +101,9 @@ const onetrust: Personalizer = {
     await showOneTrustCategory(page, stats.id);
     const s = await setToggle(page, page.locator(`#onetrust-pc-sdk input#ot-group-id-${stats.id}`), true, gesture, stats.name);
     if (s) steps.push(s);
+    // sottogruppo senza un interruttore proprio (si sceglie solo il gruppo che lo contiene): non si salva una scelta diversa
+    const statsOn = await page.locator(`#onetrust-pc-sdk input#ot-group-id-${stats.id}`).first().isChecked({ timeout: 1000 }).catch(() => false);
+    if (!statsOn) return { ok: false, layer: null, via: null, detail: `la categoria "${stats.name}" non ha un interruttore proprio nel centro preferenze` };
     for (const g of others) {
       const input = page.locator(`#onetrust-pc-sdk input#ot-group-id-${g.id}`);
       if (await input.first().isChecked({ timeout: 500 }).catch(() => false)) await showOneTrustCategory(page, g.id);
@@ -223,7 +226,7 @@ const vanilla: Personalizer = {
 const iubendaPersonalizer: Personalizer = {
   async choose(page, mode, gesture) {
     if (mode === 'api') return null;
-    const open = await clickFirst(page, ['#iubenda-cs-banner .iubenda-cs-customize-btn'], 'apertura', gesture);
+    const open = await clickFirst(page, ['#iubenda-cs-banner .iubenda-cs-customize-btn', '#iubenda-cs-banner .iubenda-cs-preferences-link', 'tb-banner-wrapper .tb-banner-tab-button.inactive'], 'apertura', gesture);
     if (!open) return { ok: false, layer: null, via: null, detail: 'pulsante delle preferenze di iubenda non trovato' };
     const steps = [open.label];
     await waitFor(async () => !!(await findVisible(page, '#iubFooterBtn')), 5000, 300);

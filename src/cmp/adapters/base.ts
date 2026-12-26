@@ -24,6 +24,8 @@ export interface SelectorCmpSpec {
    * si può leggere. Se vale true si controlla comunque che un elemento di `bannerSelectors` sia sullo schermo.
    */
   bannerStateExpr?: string;
+  /** Testo del banner quando il primo clic sul comando non ha ancora effetto e va ripetuto. */
+  pressAgain?: RegExp;
   reject: {
     firstLayer: string[];
     /** Pulsante X / "continua senza accettare". */
@@ -103,9 +105,17 @@ export function selectorAdapter(spec: SelectorCmpSpec): CmpAdapter {
           ? { ok: true, layer: null, via: 'api', detail: `scelta eseguita via API del CMP: ${api}` }
           : { ok: false, layer: null, via: null, detail: `chiamata API non riuscita: ${api}` };
       }
+      const again = async (el: ClickedElement): Promise<ClickedElement[]> => {
+        if (!spec.pressAgain) return [];
+        await page.waitForTimeout(800);
+        const banner = await findVisible(page, spec.bannerSelectors[0]);
+        if (!banner || !spec.pressAgain.test(await banner.innerText().catch(() => ''))) return [];
+        const second = await clickFirst(page, [el.selector], 'scelta', gesture);
+        return second ? [{ ...second, label: `${second.label} (secondo clic, richiesto dal banner)` }] : [];
+      };
       if (choice === 'accetta') {
         const sel = await clickFirst(page, spec.accept.firstLayer, 'scelta', gesture);
-        if (sel) return clicked('primo-livello', sel);
+        if (sel) return clicked('primo-livello', sel, ...(await again(sel)));
         return { ok: false, layer: null, via: null, detail: 'pulsante "Accetta" non trovato' };
       }
       // "Rifiuta e abbonati": il comando di rifiuto del gestore porta a un acquisto. Non si clicca: non è un rifiuto gratuito
@@ -134,7 +144,7 @@ export function selectorAdapter(spec: SelectorCmpSpec): CmpAdapter {
         return null;
       };
       const first = await clickFirst(page, await free(spec.reject.firstLayer), 'scelta', gesture);
-      if (first) return clicked('primo-livello', first);
+      if (first) return clicked('primo-livello', first, ...(await again(first)));
       // Pannello riaperto dopo aver accettato, con le categorie accese: la X lo chiuderebbe lasciando il consenso
       if (spec.reject.preferencesReject && (await categoriesOn(page))) {
         const inPanel = await rejectInPreferences();
