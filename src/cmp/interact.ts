@@ -4,7 +4,7 @@ import type { InteractionReport, RevocationProbe } from '../types.js';
 import { describeElement, frames, press, waitFor, type OnGesture } from './dom.js';
 import { PERSONALIZERS, genericPersonalizer } from './personalize.js';
 import { WITHDRAW_TEXT, findRevokeControl, findRevokeInPage, rejectOnPreferencesPage } from './revoke.js';
-import { TEXTS, choiceStillOffered, clickCandidate, heuristicBannerVisible, heuristicChoose, scan } from './heuristic.js';
+import { PAYWALL_TEXT, TEXTS, choiceStillOffered, clickCandidate, heuristicBannerVisible, heuristicChoose, scan } from './heuristic.js';
 import { hasManual, manualBannerVisible, manualChoose } from './manual.js';
 import { ADAPTERS } from './registry.js';
 import type { CmpAdapter, Choice, ChoiceResult } from './types.js';
@@ -129,7 +129,8 @@ export async function performChoice(
   await viaAdapters('click');
   await tryStep('euristica', () => heuristicChoose(page, choice, gesture));
   // Ultimo ripiego: l'API del CMP. Il report lo indica, perché non equivale a un click dell'utente.
-  if (allowApi) await viaAdapters('api');
+  // Con un'offerta a pagamento al posto del rifiuto, l'API registrerebbe un rifiuto che il visitatore non può dare.
+  if (allowApi && !attempts.some((a) => /offerta a pagamento/.test(a))) await viaAdapters('api');
 
   const detected = adapters.map((a) => a.name);
   const res = result as ChoiceResult | null;
@@ -561,7 +562,7 @@ export async function performClose(
       if (!(await el.isVisible().catch(() => false))) continue;
       const desc = await describeElement(el);
       const quoted = /"([^"]+)"/.exec(desc)?.[1]?.trim() ?? '';
-      if (quoted && TEXTS.reject.test(quoted)) continue;
+      if (quoted && (TEXTS.reject.test(quoted) || PAYWALL_TEXT.test(quoted))) continue;
       await press(el, 'scelta', gesture).catch(() => {});
       label = desc;
       method = 'adattatore';

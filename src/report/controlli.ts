@@ -224,7 +224,9 @@ export function runChecks(i: ControlliInput): ControlliResult {
     if (!/(osservato in|sessione manuale|ripetizion|una sola sessione|sessione automatica|non determinata|\b\d+\/\d+\b)/i.test(f.solidity)) err('sintesi', `Fatto ${f.n} ("${f.title}"): la solidità non dice la ripetibilità.`);
     if (!f.findings.length) err('sintesi', `Fatto ${f.n}: nessuna scheda collegata.`);
     // il momento nominato nel titolo deve essere anche in "Cosa succede": titolo e testo non possono dire momenti diversi
-    for (const m of f.title.toLowerCase().match(/prima della scelta|dopo il rifiuto|dopo la revoca|dopo la chiusura/g) ?? []) {
+    // la scheda sulla X confronta per natura la chiusura con il rifiuto: li nomina entrambi
+    const compares = /^chiudendo il banner con la x/i.test(f.title);
+    for (const m of compares ? [] : f.title.toLowerCase().match(/prima della scelta|dopo il rifiuto|dopo la revoca|dopo la chiusura/g) ?? []) {
       eseguiti++;
       if (!f.what.toLowerCase().includes(m) && !(m === 'prima della scelta' && /all'arrivo/i.test(f.what))) err('sintesi', `Fatto ${f.n} ("${f.title}"): il titolo dice "${m}" ma il testo dice "${f.what}".`);
     }

@@ -25,7 +25,9 @@ export const rifiutoNonAlPrimoLivello: Rule = {
       } else if (i.outcome === 'eseguito' && i.via === 'api') {
         description = `Nessun pulsante di rifiuto trovato nel banner; la scelta è stata registrata solo tramite l'API del CMP (${i.detail}).`;
       } else if (i.outcome === 'non-trovato') {
-        description = `Banner visibile ma pulsante di rifiuto non trovato con nessun metodo (${i.detail}).`;
+        description = /offerta a pagamento/.test(i.detail)
+          ? `Il banner propone di accettare oppure di abbonarsi: lo strumento non ha trovato un rifiuto gratuito e non ha cliccato il comando a pagamento (${i.detail}). Ciò che accade dopo un rifiuto non è stato verificato.`
+          : `Banner visibile ma pulsante di rifiuto non trovato con nessun metodo (${i.detail}).`;
       }
       if (!description) continue;
       out.push({
@@ -40,6 +42,8 @@ export const rifiutoNonAlPrimoLivello: Rule = {
             ? 'Al primo livello del banner non c\'è un pulsante "Rifiuta": si rifiuta solo con la X di chiusura'
             : i.layer === 'secondo-livello'
               ? 'Il rifiuto è possibile solo aprendo le preferenze del banner'
+              : /offerta a pagamento/.test(i.detail)
+                ? 'Il rifiuto gratuito non è disponibile: il comando porta a un\'offerta a pagamento'
               : 'Il banner non offre un modo per rifiutare raggiungibile dal tool',
         details: [`CMP rilevati: ${i.detectedCmps.join(', ') || 'nessuno'}`, `Metodo: ${i.method}`],
         evidence: sessionEvidence(s, ['1-banner', '2-dopo-scelta']),

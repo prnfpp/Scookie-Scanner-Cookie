@@ -60,7 +60,7 @@ export async function findPolicy(
         const re = new RegExp(src, 'i');
         return Array.from(document.querySelectorAll('a[href]'))
           .map((a) => ({ href: (a as HTMLAnchorElement).href, text: (a.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 80), rel: a.getAttribute('rel') ?? '', footer: !!a.closest('footer, [role="contentinfo"], #footer, .footer') }))
-          .filter((l) => /^https?:/.test(l.href) && (/\bprivacy-policy\b/.test(l.rel) || re.test(l.text) || re.test(new URL(l.href).pathname)));
+          .filter((l) => /^https?:/.test(l.href) && !(l.href.includes('#') && l.href.split('#')[0] === location.href.split('#')[0]) && (/\bprivacy-policy\b/.test(l.rel) || re.test(l.text) || re.test(new URL(l.href).pathname)));
       }, POLICY_WORDS.source);
       // prima i collegamenti sulla cookie policy, poi rel="privacy-policy" e privacy, poi gli altri. "Preferenze cookie" e
       // simili riaprono la scelta: non portano a un'informativa

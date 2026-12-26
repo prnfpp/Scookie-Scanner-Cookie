@@ -200,3 +200,12 @@ test('corpi binari: una forma da email tra byte non è un dato personale', () =>
   assert.deepEqual(detectPii('%\u0012^+\ufffdP.@analytics.google.\u000e70'), []);
   assert.equal(detectPii('q=mario.rossi@esempio.it&x=1')[0].kind, 'email');
 });
+
+test('"Rifiuta e abbonati" del gestore non è un rifiuto: non si clicca e non si simula con l\'API', async () => {
+  const page = await open(`<script>window.OneTrust={RejectAll(){window.api=true}}</script><div id="onetrust-banner-sdk" style="position:fixed;bottom:0;padding:20px">Usiamo cookie <button class="onetrust-close-btn-handler" onclick="window.pagato=true">Rifiuta e abbonati</button><button id="onetrust-accept-btn-handler">Accetto</button></div>`);
+  const r = await performChoice(page, 'rifiuta', undefined, 100, 500);
+  assert.equal(r.outcome, 'non-trovato', r.detail);
+  assert.match(r.detail, /offerta a pagamento.*Rifiuta e abbonati/);
+  assert.deepEqual(await page.evaluate('[window.pagato, window.api]'), [undefined, undefined]);
+  await page.context().close();
+});

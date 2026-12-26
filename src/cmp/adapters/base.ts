@@ -3,7 +3,7 @@ import type { DeclaredItem } from '../../types.js';
 import { clickFirst, describeElement, findVisible, waitFor, type ClickedElement, type OnGesture } from '../dom.js';
 import { anyShown } from '../visibility.js';
 import { turnOffCategories } from '../categories.js';
-import { TEXTS } from '../heuristic.js';
+import { PAYWALL_TEXT, TEXTS } from '../heuristic.js';
 import type { CmpAdapter, Choice, ChoiceResult, ConsentCheck } from '../types.js';
 
 /**
@@ -108,9 +108,21 @@ export function selectorAdapter(spec: SelectorCmpSpec): CmpAdapter {
         if (sel) return clicked('primo-livello', sel);
         return { ok: false, layer: null, via: null, detail: 'pulsante "Accetta" non trovato' };
       }
+      // "Rifiuta e abbonati": il comando di rifiuto del gestore porta a un acquisto. Non si clicca: non è un rifiuto gratuito
+      let wall = '';
+      const free = async (selectors: string[]): Promise<string[]> => {
+        const out: string[] = [];
+        for (const s of selectors) {
+          const el = await findVisible(page, s);
+          const label = el ? await describeElement(el) : '';
+          if (PAYWALL_TEXT.test(label)) wall ||= label;
+          else out.push(s);
+        }
+        return out;
+      };
       /** Rifiuto dentro le preferenze. Un comando che salva, e non rifiuta, vale solo con le categorie spente. */
       const rejectInPreferences = async (): Promise<ClickedElement[] | null> => {
-        for (const s of spec.reject.preferencesReject ?? []) {
+        for (const s of await free(spec.reject.preferencesReject ?? [])) {
           const el = await findVisible(page, s);
           if (!el) continue;
           const text = /"([^"]+)"/.exec(await describeElement(el))?.[1]?.trim() ?? '';
@@ -121,9 +133,9 @@ export function selectorAdapter(spec: SelectorCmpSpec): CmpAdapter {
         }
         return null;
       };
-      const first = await clickFirst(page, spec.reject.firstLayer, 'scelta', gesture);
+      const first = await clickFirst(page, await free(spec.reject.firstLayer), 'scelta', gesture);
       if (first) return clicked('primo-livello', first);
-      const close = spec.reject.close && (await clickFirst(page, spec.reject.close, 'scelta', gesture));
+      const close = spec.reject.close && (await clickFirst(page, await free(spec.reject.close), 'scelta', gesture));
       // Un pulsante di chiusura con un testo di rifiuto (es. OneTrust "Continua senza accettare") è un rifiuto al primo livello.
       if (close) return clicked(TEXTS.reject.test(/"([^"]+)"/.exec(close.label)?.[1]?.trim() ?? '') ? 'primo-livello' : 'chiusura-x', close);
       // Pannello delle preferenze già aperto (es. riaperto dal link nel footer per revocare): si rifiuta lì
@@ -139,6 +151,7 @@ export function selectorAdapter(spec: SelectorCmpSpec): CmpAdapter {
           if (inner) return clicked('secondo-livello', open, ...(inner as ClickedElement[]));
         }
       }
+      if (wall) return { ok: false, layer: null, via: null, detail: `il rifiuto porta a un'offerta a pagamento (${wall}): nessun rifiuto gratuito applicato` };
       return { ok: false, layer: null, via: null, detail: 'pulsante "Rifiuta" non trovato né al primo né al secondo livello' };
     },
     async consentState(page) {
