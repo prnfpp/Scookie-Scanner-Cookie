@@ -10,6 +10,8 @@ import { stringify } from 'yaml';
 import { analyzeBanner, pickPolicyLink } from '../src/cmp/analysis.js';
 import { TEXTS, isPreferences, scan } from '../src/cmp/heuristic.js';
 import { performChoice, performRevocation } from '../src/cmp/interact.js';
+import { Classifier } from '../src/classify/classifier.js';
+import { canonicalVendor } from '../src/rules/helpers.js';
 import { loadConfig } from '../src/config/load.js';
 import { findPolicy } from '../src/declared/find.js';
 import { isRevokeUrl } from '../src/cmp/revoke.js';
@@ -257,4 +259,14 @@ test('informativa del gruppo su un altro dominio: vale se è nel piè di pagina,
   const r = await search('testata.test');
   assert.equal(r.url, `http://gruppo.example:${port}/cookie-policy`);
   assert.match(r.how ?? '', /altro dominio: gruppo\.example/);
+});
+
+test('fornitori con più nomi: uno solo; cookie di strumenti diffusi sul dominio del sito riconosciuti', () => {
+  assert.equal(canonicalVendor('The Tradedesk'), canonicalVendor('The Trade Desk'));
+  assert.equal(canonicalVendor('eu-u.openx.net'), 'OpenX');
+  assert.equal(canonicalVendor('ComScore'), canonicalVendor('Comscore'));
+  const c = new Classifier();
+  assert.equal(c.classifyName('_clck', '.sito.test').category, 'statistica');
+  assert.equal(c.classifyName('hubspotutk', '.sito.test').platform, 'HubSpot');
+  assert.equal(c.classifyName('_iub_previous_preference_id', '.sito.test').category, 'tecnico');
 });

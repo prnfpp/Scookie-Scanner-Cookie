@@ -422,9 +422,10 @@ async function performRevocationSteps(
   };
   /** Rifiuto nel banner aperto. */
   const reject = async (waitBannerMs: number) => {
+    const already = await rejected();
     const r = await performChoice(page, 'rifiuta', banner, waitAfterMs, waitBannerMs, onGesture, false);
     // La X chiude il pannello riaperto ma non ritira il consenso: vale solo se il gestore registra il rifiuto
-    if (r.outcome === 'eseguito' && r.layer === 'chiusura-x' && (await rejected()) !== true) {
+    if (r.outcome === 'eseguito' && r.layer === 'chiusura-x' && (already === true || (await rejected()) !== true)) {
       await failed();
       return { ...r, outcome: 'non-trovato' as const, detail: `chiuso con ${r.clicked?.[0] ?? 'la X'} senza che il gestore registri il ritiro del consenso` };
     }

@@ -34,6 +34,19 @@ cookie:
   # --- Monitoraggio delle prestazioni (APM): statistica, ma da leggere con la nota ---
   - { nome: "^(dtCookie|dtPC|dtSa|dtLatC|dtValidationCookie|dtDisabled|rxVisitor|rxvt)(.*)?$", fornitore: Dynatrace, categoria: statistica, nota: "Monitoraggio delle prestazioni e degli errori (APM): la qualificazione come statistica o tecnica va valutata" }
 
+  # --- Strumenti diffusi che scrivono sul dominio del sito: Open Cookie Database li lega al dominio del fornitore ---
+  - { nome: "^_cl(ck|sk)$", fornitore: Microsoft, categoria: statistica, nota: "Microsoft Clarity: identificativo del visitatore (_clck) e della sessione (_clsk)" }
+  - { nome: "^(__hstc|hubspotutk|__hssc|__hssrc)$", fornitore: HubSpot, categoria: marketing, nota: "Tracciamento dei visitatori di HubSpot" }
+  - { nome: "^utag_main(_.*)?$", fornitore: Tealium, categoria: statistica, nota: "Visitatore e sessione di Tealium iQ" }
+  - { nome: "^ttcsid(_.*)?$", fornitore: TikTok, categoria: marketing, nota: "Sessione del pixel di TikTok" }
+  - { nome: "^__adroll(_.*)?$", fornitore: AdRoll, categoria: marketing, nota: "Identificativo pubblicitario di AdRoll" }
+  - { nome: "^kndctr_.+_(identity|cluster)$", fornitore: Adobe, categoria: statistica, nota: "Identità del visitatore di Adobe Experience Platform" }
+
+  # --- Registrazione della scelta sui cookie: tecnici ---
+  - { nome: "^_iub_(cs-.+|previous_preference_id)$", fornitore: iubenda, categoria: tecnico, nota: "Scelta dell'utente sui cookie" }
+  - { nome: "^(euconsent-v2|eupubconsent-v2)$", fornitore: IAB TCF, categoria: tecnico, nota: "Scelta dell'utente sui cookie (stringa TCF)" }
+  - { nome: "^axeptio_(cookies|authorized_vendors|all_vendors)$", fornitore: Axeptio, categoria: tecnico, nota: "Scelta dell'utente sui cookie" }
+
   # --- Pubblicità e affiliazione ---
   - { nome: "^TNCID$", fornitore: The Newco, categoria: marketing, nota: "Identificativo pubblicitario persistente" }
   - { nome: "^tduid$", fornitore: Tradedoubler, categoria: marketing, nota: "Tracciamento affiliazione" }

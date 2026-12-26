@@ -439,7 +439,23 @@ export function pagesOf(reqs: RequestRecord[]): { pages: string[]; exitLine: str
  * sono "Youtube" in Open Cookie Database, le sue richieste sono "Google" nell'elenco dei domini: è lo stesso
  * contenuto incorporato e lo stesso fornitore.
  */
-const VENDOR_ALIASES: [RegExp, string][] = [[/^you ?tube$/i, 'Google']];
+const VENDOR_ALIASES: [RegExp, string][] = [
+  [/^you ?tube$/i, 'Google'],
+  // stessa azienda con nomi diversi nelle fonti (elenco dei domini, Open Cookie Database, dominio del cookie): senza un nome
+  // solo avrebbe due schede
+  [/^comscore$/i, 'Comscore'],
+  [/^content ?square$/i, 'Contentsquare'],
+  [/^media ?math$/i, 'MediaMath'],
+  [/^hubspot$/i, 'HubSpot'],
+  [/^the ?trade ?desk$/i, 'The Trade Desk'],
+  [/^\.?(openx|([\w-]+\.)*openx\.net)$/i, 'OpenX'],
+  [/^\.?(bidswitch|([\w-]+\.)*bidswitch\.net)$/i, 'BidSwitch'],
+  [/^\.?(loopme|([\w-]+\.)*loopme\.me)$/i, 'LoopMe'],
+  [/^(smart ?adserver|equativ)$/i, 'Equativ'],
+  [/^(casale media|index exchange)$/i, 'Index Exchange'],
+  [/^ab ?tasty$/i, 'AB Tasty'],
+  [/^(rapleaf|liveramp)$/i, 'LiveRamp'],
+];
 export function canonicalVendor(name: string): string {
   for (const [re, v] of VENDOR_ALIASES) if (re.test(name.trim())) return v;
   return name;
