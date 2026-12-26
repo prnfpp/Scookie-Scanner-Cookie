@@ -30,6 +30,9 @@ const PAGES: Record<string, (path: string) => Reply> = {
       : path === '/?page_id=3'
         ? { status: 200, body: '<h1>Informativa privacy</h1><p>Trattamento dei dati.</p>' }
         : { status: 302, body: '', location: '/' },
+  // informativa del gruppo su un altro dominio, linkata nel piè di pagina (hdblog.it → hdnetwork.it)
+  'testata.test': (path) => (path === '/' ? { status: 200, body: `<h1>Testata</h1><a href="http://fornitore.example:${port}/privacy">Privacy del fornitore</a><footer><a href="http://gruppo.example:${port}/cookie-policy">Cookie policy</a></footer>` } : { status: 404, body: '' }),
+  'gruppo.example': () => ({ status: 200, body: '<h1>Cookie policy</h1>' }),
   // la home rimanda a un altro dominio, che è il sito vero (musement.com → tuimusement.com)
   'vecchio.test': () => ({ status: 301, body: '', location: `http://nuovo.example:${port}/` }),
   'nuovo.example': (path) => ({ status: 200, body: path === '/' ? '<a href="/chi-siamo">Chi siamo</a>' : 'pagina' }),
@@ -248,4 +251,10 @@ test('banner fatto di componenti con shadow DOM annidati (nuovo banner di iubend
 test('informativa: "cookie" dentro un titolo non basta', () => {
   assert.ok(!policyLike('/cookies-il-segreto-per-preparare-i-biscotti-perfetti'));
   for (const t of ['/cookie/', '/it/cookies.html', '/cookie-policy', 'Informazioni sui cookie', '/privacy-e-note-legali', 'Cookie']) assert.ok(policyLike(t), t);
+});
+
+test('informativa del gruppo su un altro dominio: vale se è nel piè di pagina, e il dominio si dichiara', async () => {
+  const r = await search('testata.test');
+  assert.equal(r.url, `http://gruppo.example:${port}/cookie-policy`);
+  assert.match(r.how ?? '', /altro dominio: gruppo\.example/);
 });

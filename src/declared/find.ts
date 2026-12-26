@@ -18,6 +18,8 @@ export const HOSTED_POLICY_HOSTS = /(^|\.)(avacy\.eu|iubenda\.com)$/i;
 export interface PolicyCandidate {
   url: string;
   how: string;
+  /** Link "Cookie policy" o "Privacy policy" nel piè di pagina verso un altro dominio, di norma quello del gruppo editoriale. */
+  groupSite?: boolean;
 }
 
 /**
@@ -74,7 +76,11 @@ export async function findPolicy(
       const reopens = (l: (typeof found)[number]) => REVOKE_TEXT.test(l.text) && !/policy|informativa/i.test(l.text);
       for (const l of found.filter((x) => likely(x) && !reopens(x)).sort((a, b) => rank(a) - rank(b))) {
         const how = /\bprivacy-policy\b/.test(l.rel) ? 'link con rel="privacy-policy"' : `link "${l.text || l.href}"${l.footer ? ' nel piè di pagina' : ' nella pagina'}`;
-        if (!links.some((x) => x.url === l.href.split('#')[0])) links.push({ url: l.href.split('#')[0], how });
+        if (!links.some((x) => x.url === l.href.split('#')[0])) links.push({
+            url: l.href.split('#')[0],
+            how,
+            ...(l.footer && /^(cookies?|privacy)([ -]?policy)?$|^informativa (sulla |sui |sull.uso dei )?(privacy|cookies?)$/i.test(l.text) ? { groupSite: true } : {}),
+          });
       }
       // piè di pagina fotografato: prova di cosa c'è (o non c'è) in fondo alla pagina
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)).catch(() => {});
@@ -96,7 +102,7 @@ export async function findPolicy(
     for (const c of candidates) {
       if (seen.has(c.url)) continue;
       seen.add(c.url);
-      if (!sameSite(c.url)) {
+      if (!sameSite(c.url) && !c.groupSite) {
         tried.push({ url: c.url, how: c.how, status: null, note: 'su un altro sito: non usata' });
         continue;
       }
@@ -111,8 +117,8 @@ export async function findPolicy(
       }
       const final = probe.url();
       tried.push({ url: c.url, how: c.how, status: res.status(), ...(final !== c.url ? { note: `reindirizzata a ${final}` } : {}) });
-      if (res.status() === 200 && sameSite(final) && !home.has(strip(final)) && /html/i.test(res.headers()['content-type'] ?? 'text/html')) {
-        return { url: final, how: c.how, tried, ...(footerShot ? { footerShot } : {}) };
+      if (res.status() === 200 && (sameSite(final) || c.groupSite) && !home.has(strip(final)) && /html/i.test(res.headers()['content-type'] ?? 'text/html')) {
+        return { url: final, how: sameSite(final) ? c.how : `${c.how}, su un altro dominio: ${new URL(final).hostname}`, tried, ...(footerShot ? { footerShot } : {}) };
       }
     }
     return { url: null, how: null, tried, ...(footerShot ? { footerShot } : {}) };
