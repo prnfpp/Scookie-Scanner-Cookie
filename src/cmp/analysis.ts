@@ -221,7 +221,7 @@ async function measure(c: Candidate): Promise<CommandLook | null> {
 export async function readToggles(frame: import('playwright').Frame, scoped: boolean): Promise<Toggle[]> {
   return frame.evaluate((scoped) => {
     // Contenitori dei CMP noti: se uno è visibile, si leggono solo i suoi interruttori (non il resto della pagina)
-    const KNOWN = ['#onetrust-pc-sdk', '#CybotCookiebotDialog', '#didomi-host', '#usercentrics-root', '#s-cnt', '#cc-main .pm', '.cky-preference-center', '#cmplz-cookiebanner-container', '#hs-modal', '#hs-eu-cookie-confirmation', '#hs-banner-parent', '[id^="hs-"][id*="modal"]', '.iubenda-cs-preferences', '#iubenda-cs-banner', '#axeptio_overlay'];
+    const KNOWN = ['#onetrust-pc-sdk', '#CybotCookiebotDialog', '#didomi-host', '#usercentrics-root', '#s-cnt', '#cc-main .pm', '.cky-preference-center', '#cmplz-cookiebanner-container', '#hs-modal', '#hs-eu-cookie-confirmation', '#hs-banner-parent', '[id^="hs-"][id*="modal"]', '.iubenda-cs-preferences', '#iubenda-iframe', '#iubenda-cs-banner', '#axeptio_overlay'];
     const shown = (el: Element) => {
       const r = el.getBoundingClientRect();
       return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== 'hidden';

@@ -12,6 +12,7 @@ import { TEXTS, isPreferences, scan } from '../src/cmp/heuristic.js';
 import { performChoice, performRevocation } from '../src/cmp/interact.js';
 import { loadConfig } from '../src/config/load.js';
 import { findPolicy } from '../src/declared/find.js';
+import { isRevokeUrl } from '../src/cmp/revoke.js';
 import { discoverSite, pageType } from '../src/discovery/discover.js';
 import { launchOptions, runAudit } from '../src/run.js';
 import { detectPii } from '../src/util/pii.js';
@@ -173,6 +174,7 @@ test('testi dei comandi visti sui siti della campagna', () => {
   for (const t of ['Consenti solo i cookie tecnici', 'Accetta solo i cookie necessari', 'Essential only', 'No, thanks', 'I decline', 'Rifiuta e chiudi']) assert.match(t, TEXTS.reject);
   for (const t of ['Ok for me', "That's ok"]) assert.match(t, TEXTS.accept);
   for (const t of ['Consenti solo i cookie tecnici', 'Accept only necessary', 'Accetta selezionati']) assert.doesNotMatch(t, TEXTS.accept);
+  for (const t of ['Necessary', 'Essential']) assert.doesNotMatch(t, TEXTS.reject);
   for (const t of ['Configura i Cookie', 'SELEZIONA I COOKIES', 'Mostra dettagli', 'Preferences', 'Let me choose']) assert.ok(isPreferences({ text: t }), t);
   assert.ok(!isPreferences({ text: 'Scopri di più', href: 'https://www.sito.test/cookie-policy' }));
   assert.ok(!isPreferences({ text: 'Consent Management Platform' }));
@@ -208,4 +210,9 @@ test('"Rifiuta e abbonati" del gestore non è un rifiuto: non si clicca e non si
   assert.match(r.detail, /offerta a pagamento.*Rifiuta e abbonati/);
   assert.deepEqual(await page.evaluate('[window.pagato, window.api]'), [undefined, undefined]);
   await page.context().close();
+});
+
+test('pagina per rivedere la scelta: conta il nome della pagina, non un articolo o un prodotto sul consenso', () => {
+  for (const p of ['/preferenze-cookies', '/it/cookie-settings/', '/privacy-center.html']) assert.ok(isRevokeUrl(`https://x.test${p}`), p);
+  for (const p of ['/product/shopify-cookie-consent/', '/das-beste-cookie-consent-tool/']) assert.ok(!isRevokeUrl(`https://x.test${p}`), p);
 });

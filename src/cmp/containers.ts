@@ -19,6 +19,8 @@ export const CMP_CONTAINERS = [
   '#hs-banner-parent',
   '#hs-modal',
   '#iubenda-cs-banner',
+  // pannello "Le tue preferenze" di iubenda: un riquadro della pagina, non un iframe
+  '#iubenda-iframe',
   '.iubenda-cs-preferences',
   '.as-oil',
   '#axeptio_overlay',

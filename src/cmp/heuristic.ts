@@ -9,9 +9,9 @@ import type { Choice, ChoiceResult } from './types.js';
 // Testi dei pulsanti (italiano e inglese). Il confronto avviene sul testo intero, normalizzato.
 export const TEXTS = {
   reject:
-    /^(rifiut[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui| non necessari| opzionali)?|rifiuto|nega( tutt[ioe])?|non accetto|non acconsento|((accetta|consenti|usa|utilizza|accetto) )?(solo|soltanto) (i |quelli )?(cookies? )?(strettamente )?(necessari|tecnici|essenziali|indispensabili)|continua senza accettare|prosegui senza accettare|reject( all)?( cookies)?|(i )?decline( all)?( cookies)?|deny( all)?|refuse( all)?|((accept|allow|use) )?only (strictly )?(necessary|essential)( cookies)?|((accept|allow|use) )?(strictly )?(necessary|essential)( cookies)?( only)?|(reject|decline) (all )?(non-?(essential|necessary)|optional)( cookies)?|continue without accepting|no,? (thanks|grazie))$/i,
+    /^(rifiut[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui| non necessari| opzionali)?|rifiuto|nega( tutt[ioe])?|non accetto|non acconsento|((accetta|consenti|usa|utilizza|accetto) )?(solo|soltanto) (i |quelli )?(cookies? )?(strettamente )?(necessari|tecnici|essenziali|indispensabili)|continua senza accettare|prosegui senza accettare|reject( all)?( cookies)?|(i )?decline( all)?( cookies)?|deny( all)?|refuse( all)?|((accept|allow|use) )?only (strictly )?(necessary|essential)( cookies)?|(accept|allow|use) (strictly )?(necessary|essential)( cookies)?( only)?|(strictly )?(necessary|essential)( cookies)? only|(reject|decline) (all )?(non-?(essential|necessary)|optional)( cookies)?|continue without accepting|no,? (thanks|grazie))$/i,
   accept:
-    /^(accett[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui)?|acconsento|consenti( tutt[ioe])?|ok|va bene|ho capito|accept( all)?( cookies)?|allow( all)?( cookies)?|agree( and close)?|i agree|got it|ok (for|per) me|that['’]s ok)$/i,
+    /^(accett[ao]( tutt[ioe])?( i)?( cookies?)?( e chiudi| e continua| e prosegui)?|acconsento|consenti( tutt[ioe])?|ok|va bene|ho capito|accept( all)?( cookies)?|allow( all)?( cookies)?|accept and (continue|close)|agree( and close)?|i agree|got it|ok (for|per) me|that['’]s ok)$/i,
   preferences:
     /(personalizza|impostazion|preferenz|\bpreferences\b|gestisci|gestione|configura|(seleziona|scegli)( quali)? (i )?cookies?|(mostra|visualizza|vedi) (i )?dettagli|maggiori opzioni|altre opzioni|customi[sz]e|configure|\bsettings\b|\bmanage\b|show details|let me choose|(lasciami|fammi) scegliere|scelgo io|more options|options)/i,
   /**
@@ -169,8 +169,10 @@ async function scanFrame(frame: Frame, role: FrameRole): Promise<{ banner: boole
             return btns.some((e) => cmdRe.test((textOf(e) || (e as HTMLInputElement).value || '').replace(/\s+/g, ' ').trim()));
           };
           const isMenu = (b: Element) => !!b.closest('header, nav, [role="navigation"], [role="menu"]') || !!b.querySelector('nav, [role="navigation"], [role="menubar"]');
+          // finestra con campi da compilare (newsletter, accesso) e la nota privacy
+          const isForm = (b: Element) => !!b.querySelector('input[type="email"], input[type="text"], input[type="tel"], input[type="password"], input:not([type]), textarea');
           const own = banners.filter(hasCommand);
-          banners = own.length ? own : banners.filter((b) => !isMenu(b) && /cookie|consenso|consent|tracciament/i.test(textOf(b)));
+          banners = own.length ? own : banners.filter((b) => !isMenu(b) && !isForm(b) && /cookie|\bconsenso\b|\bconsent\b|tracciament/i.test(textOf(b)));
         }
         // In un iframe dedicato al consenso il banner è l'intero documento.
         if (!banners.length && wholeDocument && document.body && kw.test(textOf(document.body)) && visible(document.body)) banners = [document.body];
@@ -347,5 +349,8 @@ export async function heuristicChoose(page: Page, choice: Choice, gesture?: OnGe
     }
     return { ok: false, layer: null, via: null, detail: `aperte le preferenze con "${prefs.text}" ma nessun pulsante di rifiuto o salvataggio trovato` };
   }
+  // Un solo comando che unisce rifiuto e abbonamento, con parole del sito (es. "Subscribe and decline" di El País)
+  const paid = candidates.find((c) => PAYWALL_TEXT.test(c.text) && /rifiut|reject|declin|refus|deny|senza accett/i.test(c.text));
+  if (paid) return { ok: false, layer: null, via: null, detail: `il rifiuto porta a un'offerta a pagamento ("${paid.text}"): nessun rifiuto gratuito applicato` };
   return { ok: false, layer: null, via: null, detail: `pulsante "Rifiuta" non trovato; pulsanti nel banner: ${list || 'nessuno'}` };
 }

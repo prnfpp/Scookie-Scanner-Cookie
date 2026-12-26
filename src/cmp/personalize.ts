@@ -217,6 +217,37 @@ const vanilla: Personalizer = {
   },
 };
 
+/* ---------------- iubenda ---------------- */
+
+/** Finalità di iubenda: 1 necessari, 2 funzionalità, 3 esperienza, 4 misurazione, 5 marketing. */
+const iubendaPersonalizer: Personalizer = {
+  async choose(page, mode, gesture) {
+    if (mode === 'api') return null;
+    const open = await clickFirst(page, ['#iubenda-cs-banner .iubenda-cs-customize-btn'], 'apertura', gesture);
+    if (!open) return { ok: false, layer: null, via: null, detail: 'pulsante delle preferenze di iubenda non trovato' };
+    const steps = [open.label];
+    await waitFor(async () => !!(await findVisible(page, '#iubFooterBtn')), 5000, 300);
+    const box = (n: number) => page.locator(`#iubenda-iframe input#purpose-${n}`);
+    if (!(await box(4).count())) return { ok: false, layer: null, via: null, detail: 'nessuna categoria statistica separata e rifiutabile (Misurazione) nel pannello di iubenda' };
+    const name = async (n: number) => (await box(n).evaluate((i) => ((i as HTMLInputElement).labels?.[0]?.innerText ?? '').trim()).catch(() => '')) || `finalità ${n}`;
+    for (const n of [4, 2, 3, 5]) {
+      const step = await setToggle(page, box(n), n === 4, gesture, await name(n));
+      if (step) steps.push(step);
+    }
+    const save = await clickFirst(page, ['#iubFooterBtn'], 'scelta', gesture);
+    if (!save) return { ok: false, layer: null, via: null, detail: 'pulsante "Salva e continua" di iubenda non trovato' };
+    return result('click', 'solo la finalità "Misurazione" attivata', [...steps, save.label]);
+  },
+  async check(page) {
+    const p = (await page
+      .evaluate("(() => { const m = document.cookie.match(/(?:^|; )_iub_cs-[^=]*=([^;]*)/); try { return JSON.parse(decodeURIComponent(m[1])).purposes || null; } catch { return null; } })()")
+      .catch(() => null)) as Record<string, boolean> | null;
+    if (!p) return { consistent: null, detail: 'finalità non leggibili nel cookie di iubenda' };
+    const state = `finalità registrate: ${Object.entries(p).map(([k, v]) => `${k}=${v ? 'sì' : 'no'}`).join(', ')}`;
+    return { consistent: !!p['4'] && !p['3'] && !p['5'], detail: `iubenda, ${state} (4 = misurazione, 5 = marketing)` };
+  },
+};
+
 /* ---------------- Complianz ---------------- */
 
 /** Categorie di Complianz: il valore di data-category è anche il nome del cookie che registra la scelta. */
@@ -370,6 +401,7 @@ export const PERSONALIZERS: Record<string, Personalizer> = {
   onetrust,
   cookiebot,
   complianz,
+  iubenda: iubendaPersonalizer,
   'vanilla-cookieconsent': vanilla,
   avacy: avacyPersonalizer,
 };
@@ -385,8 +417,8 @@ export const genericPersonalizer: Personalizer = {
     if (mode === 'api') return null;
     const steps: string[] = [];
     const prefs = (await scan(page)).candidates.find(isPreferences);
-    if (!prefs) return { ok: false, layer: null, via: null, detail: 'pulsante delle preferenze non trovato nel banner' };
-    steps.push(await clickCandidate(prefs, 'apertura', gesture));
+    // senza un comando per le preferenze, le categorie possono essere già nel primo livello (es. Klaro): lo dicono gli interruttori
+    if (prefs) steps.push(await clickCandidate(prefs, 'apertura', gesture));
     let found: { frame: import('playwright').Frame; t: { label: string; checked: boolean; disabled: boolean; index?: number } }[] = [];
     await waitFor(
       async () => {
@@ -398,6 +430,7 @@ export const genericPersonalizer: Personalizer = {
       400,
     );
     const editable = found.filter((x) => x.t.index !== undefined && !x.t.disabled);
+    if (!prefs && !editable.length) return { ok: false, layer: null, via: null, detail: 'pulsante delle preferenze non trovato nel banner' };
     if (!editable.some((x) => STATS_RE.test(x.t.label))) return { ok: false, layer: null, via: null, detail: `nessuna categoria statistica tra le preferenze (${editable.map((x) => x.t.label).join(', ') || 'nessun interruttore'})` };
     for (const { frame, t } of editable) {
       const want = STATS_RE.test(t.label);
