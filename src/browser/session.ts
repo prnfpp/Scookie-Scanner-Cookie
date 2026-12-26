@@ -12,7 +12,7 @@ import { Collector } from './collector.js';
 import type { Gesture } from '../cmp/dom.js';
 import { findRevokeInPage } from '../cmp/revoke.js';
 import { assembleHar } from './har.js';
-import { mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { maskPii } from '../util/pii.js';
 import { manualJourney, type ManualPlan } from './manual.js';
 import { replayJourney, type RecordedPath } from './replay.js';
@@ -498,7 +498,8 @@ export async function runSession(browser: Browser, plan: SessionPlan, env: Sessi
     storage,
     requests,
     screenshots,
-    har: harRel,
+    // un HAR non salvato (l'anomalia è negli errori) non si cita tra le prove
+    har: existsSync(join(env.runDir, harRel)) ? harRel : '',
     errors,
     visits,
     ...(statsProbe.length ? { statsProbe } : {}),

@@ -268,6 +268,8 @@ async function landingHome(browser: Browser, site: SiteConfig, cfg: AuditConfig,
   const ctx = await browser.newContext({ userAgent, locale: cfg.browser.locale });
   try {
     const page = await ctx.newPage();
+    // serve solo l'indirizzo di arrivo: si scarica il documento, non script, immagini e tracciamenti
+    await page.route('**/*', (r) => (r.request().resourceType() === 'document' ? r.continue() : r.abort()));
     const res = await page.goto(asked.toString(), { waitUntil: 'domcontentloaded', timeout: cfg.protocollo.timeoutNavigazione });
     await page.waitForTimeout(1000);
     const landed = new URL(page.url());
