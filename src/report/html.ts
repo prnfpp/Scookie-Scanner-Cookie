@@ -1,7 +1,7 @@
 import type { ExitInfo } from '../browser/exit.js';
 import type { AuditConfig } from '../config/schema.js';
 import type { DiscoveryResult } from '../discovery/discover.js';
-import { CATEGORY_LABEL, EVIDENCE_LABEL, groupBy, noBannerSites, observedScenario, requestEvidenceLevel } from '../rules/helpers.js';
+import { CATEGORY_LABEL, EVIDENCE_LABEL, groupBy, noBannerSites, observedScenario, requestEvidenceLevel, RULE_MOMENT } from '../rules/helpers.js';
 import type { ComparisonRow, DeclaredSet, Finding, SessionResult, Severity } from '../types.js';
 import { manualIncomplete, NON_TECHNICAL } from '../types.js';
 import { identitaDiProva } from '../util/identita-prova.js';
@@ -597,7 +597,7 @@ ${isVendor ? `<p>${esc(f.description)}</p><table><tr>${multiTool ? '<th>Strument
       .map((p) => `<div class="part">${ps.length > 1 ? `<h5>${esc(tag(p))}</h5>` : ''}${ps.length > 1 || isVendor ? `<p class="muted">${esc(p.ruleTitle)}</p>${p.details.length ? '' : `<p>${esc(p.description)}</p>`}` : ''}${detailsOf(p)}${shotsOf(p)}${excerptOf(p)}${filesOf(p.evidence)}</div>`)
       .join('');
     const fx = facets[f.id];
-    partB.push(`<div class="card ${f.severity}" id="${f.id}" data-sites="${esc(tokens(fx.sites))}" data-companies="${esc(tokens(fx.companies))}" data-scenarios="${esc(tokens(fx.scenarios))}" data-severity="${esc(token(f.severity))}" data-audience="${esc(tokens(fx.audience))}"><h3><a class="up" href="#parte-a">↑ Parte A</a>${f.id} · ${isVendor ? `Tracciamenti di ${esc(f.subjects?.[0] ?? '')}` : esc(f.ruleTitle)}</h3>
+    partB.push(`<div class="card ${f.severity}" id="${f.id}" data-sites="${esc(tokens(fx.sites))}" data-companies="${esc(tokens(fx.companies))}" data-scenarios="${esc(tokens(fx.scenarios))}" data-severity="${esc(token(f.severity))}" data-audience="${esc(tokens(fx.audience))}"><h3><a class="up" href="#parte-a">↑ Parte A</a>${f.id} · ${isVendor ? `Tracciamenti di ${esc(f.subjects?.[0] ?? '')}` : `${esc(f.ruleTitle)}${RULE_MOMENT[f.ruleId] && f.subjects?.[0] ? `: ${esc(f.subjects[0])}` : ''}`}</h3>
 ${sec(1, 'Fatto', fatto)}${sec(2, 'Come riprodurlo', comeRiprodurlo)}${sec(3, 'Da dove nasce', nasce)}${sec(4, 'Dove', dove)}${sec(5, 'Forza della prova e ripetibilità', forza)}${sec(6, 'Prove', prove)}${sec(7, 'Riferimenti normativi', norms)}</div>`);
   }
 
