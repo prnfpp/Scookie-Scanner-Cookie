@@ -31,7 +31,24 @@ export interface DiscoveryResult {
 }
 
 /** Parole che indicano una pagina di informativa (privacy o cookie policy) in un indirizzo o nel testo di un link. */
+/**
+ * Il nome di una pagina o il testo di un link indica un'informativa? "cookie" da solo non basta dentro un titolo: "cookies: il
+ * segreto per preparare i biscotti" (giallozafferano.it) è una ricetta.
+ */
+export function policyLike(text: string): boolean {
+  if (/privacy|informativa|note[-_ ]?legali/i.test(text)) return true;
+  return /cookies?[-_ ]?(policy|notice|statement|declaration)|(politica|dichiarazione|uso|utilizzo|gestione|informazioni)[-_ ](sui|dei|di|sull.uso dei)?[-_ ]?cookies?/i.test(text) || /(^|\/)(i |sui )?cookies?(\.\w+)?\/?$/i.test(text.trim());
+}
+
 export const POLICY_WORDS = /cookie|privacy|informativa|note[-_ ]?legali/i;
+
+const LOCALE = /^[a-z]{2}(?:[-_][a-z]{2})?$/i;
+/** Segmenti del percorso senza il prefisso di lingua e paese: /it/, /en-gb/, /it/it/ (IKEA, Ducati, OVS). */
+function contentSegments(path: string): string[] {
+  const all = path.split('/').filter(Boolean);
+  const n = !LOCALE.test(all[0] ?? '') ? 0 : /^[a-z]{2}$/i.test(all[0]) && /^[a-z]{2}$/i.test(all[1] ?? '') ? 2 : 1;
+  return all.slice(n);
+}
 
 const LOC_RE = /<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)\s*(?:\]\]>)?\s*<\/loc>/gi;
 const SKIP_EXT = /\.(?:pdf|jpe?g|png|gif|webp|svg|zip|docx?|xlsx?|pptx?|mp4|mp3|xml|txt|css|js)$/i;
@@ -51,8 +68,7 @@ export function sectionsOf(urls: string[]): Set<string> {
   const out = new Set<string>();
   for (const u of urls) {
     try {
-      const all = new URL(u).pathname.split('/').filter(Boolean);
-      const segs = /^[a-z]{2}(?:-[a-z]{2})?$/i.test(all[0] ?? '') ? all.slice(1) : all;
+      const segs = contentSegments(new URL(u).pathname);
       if (segs.length > 1) out.add(segs[0].toLowerCase());
     } catch {
       // URL non valida
@@ -70,13 +86,11 @@ export function pageType(url: string, patterns: Record<string, string>, sections
   // Instradamento nel frammento (#/offerte): il percorso vero è nel frammento.
   const hashRoute = /^#!?\//.test(u.hash) ? u.hash.replace(/^#!?/, '') : '';
   const path = (u.pathname.replace(/\/+$/, '') + hashRoute).replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/';
-  if (path === '/' || /^\/(?:index\.\w+|[a-z]{2}(?:-[a-z]{2})?)$/i.test(path)) return 'home';
+  if (path === '/' || /^\/index\.\w+$/i.test(path) || !contentSegments(path).length) return 'home';
   for (const [name, re] of Object.entries(patterns)) {
     if (new RegExp(re, 'i').test(u.pathname)) return name;
   }
-  const all = path.split('/').filter(Boolean);
-  // Salta il prefisso lingua (/it/, /en-gb/)
-  const segs = /^[a-z]{2}(?:-[a-z]{2})?$/i.test(all[0] ?? '') ? all.slice(1) : all;
+  const segs = contentSegments(path);
   const first = segs[0];
   if (!first) return 'altro';
   // Più livelli: il primo è la sezione (/blog/…, /prodotti/…)
@@ -252,16 +266,44 @@ async function readSitemaps(req: Page, origin: string, max: number, notes: strin
   return { sitemapUrls: [...visited], pages };
 }
 
+/**
+ * Indirizzo da analizzare. Se quello configurato rimanda alla variante con o senza www, o a un altro dominio (es.
+ * www.musement.com → www.tuimusement.com), il sito è quello di arrivo: altrimenti nessun link risulterebbe interno e i
+ * cookie del sito stesso passerebbero per cookie di terze parti. Un altro sottodominio (es. la pagina di accesso di
+ * un'app) non cambia il sito configurato.
+ */
+async function landingHome(browser: Browser, site: SiteConfig, cfg: AuditConfig, userAgent: string, notes: string[]): Promise<string> {
+  const asked = new URL(site.url);
+  const ctx = await browser.newContext({ userAgent, locale: cfg.browser.locale });
+  try {
+    const page = await ctx.newPage();
+    // serve solo l'indirizzo di arrivo: si scarica il documento, non script, immagini e tracciamenti
+    await page.route('**/*', (r) => (r.request().resourceType() === 'document' ? r.continue() : r.abort()));
+    const res = await page.goto(asked.toString(), { waitUntil: 'domcontentloaded', timeout: cfg.protocollo.timeoutNavigazione });
+    await page.waitForTimeout(1000);
+    const landed = new URL(page.url());
+    const bare = (h: string) => h.replace(/^www\./, '');
+    const moved = landed.hostname !== asked.hostname && (bare(landed.hostname) === bare(asked.hostname) || registrableDomain(landed.hostname) !== registrableDomain(asked.hostname));
+    if (!/^https?:$/.test(landed.protocol) || !moved || (res?.status() ?? 0) >= 400) return asked.toString();
+    notes.push(`L'indirizzo configurato (${asked.hostname}) rimanda a ${landed.hostname}: si analizza ${landed.hostname}. Se non è il sito voluto, correggere l'indirizzo nella configurazione.`);
+    return landed.origin + landed.pathname;
+  } catch {
+    return asked.toString();
+  } finally {
+    await closeSafely(ctx, 15000);
+  }
+}
+
 export async function discoverSite(
   browser: Browser,
   site: SiteConfig,
   cfg: AuditConfig,
   userAgent: string,
 ): Promise<DiscoveryResult> {
-  const home = new URL(site.url).toString();
+  const notes: string[] = [];
+  const home = await landingHome(browser, site, cfg, userAgent, notes);
   const origin = new URL(home).origin;
   const host = new URL(home).hostname;
-  const notes: string[] = [];
   // Link interni scritti con un protocollo diverso (es. http:// su un sito https): si usa quello del sito.
   const sameScheme = (u: string) => {
     const x = new URL(u);
@@ -399,6 +441,6 @@ export async function discoverSite(
     notes.push(`Campione ridotto: ${s.length === 1 ? '1 pagina' : `${s.length} pagine`}. Le pagine che non si raggiungono da sitemap e link (es. i moduli) sono coperte solo se indicate a mano o percorse nelle navigazioni guidate.`);
   }
   // Pagine di informativa tra le URL scoperte (sitemap e link): candidate per la cookie policy
-  const policyPages = candidates.map((c) => c.url).filter((u) => POLICY_WORDS.test(new URL(u).pathname)).slice(0, 10);
+  const policyPages = candidates.map((c) => c.url).filter((u) => policyLike(new URL(u).pathname)).slice(0, 10);
   return { site: origin, sitemapUrls, found: candidates.length, byType, sample: s, notes, revokePages, ...(policyPages.length ? { policyPages } : {}) };
 }

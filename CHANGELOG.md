@@ -2,6 +2,33 @@
 
 ## Non rilasciato
 
+- **Campagna su 86 siti reali (dicembre 2026)**: PA, università, editoria, e-commerce, banche, telefonia, sanità, non profit,
+  fornitori di CMP. Difetti trovati e corretti (test in `test/campagna-siti-reali.test.ts`).
+  - **Pagina d'errore letta come sito**: un 403, 401 o 5xx sulla prima pagina (firewall, limite di richieste) diventava
+    «nessun banner e nessuna informativa». Ora la sessione non è valida, il motivo è nel rapporto e gli altri scenari non si
+    tentano. Con zero sessioni valide il rapporto dice in apertura che non descrive il sito.
+  - **Revoca e rifiuto dal pannello**: «Conferma le mie scelte» si cliccava con le categorie ancora accese, e la chiusura con la
+    X valeva come revoca. Ora le categorie si spengono prima di salvare, e la X vale solo se il gestore registra il ritiro.
+  - **«Rifiuta e abbonati»**: non si clicca e non si sostituisce con l'API; la scheda dice che il rifiuto gratuito non è
+    disponibile, anche quando il banner torna dopo il rifiuto dal pannello.
+  - **Riconoscimento del banner**: esclusi menu fissi con la voce «Privacy», finestre con moduli (newsletter, accesso) ed elementi
+    fuori schermo; dopo la scelta il banner è «ancora visibile» solo se propone ancora una scelta. Letti i banner fatti di
+    componenti annidati (nuovo banner di iubenda) e quelli che chiedono un secondo clic.
+  - **Gestori**: nuovo adattatore Axeptio; scelta della sola statistica per iubenda; centro preferenze OneTrust a schede; altri
+    testi dei comandi in italiano e inglese; etichette corrette delle categorie.
+  - **Consent Mode**: chi riceve solo segnali con consenso negato compare nella Mappa e nelle risposte in breve (prima «non
+    osservato», in contraddizione con la scheda). Con la sola statistica accettata, i ping con `ad_storage` negato sono «media» e
+    non «alta».
+  - **Come riprodurlo**: per la scelta per categoria le istruzioni erano invertite.
+  - **Informativa**: scartati il marchio del gestore, i link alla stessa pagina o alla home, i comandi che riaprono la scelta e i
+    titoli che contengono «cookie» per caso; accettata quella del gruppo su un altro dominio, se linkata nel piè di pagina.
+  - **Scoperta**: se l'indirizzo configurato rimanda alla variante www o a un altro dominio si analizza quello di arrivo, e lo si
+    dichiara; prefissi doppi come `/it/it/` riconosciuti.
+  - **Fornitori**: un solo nome per la stessa azienda (The Trade Desk, OpenX, Comscore…); riconosciuti Clarity, HubSpot, TikTok,
+    Reddit, AdRoll e altri quando scrivono sul dominio del sito.
+  - Altri testi: sezioni che si contraddicevano sullo stesso fornitore, HAR non salvato ma citato, forme da email nei corpi
+    binari, confronto con un elenco dichiarato che non c'è, scheda per il gestore presente ma banner mai comparso.
+
 - **Correzioni dalla rilettura del rapporto conte.it (13/12/2026).**
   - **Come riprodurlo, per i fatti visti solo a mano** (dati dei moduli): i passi partono dalla pagina dove è stata fatta la
     scelta (può essere un altro sito del dominio), portano al modulo con l'istruzione data all'operatore e non chiedono di

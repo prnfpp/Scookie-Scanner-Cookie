@@ -45,9 +45,10 @@ export const REVOKE_TEXT =
   /((preferenze|impostazioni|gestisci|gestione|modifica|personalizza)\s.{0,25}cookie|cookie\s.{0,20}(preferenze|impostazioni|settings|preferences)|(revoca|gestisci|modifica|aggiorna).{0,30}consenso|preferenze (sulla |della )?privacy|privacy (settings|choices|preferences)|your privacy choices|cookie settings|manage cookies|le tue scelte)/i;
 
 /** Indirizzi di pagine dedicate alla gestione dei cookie (es. /preferenze-cookies), nel footer o nella sitemap. */
+// Vale il nome della pagina, dall'inizio: "/shopify-cookie-consent" o un articolo sul consenso non riaprono la scelta.
 // "gestione-cookie" è escluso di proposito: sui siti italiani è spesso il nome della pagina di cookie policy.
 export const REVOKE_HREF =
-  /(preferenze|impostazioni|gestisci|modifica)[-_]?(dei[-_])?cookies?|cookies?[-_]?(preferenc|settings|impostazioni|preferenze|consent)|(privacy|consent)[-_](preferences|settings|center)/i;
+  /[\/#](?:(preferenze|impostazioni|gestisci|modifica)[-_]?(dei[-_])?cookies?|cookies?[-_]?(preferenc|settings|impostazioni|preferenze|consent)|(privacy|consent)[-_](preferences|settings|center))[^\/#]{0,12}\/?$/i;
 
 /** Testi e indirizzi dell'informativa: un link "Informativa sulla gestione dei cookie" non serve a revocare. */
 const POLICY_LIKE = /informativa|policy|privacy-policy|cookie-policy|normativa/i;
@@ -89,7 +90,8 @@ export async function findRevokeControl(frame: Frame): Promise<{ text: string; h
         }
         for (const el of clickable) {
           const href = (el as HTMLAnchorElement).href;
-          if (href && hrefRe.test(href)) return mark(el, `link alla pagina ${href}`);
+          // il percorso, non il nome del sito (es. cookieconsent.esempio.it/#contenuto)
+          if (/^https?:/.test(href ?? '') && hrefRe.test(new URL(href).pathname + new URL(href).hash)) return mark(el, `link alla pagina ${href}`);
         }
         return null;
       },

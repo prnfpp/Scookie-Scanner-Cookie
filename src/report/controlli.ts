@@ -224,7 +224,9 @@ export function runChecks(i: ControlliInput): ControlliResult {
     if (!/(osservato in|sessione manuale|ripetizion|una sola sessione|sessione automatica|non determinata|\b\d+\/\d+\b)/i.test(f.solidity)) err('sintesi', `Fatto ${f.n} ("${f.title}"): la solidità non dice la ripetibilità.`);
     if (!f.findings.length) err('sintesi', `Fatto ${f.n}: nessuna scheda collegata.`);
     // il momento nominato nel titolo deve essere anche in "Cosa succede": titolo e testo non possono dire momenti diversi
-    for (const m of f.title.toLowerCase().match(/prima della scelta|dopo il rifiuto|dopo la revoca|dopo la chiusura/g) ?? []) {
+    // la scheda sulla X confronta per natura la chiusura con il rifiuto: li nomina entrambi
+    const compares = /^chiudendo il banner con la x/i.test(f.title);
+    for (const m of compares ? [] : f.title.toLowerCase().match(/prima della scelta|dopo il rifiuto|dopo la revoca|dopo la chiusura/g) ?? []) {
       eseguiti++;
       if (!f.what.toLowerCase().includes(m) && !(m === 'prima della scelta' && /all'arrivo/i.test(f.what))) err('sintesi', `Fatto ${f.n} ("${f.title}"): il titolo dice "${m}" ma il testo dice "${f.what}".`);
     }
@@ -245,7 +247,8 @@ export function runChecks(i: ControlliInput): ControlliResult {
   }
   // la tabella dei rilievi esclusi li nomina per dire che sono esclusi: non è un rimando
   const citing = visibleText(i.html.replace(/<!--escluse-->[\s\S]*?<!--\/escluse-->/g, ' '));
-  for (const id of new Set(citing.match(/\bR-\d{3}\b/g) ?? [])) {
+  // "numerata (R-001…" e "numerati R-001, R-002…" spiegano la numerazione: non rimandano a una scheda
+  for (const id of new Set(citing.replace(/numerat[aie] \(?R-001(?:, R-002)*…?/g, ' ').match(/\bR-\d{3}\b/g) ?? [])) {
     eseguiti++;
     if (!ids.has(id) && !excluded.has(id)) err('rimandi', `Il testo cita ${id}, che non è una scheda del rapporto.`);
     else if (!ids.has(id)) err('rimandi', `Il testo cita ${id}, escluso dopo la revisione manuale: il rimando non porta a una scheda.`);

@@ -318,7 +318,9 @@ export function summaryItems(input: Finding[]): SummaryItem[] {
     ['attivazione-dopo-revoca', 'Dopo la revoca del consenso restano attivi', 'Dopo la revoca del consenso restano attivi strumenti non tecnici'],
     ['personalizzazione-non-rispettata', 'Con il consenso alle sole statistiche sono attivi anche', 'Con il consenso alle sole statistiche sono attivi anche strumenti di altre categorie'],
   ] as const) {
-    const fs = findings.filter((f) => free(f) && f.ruleId === rule && !weak(f) && !rare(f) && !manualOnly(f));
+    // identificativi solo rimasti nel browser, invii residui, comportamento uguale al rifiuto (priorità bassa): non sono
+    // strumenti che «restano attivi», e la Mappa non li dà per attivi
+    const fs = findings.filter((f) => free(f) && f.ruleId === rule && f.severity !== 'bassa' && !weak(f) && !rare(f) && !manualOnly(f));
     if (!fs.length) continue;
     items.push(item(labelled(label, vendors(fs), empty), fs));
     take(fs);

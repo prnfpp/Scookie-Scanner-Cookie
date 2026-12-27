@@ -1,8 +1,9 @@
 import type { Page } from 'playwright';
 import type { DeclaredItem } from '../../types.js';
-import { clickFirst, waitFor, type ClickedElement, type OnGesture } from '../dom.js';
+import { clickFirst, describeElement, findVisible, waitFor, type ClickedElement, type OnGesture } from '../dom.js';
 import { anyShown } from '../visibility.js';
-import { TEXTS } from '../heuristic.js';
+import { categoriesOn, turnOffCategories } from '../categories.js';
+import { PAYWALL_TEXT, TEXTS } from '../heuristic.js';
 import type { CmpAdapter, Choice, ChoiceResult, ConsentCheck } from '../types.js';
 
 /**
@@ -23,6 +24,8 @@ export interface SelectorCmpSpec {
    * si può leggere. Se vale true si controlla comunque che un elemento di `bannerSelectors` sia sullo schermo.
    */
   bannerStateExpr?: string;
+  /** Testo del banner quando il primo clic sul comando non ha ancora effetto e va ripetuto. */
+  pressAgain?: RegExp;
   reject: {
     firstLayer: string[];
     /** Pulsante X / "continua senza accettare". */
@@ -102,29 +105,68 @@ export function selectorAdapter(spec: SelectorCmpSpec): CmpAdapter {
           ? { ok: true, layer: null, via: 'api', detail: `scelta eseguita via API del CMP: ${api}` }
           : { ok: false, layer: null, via: null, detail: `chiamata API non riuscita: ${api}` };
       }
+      const again = async (el: ClickedElement): Promise<ClickedElement[]> => {
+        if (!spec.pressAgain) return [];
+        await page.waitForTimeout(800);
+        const banner = await findVisible(page, spec.bannerSelectors[0]);
+        if (!banner || !spec.pressAgain.test(await banner.innerText().catch(() => ''))) return [];
+        const second = await clickFirst(page, [el.selector], 'scelta', gesture);
+        return second ? [{ ...second, label: `${second.label} (secondo clic, richiesto dal banner)` }] : [];
+      };
       if (choice === 'accetta') {
         const sel = await clickFirst(page, spec.accept.firstLayer, 'scelta', gesture);
-        if (sel) return clicked('primo-livello', sel);
+        if (sel) return clicked('primo-livello', sel, ...(await again(sel)));
         return { ok: false, layer: null, via: null, detail: 'pulsante "Accetta" non trovato' };
       }
-      const first = await clickFirst(page, spec.reject.firstLayer, 'scelta', gesture);
-      if (first) return clicked('primo-livello', first);
-      const close = spec.reject.close && (await clickFirst(page, spec.reject.close, 'scelta', gesture));
+      // "Rifiuta e abbonati": il comando di rifiuto del gestore porta a un acquisto. Non si clicca: non è un rifiuto gratuito
+      let wall = '';
+      const free = async (selectors: string[]): Promise<string[]> => {
+        const out: string[] = [];
+        for (const s of selectors) {
+          const el = await findVisible(page, s);
+          const label = el ? await describeElement(el) : '';
+          if (PAYWALL_TEXT.test(label)) wall ||= label;
+          else out.push(s);
+        }
+        return out;
+      };
+      /** Rifiuto dentro le preferenze. Un comando che salva, e non rifiuta, vale solo con le categorie spente. */
+      const rejectInPreferences = async (): Promise<ClickedElement[] | null> => {
+        for (const s of await free(spec.reject.preferencesReject ?? [])) {
+          const el = await findVisible(page, s);
+          if (!el) continue;
+          const text = /"([^"]+)"/.exec(await describeElement(el))?.[1]?.trim() ?? '';
+          const rejects = TEXTS.reject.test(text) || /refuse|reject|deny|decline|s-rall|necessary/i.test(s);
+          const off = rejects ? [] : await turnOffCategories(page, gesture);
+          const done = await clickFirst(page, [s], 'scelta', gesture);
+          if (done) return [...off.map((label) => ({ selector: 'interruttore', label })), done];
+        }
+        return null;
+      };
+      const first = await clickFirst(page, await free(spec.reject.firstLayer), 'scelta', gesture);
+      if (first) return clicked('primo-livello', first, ...(await again(first)));
+      // Pannello riaperto dopo aver accettato, con le categorie accese: la X lo chiuderebbe lasciando il consenso
+      if (spec.reject.preferencesReject && (await categoriesOn(page))) {
+        const inPanel = await rejectInPreferences();
+        if (inPanel) return clicked('secondo-livello', ...inPanel);
+      }
+      const close = spec.reject.close && (await clickFirst(page, await free(spec.reject.close), 'scelta', gesture));
       // Un pulsante di chiusura con un testo di rifiuto (es. OneTrust "Continua senza accettare") è un rifiuto al primo livello.
       if (close) return clicked(TEXTS.reject.test(/"([^"]+)"/.exec(close.label)?.[1]?.trim() ?? '') ? 'primo-livello' : 'chiusura-x', close);
       // Pannello delle preferenze già aperto (es. riaperto dal link nel footer per revocare): si rifiuta lì
       if (spec.reject.preferencesReject) {
-        const direct = await clickFirst(page, spec.reject.preferencesReject, 'scelta', gesture);
-        if (direct) return clicked('secondo-livello', direct);
+        const direct = await rejectInPreferences();
+        if (direct) return clicked('secondo-livello', ...direct);
       }
       if (spec.reject.openPreferences && spec.reject.preferencesReject) {
         const open = await clickFirst(page, spec.reject.openPreferences, 'apertura', gesture);
         if (open) {
-          let inner: ClickedElement | null = null;
-          await waitFor(async () => !!(inner = await clickFirst(page, spec.reject.preferencesReject!, 'scelta', gesture)), 5000, 400);
-          if (inner) return clicked('secondo-livello', open, inner);
+          let inner: ClickedElement[] | null = null;
+          await waitFor(async () => !!(inner = await rejectInPreferences()), 5000, 400);
+          if (inner) return clicked('secondo-livello', open, ...(inner as ClickedElement[]));
         }
       }
+      if (wall) return { ok: false, layer: null, via: null, detail: `il rifiuto porta a un'offerta a pagamento (${wall}): nessun rifiuto gratuito applicato` };
       return { ok: false, layer: null, via: null, detail: 'pulsante "Rifiuta" non trovato né al primo né al secondo livello' };
     },
     async consentState(page) {

@@ -1,7 +1,7 @@
 import { cmdLabel } from '../rules/regole/scenari-aggiuntivi.js';
 import type { AuditConfig } from '../config/schema.js';
 import { cookieActivity, cookieVendor, observedScenario, originLines, requestVendor, storageVendor } from '../rules/helpers.js';
-import type { Finding, SessionResult } from '../types.js';
+import type { Category, Finding, SessionResult } from '../types.js';
 import { NON_TECHNICAL } from '../types.js';
 import { firstLayerOf } from './banner-layer.js';
 import { momentLabel } from './consolidate.js';
@@ -61,12 +61,14 @@ export function observables(f: Finding, sessions: SessionResult[]): { cookies: {
     return exact.length ? exact : items.filter((x) => companyKey(vendorOf(x)) === companyKey(subject));
   };
   const pii = f.ruleId === 'dati-personali-a-terzi';
+  // con il consenso alle statistiche i loro cookie sono ammessi: non sono la prova dell'attivazione oltre la scelta
+  const relevant = (c: Category) => NON_TECHNICAL.has(c) && (f.scenario !== 'personalizza' || c !== 'statistica');
   const cookies = pick(
-    (pii ? [] : list).flatMap((s) => s.cookies.filter((c) => (noAction ? c.phase === 'prima' && NON_TECHNICAL.has(c.classification.category) : cookieActivity(c, revoca ? 'revoca' : 'scelta')))),
+    (pii ? [] : list).flatMap((s) => s.cookies.filter((c) => (f.scenario !== 'personalizza' || relevant(c.classification.category)) && (noAction ? c.phase === 'prima' && NON_TECHNICAL.has(c.classification.category) : cookieActivity(c, revoca ? 'revoca' : 'scelta')))),
     cookieVendor,
   );
   const requests = pick(
-    list.flatMap((s) => s.requests.filter((r) => r.tracker && NON_TECHNICAL.has(r.tracker.category) && (!pii || !!r.pii?.length) && (noAction ? r.phase === 'prima' : revoca ? r.stage === 'revoca' : r.phase === 'dopo'))),
+    list.flatMap((s) => s.requests.filter((r) => r.tracker && relevant(r.tracker.category) && (!pii || !!r.pii?.length) && (noAction ? r.phase === 'prima' : revoca ? r.stage === 'revoca' : r.phase === 'dopo'))),
     requestVendor,
   );
   const seen = new Map<string, { name: string; domain: string }>();
@@ -138,7 +140,7 @@ export function reproduction(f: Finding, ctx: SchedaCtx): { steps: string[]; coo
       steps.push(`Sulla prima pagina, prima di scorrere, clicca ${cmd(fl?.accept)} (accettazione di tutto).`, after);
       break;
     case 'personalizza':
-      steps.push(`Apri le preferenze con ${cmd(fl?.preferences)}, lascia attive solo le categorie diverse dalla statistica e conferma.`, after);
+      steps.push(`Apri le preferenze con ${cmd(fl?.preferences)}, lascia attiva solo la categoria statistica, oltre a quelle non modificabili, e conferma.`, after);
       break;
     case 'chiudi':
       steps.push(`Chiudi il banner con la X${fl?.close.length ? ` (${fl.close.map((c) => `«${c}»`).join(', ')})` : ''}, senza scegliere.`, after);

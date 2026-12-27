@@ -1,6 +1,7 @@
 import type { Locator, Page } from 'playwright';
 import { normalizeDeclaredCategory } from '../classify/classifier.js';
 import { readToggles } from './analysis.js';
+import { showOneTrustCategory } from './categories.js';
 import { clickFirst, describeElement, findVisible, waitFor, type ClickedElement, type OnGesture } from './dom.js';
 import { TEXTS, clickCandidate, consentFrames, isPreferences, scan } from './heuristic.js';
 import type { ChoiceResult, ConsentCheck } from './types.js';
@@ -37,8 +38,15 @@ async function setToggle(page: Page, input: Locator, on: boolean, gesture: OnGes
   } catch {
     const id = await el.getAttribute('id');
     const forLabel = id ? page.locator(`label[for="${id}"]`).first() : null;
-    if (forLabel && (await forLabel.count())) await forLabel.click({ force: true, timeout: 3000 });
-    else await el.click({ force: true, timeout: 3000 });
+    if (forLabel && (await forLabel.count())) await forLabel.click({ force: true, timeout: 3000 }).catch(() => {});
+    else await el.click({ force: true, timeout: 3000 }).catch(() => {});
+  }
+  // il clic forzato non aspetta un pannello che sta ancora scorrendo in vista e può cadere a vuoto: si controlla e si ripete
+  if ((await el.isChecked().catch(() => on)) !== on) {
+    const id = await el.getAttribute('id').catch(() => null);
+    const target = id && (await page.locator(`label[for="${id}"]`).count()) ? page.locator(`label[for="${id}"]`).first() : el;
+    await target.click({ timeout: 2000 }).catch(() => {});
+    if ((await el.isChecked().catch(() => on)) !== on) await el.evaluate((n) => (n as HTMLElement).click()).catch(() => {});
   }
   return `${on ? 'attivazione' : 'disattivazione'} di ${label}`;
 }
@@ -90,10 +98,16 @@ const onetrust: Personalizer = {
     if (!open) return { ok: false, layer: null, via: null, detail: 'pulsante delle preferenze OneTrust non trovato' };
     const steps: string[] = [open.label];
     await waitFor(async () => !!(await findVisible(page, '#onetrust-pc-sdk')), 5000, 300);
-    const s = await setToggle(page, page.locator(`#onetrust-pc-sdk input#ot-group-id-${stats.id}`), true, gesture);
+    await showOneTrustCategory(page, stats.id);
+    const s = await setToggle(page, page.locator(`#onetrust-pc-sdk input#ot-group-id-${stats.id}`), true, gesture, stats.name);
     if (s) steps.push(s);
+    // sottogruppo senza un interruttore proprio (si sceglie solo il gruppo che lo contiene): non si salva una scelta diversa
+    const statsOn = await page.locator(`#onetrust-pc-sdk input#ot-group-id-${stats.id}`).first().isChecked({ timeout: 1000 }).catch(() => false);
+    if (!statsOn) return { ok: false, layer: null, via: null, detail: `la categoria "${stats.name}" non ha un interruttore proprio nel centro preferenze` };
     for (const g of others) {
-      const o = await setToggle(page, page.locator(`#onetrust-pc-sdk input#ot-group-id-${g.id}`), false, gesture);
+      const input = page.locator(`#onetrust-pc-sdk input#ot-group-id-${g.id}`);
+      if (await input.first().isChecked({ timeout: 500 }).catch(() => false)) await showOneTrustCategory(page, g.id);
+      const o = await setToggle(page, input, false, gesture, g.name);
       if (o) steps.push(o);
     }
     const save = await clickFirst(page, ['#onetrust-pc-sdk .save-preference-btn-handler'], 'scelta', gesture);
@@ -200,9 +214,40 @@ const vanilla: Personalizer = {
       .evaluate("(() => { const m = document.cookie.match(/(?:^|; )cc_cookie=([^;]*)/); if (!m) return null; try { const x = JSON.parse(decodeURIComponent(m[1])); return x.categories || x.level || null; } catch { return null; } })()")
       .catch(() => null)) as string[] | null;
     if (!v) return { consistent: null, detail: 'cookie cc_cookie non leggibile' };
-    const others = v.filter((c) => c !== 'necessary' && !STATS_RE.test(c));
+    const others = v.filter((c) => !/necessar|tecnic|essen[tz]ial|strict|required/i.test(c) && !STATS_RE.test(c));
     if (!v.some((c) => STATS_RE.test(c))) return { consistent: false, detail: `categoria statistica non accettata (accettate: ${v.join(', ')})` };
     return others.length ? { consistent: false, detail: `accettate anche: ${others.join(', ')}` } : { consistent: true, detail: `categorie accettate: ${v.join(', ')}` };
+  },
+};
+
+/* ---------------- iubenda ---------------- */
+
+/** Finalità di iubenda: 1 necessari, 2 funzionalità, 3 esperienza, 4 misurazione, 5 marketing. */
+const iubendaPersonalizer: Personalizer = {
+  async choose(page, mode, gesture) {
+    if (mode === 'api') return null;
+    const open = await clickFirst(page, ['#iubenda-cs-banner .iubenda-cs-customize-btn', '#iubenda-cs-banner .iubenda-cs-preferences-link', 'tb-banner-wrapper .tb-banner-tab-button.inactive'], 'apertura', gesture);
+    if (!open) return { ok: false, layer: null, via: null, detail: 'pulsante delle preferenze di iubenda non trovato' };
+    const steps = [open.label];
+    await waitFor(async () => !!(await findVisible(page, '#iubFooterBtn')), 5000, 300);
+    const box = (n: number) => page.locator(`#iubenda-iframe input#purpose-${n}`);
+    if (!(await box(4).count())) return { ok: false, layer: null, via: null, detail: 'nessuna categoria statistica separata e rifiutabile (Misurazione) nel pannello di iubenda' };
+    const name = async (n: number) => (await box(n).evaluate((i) => ((i as HTMLInputElement).labels?.[0]?.innerText ?? '').trim()).catch(() => '')) || `finalità ${n}`;
+    for (const n of [4, 2, 3, 5]) {
+      const step = await setToggle(page, box(n), n === 4, gesture, await name(n));
+      if (step) steps.push(step);
+    }
+    const save = await clickFirst(page, ['#iubFooterBtn'], 'scelta', gesture);
+    if (!save) return { ok: false, layer: null, via: null, detail: 'pulsante "Salva e continua" di iubenda non trovato' };
+    return result('click', 'solo la finalità "Misurazione" attivata', [...steps, save.label]);
+  },
+  async check(page) {
+    const p = (await page
+      .evaluate("(() => { const m = document.cookie.match(/(?:^|; )_iub_cs-[^=]*=([^;]*)/); try { return JSON.parse(decodeURIComponent(m[1])).purposes || null; } catch { return null; } })()")
+      .catch(() => null)) as Record<string, boolean> | null;
+    if (!p) return { consistent: null, detail: 'finalità non leggibili nel cookie di iubenda' };
+    const state = `finalità registrate: ${Object.entries(p).map(([k, v]) => `${k}=${v ? 'sì' : 'no'}`).join(', ')}`;
+    return { consistent: !!p['4'] && !p['3'] && !p['5'], detail: `iubenda, ${state} (4 = misurazione, 5 = marketing)` };
   },
 };
 
@@ -359,6 +404,7 @@ export const PERSONALIZERS: Record<string, Personalizer> = {
   onetrust,
   cookiebot,
   complianz,
+  iubenda: iubendaPersonalizer,
   'vanilla-cookieconsent': vanilla,
   avacy: avacyPersonalizer,
 };
@@ -374,8 +420,8 @@ export const genericPersonalizer: Personalizer = {
     if (mode === 'api') return null;
     const steps: string[] = [];
     const prefs = (await scan(page)).candidates.find(isPreferences);
-    if (!prefs) return { ok: false, layer: null, via: null, detail: 'pulsante delle preferenze non trovato nel banner' };
-    steps.push(await clickCandidate(prefs, 'apertura', gesture));
+    // senza un comando per le preferenze, le categorie possono essere già nel primo livello (es. Klaro): lo dicono gli interruttori
+    if (prefs) steps.push(await clickCandidate(prefs, 'apertura', gesture));
     let found: { frame: import('playwright').Frame; t: { label: string; checked: boolean; disabled: boolean; index?: number } }[] = [];
     await waitFor(
       async () => {
@@ -387,6 +433,7 @@ export const genericPersonalizer: Personalizer = {
       400,
     );
     const editable = found.filter((x) => x.t.index !== undefined && !x.t.disabled);
+    if (!prefs && !editable.length) return { ok: false, layer: null, via: null, detail: 'pulsante delle preferenze non trovato nel banner' };
     if (!editable.some((x) => STATS_RE.test(x.t.label))) return { ok: false, layer: null, via: null, detail: `nessuna categoria statistica tra le preferenze (${editable.map((x) => x.t.label).join(', ') || 'nessun interruttore'})` };
     for (const { frame, t } of editable) {
       const want = STATS_RE.test(t.label);

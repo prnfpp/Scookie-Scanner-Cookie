@@ -1,4 +1,4 @@
-import { CATEGORY_LABEL, cookieVendor, executedScenario, groupBy, maxLevel, momentSessions, repeatsFor, RULE_MOMENT, toolActivity, type EvidenceLevel, type RepeatMoment } from '../rules/helpers.js';
+import { CATEGORY_LABEL, cookieVendor, deniedPingsFor, executedScenario, groupBy, maxLevel, momentSessions, repeatsFor, requestVendor, isConsentModeDeniedPing, RULE_MOMENT, toolActivity, type EvidenceLevel, type RepeatMoment } from '../rules/helpers.js';
 import { levelWords, momentWords } from './repeats.js';
 import type { ComparisonRow, Finding, SessionResult } from '../types.js';
 import { NON_TECHNICAL } from '../types.js';
@@ -38,6 +38,8 @@ export interface MatrixCell {
   level?: EvidenceLevel;
   /** "Attivo" solo per ping di Consent Mode con consenso negato: dati inviati, nessun cookie o identificativo. */
   consentModeOnly?: boolean;
+  /** Nessuna attività, ma ping di Consent Mode con tutto il consenso negato (hanno la loro scheda). */
+  deniedPings?: boolean;
   /** Stato solo manuale: cosa si vede nelle ripetizioni automatiche (es. solo risorse in 3 su 3). */
   auto?: { state: CellState; seen: number; of: number };
 }
@@ -136,7 +138,10 @@ export function cellFor(sessions: SessionResult[], site: string, moment: (typeof
   const top = maxLevel(any.autoLevel, any.manualLevel);
   const state: CellState = !top ? 'non-osservato' : top === 'risorsa' ? 'risorse' : 'attivo';
   const simulated = moment.id === 'revoca' && momentSessions(sessions, site, 'revoca').some((s) => s.revocation?.via === 'api');
-  const sim = simulated ? { simulated } : {};
+  const sim = {
+    ...(simulated ? { simulated } : {}),
+    ...(state !== 'attivo' && deniedPingsFor(sessions, site, match, moment.id) ? { deniedPings: true } : {}),
+  };
   if (!any.of) return { site: name, state, manual: true, ...(top ? { level: top } : {}), ...sim };
   if (!top) return { site: name, state, seen: 0, of: any.of, ...sim };
   const r = repeatsFor(sessions, site, match, moment.id, { atLeast: state === 'attivo' ? 'raccolta' : 'risorsa', repetitions: reps });
@@ -389,6 +394,13 @@ export function buildQuadro(i: QuadroInput): Quadro {
   const vendors = new Map<string, Set<string>>();
   for (const m of MOMENTS)
     for (const site of sites) for (const s of momentSessions(sessions, site, m.id)) for (const [v, a] of activity(s, m.id)) vendors.set(v, new Set([...(vendors.get(v) ?? []), ...a.tools]));
+  // chi riceve solo ping di Consent Mode negati non è attivo, ma ha una riga: la sua scheda dice che riceve dati
+  for (const s of sessions)
+    for (const r of s.requests) {
+      if (!r.tracker || !isConsentModeDeniedPing(r)) continue;
+      const v = companyKey(requestVendor(r));
+      if (!vendors.has(v)) vendors.set(v, new Set([requestVendor(r)]));
+    }
   const cookieNamesOf = (v: string) => new Set(sessions.flatMap((s) => s.cookies).filter((c) => companyKey(cookieVendor(c)) === v).map((c) => c.name));
   const rows: MatrixRow[] = [...vendors].map(([vendor, tools]) => {
     const names = cookieNamesOf(vendor);

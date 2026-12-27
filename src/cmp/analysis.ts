@@ -8,6 +8,22 @@ import type { CmpAdapter } from './types.js';
 
 const POLICY_TEXT = /cookie|privacy|informativa|policy|trattamento dei dati/i;
 
+/**
+ * Marchio del gestore nel banner ("Powered by Cookiebot", "Cookiebot di Usercentrics"): porta al sito del gestore, non
+ * all'informativa del sito. Le informative ospitate dal gestore (es. iubenda.com/privacy-policy/…) restano valide.
+ */
+const VENDOR_BRANDING = /powered[ -]by|cookiebot (di|by) usercentrics|cosa-significa-powered/i;
+
+/** Link all'informativa nel banner: con "Privacy Policy" e "Cookie Policy" si prende la cookie policy. */
+export function pickPolicyLink<T extends { text: string; href?: string | null }>(candidates: T[]): T | undefined {
+  // i comandi del banner sono spesso link ("Reject all cookies" con href="#"): non portano a un'informativa
+  const command = (c: T) => /#$|^javascript:/i.test(c.href ?? '') || TEXTS.reject.test(c.text) || TEXTS.accept.test(c.text);
+  // "Modifica le tue scelte sui cookie" riapre la scelta
+  const reopens = (c: T) => /modific|gestisc|gestion|cambia|impostazion|preferenz|scelte|settings|choices|manage/i.test(c.text) && !/policy|informativa/i.test(c.text);
+  const policies = candidates.filter((c) => c.href && !command(c) && !reopens(c) && POLICY_TEXT.test(c.text) && !VENDOR_BRANDING.test(`${c.text} ${c.href}`));
+  return policies.find((c) => /\bcookies?\b/i.test(c.text)) ?? policies[0];
+}
+
 /** Oltre questo numero di "categorie" l'interfaccia letta non è un elenco di categorie di consenso. */
 export const MAX_CATEGORIES = 12;
 
@@ -25,7 +41,6 @@ export async function readCategoryToggles(page: Page, adapters: CmpAdapter[], ca
   toggles = toggles.filter((t, i) => toggles.findIndex((x) => x.label === t.label && x.checked === t.checked) === i);
   return { toggles, source: 'riconoscimento generico' };
 }
-const CLOSE_LIKE = TEXTS.close;
 
 /** Classifica i pulsanti del primo livello del banner per funzione. */
 function classify(candidates: Candidate[]) {
@@ -34,7 +49,7 @@ function classify(candidates: Candidate[]) {
     accept: pick(TEXTS.accept),
     reject: pick(TEXTS.reject),
     preferences: [...new Set(candidates.filter(isPreferences).map((c) => c.text))],
-    close: pick(CLOSE_LIKE),
+    close: pick(TEXTS.close),
     all: [...new Set(candidates.map((c) => c.text))],
   };
 }
@@ -62,9 +77,7 @@ export async function analyzeBanner(page: Page, adapters: CmpAdapter[], shot: (l
       }
     }
   }
-  // con "Privacy Policy" e "Cookie Policy" nel banner si prende la cookie policy
-  const policies = candidates.filter((c) => c.href && POLICY_TEXT.test(c.text));
-  const policy = policies.find((c) => /cookie/i.test(c.text)) ?? policies[0];
+  const policy = pickPolicyLink(candidates);
 
   // Modo per riaprire le preferenze nella pagina, fuori dal banner (gli elementi del banner sono marcati dallo scan).
   const found = await findRevokeInPage(page);
@@ -210,7 +223,7 @@ async function measure(c: Candidate): Promise<CommandLook | null> {
 export async function readToggles(frame: import('playwright').Frame, scoped: boolean): Promise<Toggle[]> {
   return frame.evaluate((scoped) => {
     // Contenitori dei CMP noti: se uno è visibile, si leggono solo i suoi interruttori (non il resto della pagina)
-    const KNOWN = ['#onetrust-pc-sdk', '#CybotCookiebotDialog', '#didomi-host', '#usercentrics-root', '#s-cnt', '#cc-main .pm', '.cky-preference-center', '#cmplz-cookiebanner-container', '#hs-modal', '#hs-eu-cookie-confirmation', '#hs-banner-parent', '[id^="hs-"][id*="modal"]', '.iubenda-cs-preferences', '#iubenda-cs-banner'];
+    const KNOWN = ['#onetrust-pc-sdk', '#CybotCookiebotDialog', '#didomi-host', '#usercentrics-root', '#s-cnt', '#cc-main .pm', '.cky-preference-center', '#cmplz-cookiebanner-container', '#hs-modal', '#hs-eu-cookie-confirmation', '#hs-banner-parent', '[id^="hs-"][id*="modal"]', '.iubenda-cs-preferences', '#iubenda-iframe', '#iubenda-cs-banner', '#axeptio_overlay'];
     const shown = (el: Element) => {
       const r = el.getBoundingClientRect();
       return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== 'hidden';
@@ -268,8 +281,12 @@ export async function readToggles(frame: import('playwright').Frame, scoped: boo
         const t = by.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim();
         if (t) return t;
       }
-      const lab = (el as HTMLInputElement).labels?.[0]?.textContent?.trim();
-      if (lab) return lab;
+      // etichette con nome e descrizione nello stesso elemento: conta la prima riga, il nome della categoria
+      const lab = (el as HTMLInputElement).labels?.[0];
+      const labText = (lab?.innerText?.trim().split('\n')[0] || lab?.textContent || '').trim();
+      if (labText) return labText;
+      const described = document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent?.trim();
+      if (described && described.length <= 80) return described;
       // testo del contenitore più vicino che abbia un titolo
       let p: Element | null = el.parentElement;
       for (let i = 0; p && i < 4; i++, p = p.parentElement) {

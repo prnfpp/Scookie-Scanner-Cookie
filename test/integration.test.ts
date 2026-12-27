@@ -319,7 +319,8 @@ test('scenario revoca: link nel footer e cookie rimasti; sito senza modo di revo
 
 test('sito-h: pagina di verifica anti-bot riconosciuta, sessioni non valide e nessuna criticità sul sito', () => {
   const ss = result.sessions.filter((s) => s.site.includes('sito-h.test'));
-  assert.ok(ss.length >= 3);
+  // bloccata la prima visita, gli scenari con scelta non si tentano: non si insiste sul sito
+  assert.deepEqual(ss.map((s) => s.scenario), ['nessuna-azione']);
   assert.ok(ss.every((s) => s.blocked?.provider === 'Cloudflare'));
   assert.ok(!ss.some((s) => s.retryOf), 'nessuna ripetizione delle sessioni bloccate');
   const r = rules('sito-h.test');

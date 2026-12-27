@@ -234,7 +234,33 @@ tracker:
   - { dominio: paypal.com, azienda: PayPal, categoria: tecnico, nota: Pagamenti }
   - { dominio: paypalobjects.com, azienda: PayPal, categoria: tecnico, nota: Pagamenti }
 
+  # --- Domini visti nella campagna su siti reali (dicembre 2026) ---
+  - { dominio: px.ads.linkedin.com, azienda: LinkedIn, categoria: marketing, nota: LinkedIn Insight Tag }
+  - { dominio: www.linkedin.com, percorsi: ["^/px/"], azienda: LinkedIn, categoria: marketing, nota: "LinkedIn Insight Tag (sincronizzazione)" }
+  - { dominio: redditstatic.com, azienda: Reddit, categoria: marketing, nota: Reddit Pixel }
+  - { dominio: pixel-config.reddit.com, azienda: Reddit, categoria: marketing, nota: Reddit Pixel }
+  - { dominio: alb.reddit.com, azienda: Reddit, categoria: marketing, nota: Reddit Pixel }
+  - { dominio: adroll.com, azienda: AdRoll, categoria: marketing }
+  - { dominio: adsafeprotected.com, azienda: Integral Ad Science, categoria: marketing, nota: Verifica degli annunci }
+  - { dominio: onetag-sys.com, azienda: OneTag, categoria: marketing }
+  - { dominio: tapad.com, azienda: Tapad, categoria: marketing }
+  - { dominio: bidswitch.net, azienda: BidSwitch, categoria: marketing }
+  - { dominio: loopme.me, azienda: LoopMe, categoria: marketing }
+  - { dominio: brandmetrics.com, azienda: Brand Metrics, categoria: marketing }
+  - { dominio: 2mdn.net, azienda: Google, categoria: marketing, nota: Materiali pubblicitari di Google }
+  - { dominio: imasdk.googleapis.com, azienda: Google, categoria: marketing, nota: Annunci video (IMA SDK) }
+  - { dominio: abtasty.com, azienda: AB Tasty, categoria: statistica, nota: Test A/B }
+  - { dominio: mrf.io, azienda: Marfeel, categoria: statistica }
+  - { dominio: newsroom.bi, azienda: Marfeel, categoria: statistica }
+  - { dominio: adobedc.net, azienda: Adobe, categoria: statistica, nota: Raccolta dati Adobe Experience Platform }
+  - { dominio: tiqcdn.com, azienda: Tealium, categoria: funzionalita, nota: "Caricatore di tag: può attivare altri strumenti" }
+  - { dominio: usemessages.com, azienda: HubSpot, categoria: funzionalita, nota: Chat HubSpot }
+  - { dominio: hsappstatic.net, azienda: HubSpot, categoria: tecnico, nota: File statici HubSpot }
+  - { dominio: use.typekit.net, azienda: Adobe Fonts, categoria: funzionalita, nota: "Caratteri Adobe: trasmette l'indirizzo IP a terzi" }
+
   # --- Gestori del consenso (CMP) ---
+  - { dominio: fundingchoicesmessages.google.com, azienda: Google, categoria: tecnico, nota: CMP (Google Funding Choices) }
+  - { dominio: axept.io, azienda: Axeptio, categoria: tecnico, nota: CMP }
   - { dominio: cookielaw.org, azienda: OneTrust, categoria: tecnico, nota: CMP }
   - { dominio: onetrust.com, azienda: OneTrust, categoria: tecnico, nota: CMP }
   - { dominio: cookiebot.com, azienda: Cookiebot (Usercentrics), categoria: tecnico, nota: CMP }

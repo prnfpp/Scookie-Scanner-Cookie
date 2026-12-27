@@ -1,5 +1,5 @@
 import { NON_TECHNICAL, type Category } from '../../types.js';
-import { activeAfterReject, collectedCount, originLines, cookieActivity, storageActivity, storageLabel, storageVendor, requestBreakdown, cookieVendor, pagesOf, requestVendor, CATEGORY_LABEL, googleConsentSummary, refTo, groupBy, hostsSummary, isConsentModeDeniedPing, nReq, requestEvidenceLevel, requestExcerpt, sessionEvidence, strongestRequest } from '../helpers.js';
+import { activeAfterReject, collectedCount, originLines, cookieActivity, storageActivity, storageLabel, storageVendor, requestBreakdown, cookieVendor, pagesOf, requestVendor, CATEGORY_LABEL, googleConsentSummary, refTo, groupBy, hostsSummary, isAdStorageDenied, isConsentModeDeniedPing, nReq, requestEvidenceLevel, requestExcerpt, sessionEvidence, strongestRequest } from '../helpers.js';
 import type { RawFinding, Rule } from '../types.js';
 import { nWords, plural } from '../../util/text.js';
 import { companyKey } from '../../report/summary.js';
@@ -190,13 +190,17 @@ export const revocaNonEseguibile: Rule = {
           ? `Il comando ${cmd} non ha aperto alcuna interfaccia per revocare il consenso${pr?.urlBefore ? ` (pagina ${pr.urlBefore})` : ''}`
           : state === 'interfaccia-aperta'
             ? 'La revoca da interfaccia non è stata eseguita dallo strumento (si è aperta un\'interfaccia, non usata)'
-            : 'La revoca da interfaccia non è stata verificata (simulata via API)';
+            : /^nessun (comando|link)/.test(r.how)
+              ? 'Nessun comando trovato per revocare il consenso: la revoca è stata simulata via API'
+              : 'La revoca da interfaccia non è stata verificata (simulata via API)';
       const description =
         state === 'nessuna-interfaccia'
           ? `Nello scenario "revoca" è stato cliccato il comando ${cmd}${pr?.urlBefore ? ` sulla pagina ${pr.urlBefore}` : ''}: dopo il clic non è comparsa alcuna finestra, pannello o pagina del gestore del consenso (stesso indirizzo, nessun elemento nuovo riconosciuto, nessun banner visibile). Lo strumento non ha potuto rifiutare da interfaccia e ha simulato la revoca con l'API del gestore, cosa che un utente non può fare. Il risultato riguarda questa pagina e questa esecuzione automatica: lo stesso comando su altre pagine del sito può comportarsi diversamente, e va confermato a vista, aprendo il comando in un browser normale. I comportamenti osservati dopo la revoca valgono per una revoca simulata e hanno una prova più debole.`
           : state === 'interfaccia-aperta'
             ? `Nello scenario "revoca" è stato cliccato il comando ${cmd} e dopo il clic si è aperta un'interfaccia (${pr!.uiOpened.join(', ') || (pr!.urlAfter !== pr!.urlBefore ? 'nuova pagina' : 'banner del gestore')}), ma lo strumento non è riuscito a usarla per rifiutare e ha simulato la revoca con l'API del gestore. È un limite dello strumento, non un fatto sul sito: il rilievo non dice che l'utente non possa revocare. I comportamenti osservati dopo la revoca valgono per una revoca simulata e hanno una prova più debole.`
-            : `Nella sessione registrata la revoca da interfaccia non è stata eseguita e lo strumento ha simulato la revoca con l'API del gestore, cosa che un utente non può fare. La sessione non contiene la verifica di cosa si apre dopo il clic sul comando: non si può dire se sia un limite dello strumento o del sito (rigenerare la rilevazione con la versione corrente per distinguerlo). I comportamenti osservati dopo la revoca valgono per una revoca simulata e hanno una prova più debole.`;
+            : /^nessun (comando|link)/.test(r.how)
+              ? `Nello scenario "revoca" lo strumento non ha trovato nella pagina un comando per riaprire la scelta e ha simulato la revoca con l'API del gestore, cosa che un utente non può fare. Il comando può avere un testo non riconosciuto: va cercato a vista. I comportamenti osservati dopo la revoca valgono per una revoca simulata e hanno una prova più debole.`
+              : `Nella sessione registrata la revoca da interfaccia non è stata eseguita e lo strumento ha simulato la revoca con l'API del gestore, cosa che un utente non può fare. La sessione non contiene la verifica di cosa si apre dopo il clic sul comando: non si può dire se sia un limite dello strumento o del sito (rigenerare la rilevazione con la versione corrente per distinguerlo). I comportamenti osservati dopo la revoca valgono per una revoca simulata e hanno una prova più debole.`;
       out.push({
         site: s.site,
         scenario: s.scenario,
@@ -286,6 +290,9 @@ export const personalizzazioneNonRispettata: Rule = {
         // Attivo anche dopo il rifiuto: non è un'attivazione "oltre le categorie scelte", è lo stesso comportamento
         const sameAsReject = afterReject.get(s.site)?.has(key) ?? false;
         const label = `${key} (${CATEGORY_LABEL[items[0].cat]})`;
+        // solo ping con ad_storage negato (gcs=G10x), nessun identificativo: Google riceve dati ma dichiarando il consenso
+        // pubblicitario negato, come nei ping dopo il rifiuto (stessa priorità di quella regola)
+        const adsDenied = level === 'raccolta' && rs.filter((r) => requestEvidenceLevel([r]) === 'raccolta').every(isAdStorageDenied);
         const what = [cs.length ? `cookie ${cs.map((c) => c.name).join(', ')}` : '', ss.length ? `${ss.length === 1 ? 'chiave di storage' : 'chiavi di storage'} ${ss.map(storageLabel).join(', ')}` : '', rs.length ? `${nReq(rs.length)} a ${hostsSummary(rs)}${requestBreakdown(rs)}` : ''].filter(Boolean).join('; ');
         out.push({
           site: s.site,
@@ -293,17 +300,20 @@ export const personalizzazioneNonRispettata: Rule = {
           pageUrl: s.pages[0],
           // Stesso comportamento del rifiuto: già nei rilievi del rifiuto, qui solo come conferma.
           // Scelta non verificata sullo stato del gestore o solo risorse scaricate: prova più debole.
-          severity: sameAsReject ? 'bassa' : level === 'risorsa' && !verified ? 'bassa' : level === 'risorsa' || !verified ? 'media' : undefined,
+          severity: sameAsReject ? 'bassa' : level === 'risorsa' && !verified ? 'bassa' : level === 'risorsa' || !verified || adsDenied ? 'media' : undefined,
           evidenceLevel: level,
           subjects: [key],
           groupKey: `${key}|${sameAsReject}|${verified}`,
           headline: sameAsReject
             ? `Accettando solo la statistica, ${label} si comporta come dopo il rifiuto`
             : verified
-              ? `Accettando solo la statistica, ${label} si attiva comunque`
+              ? adsDenied
+                ? `Accettando solo la statistica, ${label} riceve dati con il consenso pubblicitario negato (Consent Mode), senza cookie`
+                : `Accettando solo la statistica, ${label} si attiva comunque`
               : `Dopo una scelta per categoria non verificata, ${label} risulta attivo`,
           description:
             `Dopo aver accettato solo la categoria statistica (${s.interaction.detail}), si attiva ${label}: ${what}.` +
+            (adsDenied ? ' Le richieste di raccolta dichiarano ad_storage negato (gcs=G10x): partono senza cookie pubblicitari, ma trasmettono dati della navigazione.' : '') +
             (verified ? '' : ` La scelta non è stata verificata sullo stato registrato dal gestore del consenso (${s.interaction.verification}): non è accertato che sia stata accettata la sola statistica, il fatto va letto con questa cautela.`) +
             (sameAsReject ? ` Lo stesso fornitore risulta attivo anche dopo il rifiuto (${refTo('attivazione-dopo-rifiuto', key, items[0].cat)}): è lo stesso comportamento del rifiuto, non un'attivazione legata alle categorie scelte.` : ''),
           details: [`Verifica dello stato del consenso: ${s.interaction.verification} — ${s.interaction.verificationDetail}`],
